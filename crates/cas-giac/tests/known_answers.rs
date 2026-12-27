@@ -3,7 +3,7 @@ use cas_giac::GiacEngine;
 use std::time::Duration;
 
 fn eval(input: &str) -> Result<Evaluation, CasError> {
-    GiacEngine.evaluate(input, Duration::from_secs(10))
+    GiacEngine.evaluate(&[], input, Duration::from_secs(10))
 }
 
 fn number(input: &str) -> f64 {
@@ -75,14 +75,32 @@ fn decimals_appear_only_when_useful() {
 }
 
 #[test]
+fn constants_are_simplified() {
+    for (input, expected) in [
+        ("sqrt(8)^2", "8"),
+        ("(1+sqrt(2))^2", "2*√2+3"),
+        ("1/2+1/3", "5/6"),
+        ("ifactor(12)", "2^2*3"),
+        ("factor(x^2-1)", "(x-1)*(x+1)"),
+        ("pi*sqrt(2)/4", "pi*√2/4"),
+        ("solve(x^2=8,x)", "[-2*√2,2*√2]"),
+    ] {
+        assert_eq!(eval(input).unwrap().exact, expected, "{input}");
+    }
+}
+
+#[test]
 fn big_integers_are_exact() {
     assert_eq!(eval("2^100").unwrap().exact, "1267650600228229401496703205376");
 }
 
 #[test]
-fn variables_persist() {
-    eval("quire_a:=3").unwrap();
-    assert_eq!(eval("quire_a^2+1").unwrap().exact, "10");
+fn definitions_apply_to_one_request_only() {
+    let limit = Duration::from_secs(10);
+    let setup = ["f(x):=a*x^2".to_string(), "a:=3".to_string()];
+    assert_eq!(GiacEngine.evaluate(&setup, "f(2)", limit).unwrap().exact, "12");
+    assert_eq!(eval("a+1").unwrap().exact, "a+1");
+    assert_eq!(eval("f(2)").unwrap().exact, "f(2)");
 }
 
 #[test]

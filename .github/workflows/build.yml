@@ -8,32 +8,64 @@ permissions:
   contents: read
 
 jobs:
-  core:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: scripts/fetch-giac.sh
-      - run: cargo test --release --workspace
-
-  apk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: scripts/fetch-giac.sh
       - run: rustup target add aarch64-linux-android
-      - run: cargo install cargo-ndk --locked
+      - run: rustc --version > .rustc-version
+
+      # Compiling Giac takes minutes and it rarely changes. The key covers
+      # everything that affects it, so the dates below can safely be reset:
+      # Cargo would otherwise rebuild it because a checkout has new dates.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**') }}
+      - run: find crates/giac-sys crates/cas-giac crates/cas-core -exec touch -d 2020-01-01 {} +
+      - run: command -v cargo-ndk || cargo install cargo-ndk --locked
+
+      - run: cargo test --release --workspace --locked
+      - run: cargo build --release -p cas-jni -p core-jni --locked
+
       - name: Install Android packages
         run: >
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
-      - run: ./gradlew assembleDebug
+      # A fixed key lets new versions install over old ones. Without the
+      # secret, Gradle makes a new key each time.
+      - name: Use the signing key
+        env:
+          KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "::warning::No DEBUG_KEYSTORE secret: uninstall the old app before installing this one."
+          fi
+      - run: ./gradlew testDebugUnitTest assembleDebug -Pbuild=${{ github.run_number }}
         working-directory: android
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: android/app/build/screenshots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v5
         with:
           name: quire-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Screenshots for review
+        if: ${{ !cancelled() && github.ref == 'refs/heads/graphs' }}
+        run: for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done

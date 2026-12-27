@@ -13,7 +13,8 @@ typedef struct gb_result {
 } gb_result;
 
 // Not thread-safe: always call from the same thread.
-gb_result gb_eval(const char *input, double limit_seconds);
+gb_result gb_eval(const char *const *setup, int count, const char *input,
+                  double limit_seconds);
 void gb_free(gb_result r);
 
 #ifdef __cplusplus

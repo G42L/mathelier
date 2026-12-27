@@ -39,6 +39,7 @@ class CasService : Service() {
     override fun onBind(intent: Intent): IBinder = incoming.binder
 
     private fun evaluate(id: Int, request: Bundle, replyTo: Messenger) {
+        val setup = request.getStringArray(KEY_SETUP) ?: emptyArray()
         val expression = request.getString(KEY_EXPRESSION).orEmpty()
         val limit = request.getLong(KEY_LIMIT)
         val watchdog = Runnable {
@@ -47,7 +48,7 @@ class CasService : Service() {
         }
         main.postDelayed(watchdog, limit + GRACE_MILLIS)
         giac.execute {
-            val json = native.evaluate(expression, limit)
+            val json = native.evaluate(setup, expression, limit)
             main.post {
                 main.removeCallbacks(watchdog)
                 reply(replyTo, MSG_RESULT, id, json)
@@ -72,6 +73,7 @@ class CasService : Service() {
         const val MSG_STOP = 2
         const val MSG_RESULT = 3
         const val MSG_KILLED = 4
+        const val KEY_SETUP = "setup"
         const val KEY_EXPRESSION = "expression"
         const val KEY_LIMIT = "limit"
         const val KEY_JSON = "json"

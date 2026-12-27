@@ -1,0 +1,504 @@
+//! What the user's work consists of: variables, functions, calculations and
+//! graphs. The CAS keeps nothing between requests; this is the only copy.
+
+use crate::analysis::{self, Feature};
+use crate::eval::{compile, is_reserved, CompileError, Curve, Definition, Definitions, Function};
+use crate::parse::names;
+use crate::plot::{sample, View};
+use cas_core::{validate, CasError, Evaluation};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+const MAX_HISTORY: usize = 300;
+const MAX_PLOTS: usize = 12;
+const MAX_VALUE_BYTES: usize = 8_000;
+pub const COLORS: u8 = 6;
+const DEFAULT_VIEW: View = View { xmin: -10.0, xmax: 10.0, ymin: -10.0, ymax: 10.0 };
+
+/// One request for the CAS: run `setup`, then evaluate `input`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CasRequest {
+    pub setup: Vec<String>,
+    pub input: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Outcome {
+    Value { exact: String, approx: Option<String> },
+    /// A function was defined; `call` is how to plot it, if it has one
+    /// parameter.
+    Defined { call: Option<String> },
+    Error { message: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: u64,
+    pub input: String,
+    pub outcome: Outcome,
+    /// Recalculate when a definition it uses changes.
+    pub live: bool,
+    /// Definitions the outcome was calculated with.
+    setup: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plot {
+    pub id: u64,
+    pub expr: String,
+    pub color: u8,
+    pub visible: bool,
+    reduced: Option<Reduced>,
+}
+
+/// The CAS's rewriting of a plot that uses calculus, such as `diff(f(x),x)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Reduced {
+    setup: Vec<String>,
+    result: Result<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    version: u32,
+    next_id: u64,
+    pub definitions: Definitions,
+    pub history: Vec<Entry>,
+    pub plots: Vec<Plot>,
+    pub view: View,
+}
+
+#[derive(Debug)]
+pub enum PlotState {
+    Ready(Function),
+    /// Ask the CAS for a form that can be drawn.
+    NeedsCas,
+    Undefined(Vec<String>),
+    Error(String),
+}
+
+enum Statement<'a> {
+    Define { name: &'a str, params: Option<Vec<&'a str>>, body: &'a str },
+    Calculate(&'a str),
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            next_id: 1,
+            definitions: Definitions::new(),
+            history: Vec::new(),
+            plots: Vec::new(),
+            view: DEFAULT_VIEW,
+        }
+    }
+}
+
+fn is_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn parse_statement(input: &str) -> Result<Statement<'_>, String> {
+    let text = validate(input).map_err(|e| message(&e))?;
+    let Some((left, body)) = text.split_once(":=") else {
+        return Ok(Statement::Calculate(text));
+    };
+    let (left, body) = (left.trim(), body.trim());
+    if body.is_empty() {
+        return Err("Nothing to assign after :=".into());
+    }
+    if body.contains(":=") || body.contains(';') {
+        return Err("Write one definition per line".into());
+    }
+    let (name, params) = match left.strip_suffix(')').and_then(|l| l.split_once('(')) {
+        Some((name, list)) => (name.trim(), Some(list.split(',').map(str::trim).collect::<Vec<_>>())),
+        None => (left, None),
+    };
+    for (i, n) in [name].iter().chain(params.iter().flatten()).enumerate() {
+        if !is_name(n) {
+            return Err(format!("'{n}' is not a valid name"));
+        }
+        if is_reserved(n) {
+            return Err(format!("{n} is already built in"));
+        }
+        if i > 0 && params.iter().flatten().filter(|p| *p == n).count() > 1 {
+            return Err(format!("{n} appears twice"));
+        }
+    }
+    Ok(Statement::Define { name, params, body })
+}
+
+pub fn message(error: &CasError) -> String {
+    match error {
+        CasError::InvalidInput(m) | CasError::Evaluation(m) => m.clone(),
+        CasError::Syntax(m) => format!("Syntax error: {m}"),
+        CasError::Timeout => "Stopped: time limit reached".into(),
+        CasError::Crashed => "The engine stopped unexpectedly".into(),
+    }
+}
+
+/// `digits` significant digits, without trailing zeros.
+pub fn format_number(v: f64, digits: usize) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    if !v.is_finite() {
+        return "undefined".into();
+    }
+    let scientific = format!("{:.*e}", digits - 1, v);
+    let (mantissa, exponent) = scientific.split_once('e').expect("`e` format");
+    let exponent: i32 = exponent.parse().expect("`e` format");
+    let trim = |s: &str| {
+        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() }
+    };
+    if (-5..digits as i32 + 2).contains(&exponent) {
+        let decimals = (digits as i32 - 1 - exponent).max(0) as usize;
+        let rounded: f64 = scientific.parse().expect("a number");
+        trim(&format!("{rounded:.decimals$}"))
+    } else {
+        format!("{}e{exponent}", trim(mantissa))
+    }
+}
+
+impl Document {
+    pub fn load(json: &str) -> Result<Self, String> {
+        let document: Self = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if document.version != 1 {
+            return Err(format!("unknown document version {}", document.version));
+        }
+        Ok(document)
+    }
+
+    pub fn save(&self) -> String {
+        serde_json::to_string(self).expect("always serializes")
+    }
+
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    /// Definitions that `text` depends on, directly or not, sorted by name.
+    fn dependencies(&self, text: &str) -> BTreeSet<&str> {
+        let mut found = BTreeSet::new();
+        let mut queue = names(text);
+        while let Some(name) = queue.pop() {
+            if let Some((key, d)) = self.definitions.get_key_value(&name) {
+                if found.insert(key.as_str()) {
+                    queue.extend(names(&d.body).into_iter().filter(|n| !d.params.contains(n)));
+                }
+            }
+        }
+        found
+    }
+
+    fn setup(&self, text: &str, variables: bool) -> Vec<String> {
+        self.dependencies(text)
+            .into_iter()
+            .map(|name| (name, &self.definitions[name]))
+            .filter(|(_, d)| variables || !d.params.is_empty())
+            .map(|(name, d)| {
+                if d.params.is_empty() {
+                    format!("{name}:=({})", d.body)
+                } else {
+                    format!("{name}({}):={}", d.params.join(","), d.body)
+                }
+            })
+            .collect()
+    }
+
+    /// The CAS request for a line typed in the calculator.
+    pub fn prepare(&self, input: &str) -> Result<CasRequest, String> {
+        Ok(match parse_statement(input)? {
+            Statement::Calculate(text) => {
+                CasRequest { setup: self.setup(text, true), input: text.into() }
+            }
+            Statement::Define { params: Some(params), name, body } => {
+                CasRequest { setup: Vec::new(), input: format!("{name}({}):={body}", params.join(",")) }
+            }
+            Statement::Define { params: None, name, body } => {
+                // `a:=a+1` needs the old value of `a`.
+                CasRequest { setup: self.setup(body, true), input: format!("{name}:=({body})") }
+            }
+        })
+    }
+
+    /// Records a line and its result, and applies its definition.
+    pub fn commit(&mut self, input: &str, result: Result<Evaluation, CasError>) -> u64 {
+        let input = input.trim().to_string();
+        let setup = self.prepare(&input).map(|r| r.setup).unwrap_or_default();
+        let outcome = match result {
+            Err(e) => Outcome::Error { message: message(&e) },
+            Ok(value) => self
+                .apply(&input, value)
+                .unwrap_or_else(|message| Outcome::Error { message }),
+        };
+        let id = self.id();
+        self.history.push(Entry { id, input, outcome, live: false, setup });
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+        }
+        id
+    }
+
+    /// Records a line that never reached the CAS.
+    pub fn commit_error(&mut self, input: &str, message: String) -> u64 {
+        let id = self.id();
+        let outcome = Outcome::Error { message };
+        self.history.push(Entry { id, input: input.trim().into(), outcome, live: false, setup: Vec::new() });
+        id
+    }
+
+    fn apply(&mut self, input: &str, value: Evaluation) -> Result<Outcome, String> {
+        let (name, definition, outcome) = match parse_statement(input)? {
+            Statement::Calculate(_) => {
+                return Ok(Outcome::Value { exact: value.exact, approx: value.approx });
+            }
+            Statement::Define { name, params: Some(params), body } => {
+                let call = (params.len() == 1).then(|| format!("{name}(x)"));
+                let params = params.into_iter().map(String::from).collect();
+                let definition = Definition { params, body: body.into(), approx: None };
+                (name, definition, Outcome::Defined { call })
+            }
+            Statement::Define { name, params: None, .. } => {
+                if value.exact.len() > MAX_VALUE_BYTES {
+                    return Err("The value is too long to store".into());
+                }
+                let definition = Definition {
+                    params: Vec::new(),
+                    body: value.exact.clone(),
+                    approx: value.approx.clone(),
+                };
+                (name, definition, Outcome::Value { exact: value.exact, approx: value.approx })
+            }
+        };
+        if definition.params.is_empty()
+            && (names(&definition.body).iter().any(|n| n == name)
+                || self.dependencies(&definition.body).contains(name))
+        {
+            return Err(format!("{name} would be defined in terms of itself"));
+        }
+        self.definitions.insert(name.into(), definition);
+        Ok(outcome)
+    }
+
+    pub fn is_linked(&self, entry: &Entry) -> bool {
+        matches!(parse_statement(&entry.input), Ok(Statement::Calculate(t)) if !self.dependencies(t).is_empty())
+    }
+
+    /// A live entry whose definitions have changed since it was calculated.
+    pub fn is_stale(&self, entry: &Entry) -> bool {
+        entry.live && self.prepare(&entry.input).is_ok_and(|r| r.setup != entry.setup)
+    }
+
+    fn entry(&mut self, id: u64) -> Result<&mut Entry, String> {
+        self.history.iter_mut().find(|e| e.id == id).ok_or("no such entry".into())
+    }
+
+    pub fn prepare_entry(&self, id: u64) -> Result<CasRequest, String> {
+        let entry = self.history.iter().find(|e| e.id == id).ok_or("no such entry")?;
+        self.prepare(&entry.input)
+    }
+
+    /// `setup` is the one the result was calculated with: definitions may have
+    /// changed again in the meantime.
+    pub fn update_entry(
+        &mut self,
+        id: u64,
+        setup: Vec<String>,
+        result: Result<Evaluation, CasError>,
+    ) -> Result<(), String> {
+        let entry = self.entry(id)?;
+        entry.setup = setup;
+        entry.outcome = match result {
+            Ok(v) => Outcome::Value { exact: v.exact, approx: v.approx },
+            Err(e) => Outcome::Error { message: message(&e) },
+        };
+        Ok(())
+    }
+
+    pub fn set_live(&mut self, id: u64, live: bool) -> Result<(), String> {
+        self.entry(id)?.live = live;
+        Ok(())
+    }
+
+    pub fn set_variable(&mut self, name: &str, value: f64) -> Result<(), String> {
+        if !is_name(name) || is_reserved(name) || !value.is_finite() {
+            return Err("invalid variable".into());
+        }
+        if self.definitions.get(name).is_some_and(|d| !d.params.is_empty()) {
+            return Err(format!("{name} is a function"));
+        }
+        let body = format_number(value, 10);
+        self.definitions.insert(name.into(), Definition { params: Vec::new(), body, approx: None });
+        Ok(())
+    }
+
+    pub fn add_plot(&mut self, expr: &str) -> Result<u64, String> {
+        let text = validate(expr).map_err(|e| message(&e))?;
+        let text = text.strip_prefix('y').map(str::trim_start).and_then(|t| t.strip_prefix('=')).unwrap_or(text).trim();
+        validate(text).map_err(|e| message(&e))?;
+        if let Err(CompileError::Other(m)) = compile(text, &self.definitions) {
+            return Err(m);
+        }
+        if let Some(p) = self.plots.iter_mut().find(|p| p.expr == text) {
+            p.visible = true;
+            return Ok(p.id);
+        }
+        if self.plots.len() >= MAX_PLOTS {
+            return Err(format!("At most {MAX_PLOTS} graphs"));
+        }
+        let used = |c: &u8| self.plots.iter().filter(|p| p.color == *c).count();
+        let color = (0..COLORS).min_by_key(used).expect("not empty");
+        let id = self.id();
+        self.plots.push(Plot { id, expr: text.into(), color, visible: true, reduced: None });
+        Ok(id)
+    }
+
+    fn plot(&self, id: u64) -> Result<&Plot, String> {
+        self.plots.iter().find(|p| p.id == id).ok_or("no such graph".into())
+    }
+
+    pub fn show_plot(&mut self, id: u64, visible: bool) -> Result<(), String> {
+        let plot = self.plots.iter_mut().find(|p| p.id == id).ok_or("no such graph")?;
+        plot.visible = visible;
+        Ok(())
+    }
+
+    /// Variables stay symbolic, so moving a slider needs no new request.
+    fn plot_request(&self, plot: &Plot) -> CasRequest {
+        CasRequest { setup: self.setup(&plot.expr, false), input: plot.expr.clone() }
+    }
+
+    pub fn prepare_plot(&self, id: u64) -> Result<CasRequest, String> {
+        Ok(self.plot_request(self.plot(id)?))
+    }
+
+    pub fn reduce_plot(
+        &mut self,
+        id: u64,
+        setup: Vec<String>,
+        result: Result<Evaluation, CasError>,
+    ) -> Result<(), String> {
+        let plot = self.plots.iter_mut().find(|p| p.id == id).ok_or("no such graph")?;
+        let result = result.map(|v| v.exact).map_err(|e| message(&e));
+        plot.reduced = Some(Reduced { setup, result });
+        Ok(())
+    }
+
+    pub fn plot_state(&self, plot: &Plot) -> PlotState {
+        let state = |result| match result {
+            Ok(f) => PlotState::Ready(f),
+            Err(CompileError::Undefined(names)) => PlotState::Undefined(names),
+            Err(e) => PlotState::Error(e.to_string()),
+        };
+        match compile(&plot.expr, &self.definitions) {
+            Err(CompileError::UnknownFunction(_)) => match &plot.reduced {
+                Some(r) if r.setup == self.plot_request(plot).setup => match &r.result {
+                    Ok(text) => state(compile(text, &self.definitions)),
+                    Err(m) => PlotState::Error(m.clone()),
+                },
+                _ => PlotState::NeedsCas,
+            },
+            other => state(other),
+        }
+    }
+
+    pub fn curve(&self, id: u64, width: f64, height: f64) -> Vec<f32> {
+        match self.plot(id).map(|p| self.plot_state(p)) {
+            Ok(PlotState::Ready(f)) => sample(&f, self.view, width, height),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The current view with a height that suits the visible graphs. Ignores
+    /// the most extreme values, so a pole doesn't flatten everything else.
+    pub fn fitted_view(&self) -> View {
+        const N: usize = 1000;
+        let v = self.view;
+        let mut heights: Vec<f64> = Vec::new();
+        for p in self.plots.iter().filter(|p| p.visible) {
+            if let PlotState::Ready(f) = self.plot_state(p) {
+                heights.extend(
+                    (0..=N)
+                        .map(|i| f.value(v.xmin + (v.xmax - v.xmin) * i as f64 / N as f64))
+                        .filter(|y| y.is_finite()),
+                );
+            }
+        }
+        if heights.is_empty() {
+            return v;
+        }
+        heights.sort_by(f64::total_cmp);
+        let (first, last) = (heights[0], heights[heights.len() - 1]);
+        let (low, high) = (heights[heights.len() / 20], heights[(heights.len() - 1) * 19 / 20]);
+        // Keep the full range unless the last few percent stretch it a lot.
+        let calm = last - first <= 4.0 * (high - low);
+        let (low, high) = if calm { (first, last) } else { (low, high) };
+        let margin = if high > low { 0.1 * (high - low) } else { 1.0 };
+        let fitted = View { ymin: low - margin, ymax: high + margin, ..v };
+        if fitted.is_valid() { fitted } else { v }
+    }
+
+    pub fn trace(&self, id: u64, x: f64) -> Result<f64, String> {
+        match self.plot_state(self.plot(id)?) {
+            PlotState::Ready(f) => Ok(f.value(x)),
+            _ => Err("nothing to trace".into()),
+        }
+    }
+
+    /// Numeric variables that the visible graphs depend on.
+    pub fn sliders(&self) -> Vec<(String, f64)> {
+        let mut found: BTreeSet<&str> = BTreeSet::new();
+        for p in self.plots.iter().filter(|p| p.visible) {
+            found.extend(self.dependencies(&p.expr));
+        }
+        found
+            .into_iter()
+            .filter(|n| *n != "x" && self.definitions[*n].params.is_empty())
+            .filter_map(|n| {
+                let value = compile(&self.definitions[n].body, &Definitions::new()).ok()?.value(f64::NAN);
+                value.is_finite().then(|| (n.to_string(), value))
+            })
+            .collect()
+    }
+
+    /// Features of the visible graphs, each with the graph it belongs to.
+    pub fn features(&self, kind: FeatureSet) -> Vec<(u64, Feature)> {
+        let ready: Vec<(u64, Function)> = self
+            .plots
+            .iter()
+            .filter(|p| p.visible)
+            .filter_map(|p| match self.plot_state(p) {
+                PlotState::Ready(f) => Some((p.id, f)),
+                _ => None,
+            })
+            .collect();
+        let mut all = Vec::new();
+        for (i, (id, f)) in ready.iter().enumerate() {
+            let found = match kind {
+                FeatureSet::Zeros => analysis::zeros(f, self.view),
+                FeatureSet::Extrema => analysis::extrema(f, self.view),
+                FeatureSet::Intersections => ready[i + 1..]
+                    .iter()
+                    .flat_map(|(_, g)| analysis::intersections(f, g, self.view))
+                    .collect(),
+            };
+            all.extend(found.into_iter().map(|p| (*id, p)));
+        }
+        all.truncate(analysis::MAX_FEATURES);
+        all
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeatureSet {
+    Zeros,
+    Extrema,
+    Intersections,
+}

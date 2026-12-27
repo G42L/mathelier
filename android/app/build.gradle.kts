@@ -12,11 +12,18 @@ android {
         applicationId = "dev.quire"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // The tests use the real Rust core and Giac, built for this computer.
+            it.jvmArgs("-Djava.library.path=${rootDir.parent}/target/release", "-Xmx2g")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -29,16 +36,22 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    testImplementation(platform("androidx.compose:compose-bom:2026.04.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// Builds libcas_jni.so (Rust + Giac) before the app is packaged.
+// Builds libcas_jni.so (Rust + Giac) and libcore_jni.so before the app is packaged.
 val buildRust by tasks.registering(Exec::class) {
     val ndk = androidComponents.sdkComponents.ndkDirectory
     workingDir = rootDir.parentFile
     commandLine(
         "cargo", "ndk", "-t", "arm64-v8a", "--platform", "26",
         "-o", file("src/main/jniLibs").path,
-        "build", "--release", "-p", "cas-jni",
+        "build", "--release", "-p", "cas-jni", "-p", "core-jni",
     )
     doFirst { environment("ANDROID_NDK_HOME", ndk.get().asFile.path) }
 }

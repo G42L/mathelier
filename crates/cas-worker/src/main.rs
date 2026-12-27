@@ -20,7 +20,8 @@ fn main() {
     };
     for line in std::io::stdin().lines().map_while(Result::ok) {
         let Ok(request) = serde_json::from_str::<Request>(&line) else { break };
-        let result = GiacEngine.evaluate(&request.input, Duration::from_millis(request.limit_millis));
+        let limit = Duration::from_millis(request.limit_millis);
+        let result = GiacEngine.evaluate(&request.setup, &request.input, limit);
         let json = serde_json::to_string(&result).expect("always serializes");
         if writeln!(out, "{json}").is_err() {
             break;

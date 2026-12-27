@@ -45,10 +45,11 @@ impl std::fmt::Display for CasError {
 impl std::error::Error for CasError {}
 
 pub trait CasEngine {
-    /// Evaluates one expression. Assignments such as `a:=3` persist until
-    /// the engine is restarted. `limit` is a request: an engine may overrun
-    /// it, so callers needing a guarantee must isolate it in a process.
-    fn evaluate(&mut self, input: &str, limit: Duration) -> Result<Evaluation, CasError>;
+    /// Evaluates one expression after running the `setup` definitions, such
+    /// as `a:=3`. Nothing persists between calls: the document owns the
+    /// variables. `limit` is a request: an engine may overrun it, so callers
+    /// needing a guarantee must isolate it in a process.
+    fn evaluate(&mut self, setup: &[String], input: &str, limit: Duration) -> Result<Evaluation, CasError>;
 }
 
 /// Checks common to all engines. Returns the trimmed expression.

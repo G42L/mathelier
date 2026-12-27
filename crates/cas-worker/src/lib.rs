@@ -14,6 +14,7 @@ const GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Serialize, Deserialize)]
 pub struct Request {
+    pub setup: Vec<String>,
     pub input: String,
     pub limit_millis: u64,
 }
@@ -67,8 +68,14 @@ impl IsolatedEngine {
 }
 
 impl CasEngine for IsolatedEngine {
-    fn evaluate(&mut self, input: &str, limit: Duration) -> Result<Evaluation, CasError> {
+    fn evaluate(
+        &mut self,
+        setup: &[String],
+        input: &str,
+        limit: Duration,
+    ) -> Result<Evaluation, CasError> {
         let request = Request {
+            setup: setup.to_vec(),
             input: validate(input)?.to_owned(),
             limit_millis: limit.as_millis() as u64,
         };

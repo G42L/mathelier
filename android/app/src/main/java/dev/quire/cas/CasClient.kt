@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** App-side handle to [CasService]. Use it from the main thread only. */
-class CasClient(context: Context) {
+class CasClient(context: Context) : Cas {
     private val context = context.applicationContext
     private val oneAtATime = Mutex()
 
@@ -25,7 +25,7 @@ class CasClient(context: Context) {
     private var service: Messenger? = null
 
     private class Request(val id: Int, val message: Message) {
-        val answer = CompletableDeferred<CasReply>()
+        val answer = CompletableDeferred<String>()
     }
 
     private var pending: Request? = null
@@ -38,52 +38,51 @@ class CasClient(context: Context) {
                 if (request == null || msg.arg1 != request.id) return // abandoned request
                 when (msg.what) {
                     CasService.MSG_RESULT ->
-                        request.answer.complete(
-                            CasReply.parse(msg.data.getString(CasService.KEY_JSON)!!),
-                        )
-                    CasService.MSG_KILLED -> engineLost("Stopped: time limit reached")
+                        request.answer.complete(msg.data.getString(CasService.KEY_JSON)!!)
+                    CasService.MSG_KILLED -> engineLost(TIMEOUT)
                 }
             }
         },
     )
 
-    suspend fun evaluate(expression: String, limitMillis: Long = 10_000): CasReply =
+    override suspend fun evaluate(setup: List<String>, expression: String): String =
         oneAtATime.withLock {
             val id = ++lastId
             val message = Message.obtain(null, CasService.MSG_EVALUATE, id, 0)
             message.replyTo = incoming
             message.data = Bundle().apply {
+                putStringArray(CasService.KEY_SETUP, setup.toTypedArray())
                 putString(CasService.KEY_EXPRESSION, expression)
-                putLong(CasService.KEY_LIMIT, limitMillis)
+                putLong(CasService.KEY_LIMIT, LIMIT_MILLIS)
             }
             val request = Request(id, message)
             pending = request
             try {
                 if (service != null) send(request) else connect()
                 // Last resort, in case the service never starts or never answers.
-                withTimeoutOrNull(limitMillis + CasService.GRACE_MILLIS + 5_000) {
+                withTimeoutOrNull(LIMIT_MILLIS + CasService.GRACE_MILLIS + 5_000) {
                     request.answer.await()
                 } ?: run {
                     disconnect()
-                    CasReply.Failure("The engine did not answer", engineRestarted = true)
+                    CRASHED
                 }
             } finally {
                 pending = null
             }
         }
 
-    /** Aborts the running calculation by ending the engine process. */
-    fun stop() {
+    /** Ends the engine process: native code cannot be interrupted otherwise. */
+    override fun stop() {
         if (pending == null) return
         try {
             service?.send(Message.obtain(null, CasService.MSG_STOP))
         } catch (_: RemoteException) {
             // Already gone.
         }
-        engineLost("Stopped")
+        engineLost(STOPPED)
     }
 
-    fun close() {
+    override fun close() {
         // Also ends a calculation that is still running.
         stop()
         disconnect()
@@ -93,7 +92,7 @@ class CasClient(context: Context) {
         try {
             service?.send(request.message)
         } catch (_: RemoteException) {
-            engineLost("The engine stopped unexpectedly")
+            engineLost(CRASHED)
         }
     }
 
@@ -107,7 +106,7 @@ class CasClient(context: Context) {
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                if (connection === this) engineLost("The engine stopped unexpectedly")
+                if (connection === this) engineLost(CRASHED)
             }
         }
         connection = connecting
@@ -118,16 +117,23 @@ class CasClient(context: Context) {
         )
     }
 
-    private fun engineLost(reason: String) {
+    private fun engineLost(result: String) {
         // Rebinding from scratch avoids Android's growing delay before it
         // restarts a crashed service by itself.
         disconnect()
-        pending?.answer?.complete(CasReply.Failure(reason, engineRestarted = true))
+        pending?.answer?.complete(result)
     }
 
     private fun disconnect() {
         connection?.let(context::unbindService)
         connection = null
         service = null
+    }
+
+    private companion object {
+        const val LIMIT_MILLIS = 10_000L
+        const val TIMEOUT = """{"Err":{"kind":"timeout"}}"""
+        const val CRASHED = """{"Err":{"kind":"crashed"}}"""
+        const val STOPPED = """{"Err":{"kind":"evaluation","message":"Stopped"}}"""
     }
 }

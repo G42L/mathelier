@@ -1,0 +1,9 @@
+[package]
+name = "giac-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+links = "giac"
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }

@@ -1,0 +1,192 @@
+//! The document and the evaluator checked against the real CAS.
+
+use cas_core::{CasEngine, CasError, Evaluation};
+use cas_giac::GiacEngine;
+use quire_core::document::{Document, FeatureSet, Outcome, PlotState};
+use quire_core::eval::{compile, Curve, Definitions};
+use quire_core::session::{submit, Session};
+use std::time::Duration;
+
+fn giac(setup: &[String], input: &str) -> Result<Evaluation, CasError> {
+    GiacEngine.evaluate(setup, input, Duration::from_secs(10))
+}
+
+fn run(s: &mut Session, input: &str) -> Outcome {
+    submit(s, input, giac)
+}
+
+fn exact(s: &mut Session, input: &str) -> String {
+    match run(s, input) {
+        Outcome::Value { exact, .. } => exact,
+        other => panic!("{input}: {other:?}"),
+    }
+}
+
+fn is_error(s: &mut Session, input: &str) -> bool {
+    matches!(run(s, input), Outcome::Error { .. })
+}
+
+/// The plotted curve must be the function Giac calculates with: same
+/// precedence, same function names, same branches.
+#[test]
+fn evaluator_agrees_with_giac() {
+    let texts = [
+        "-x^2", "2^-x", "2^x^2", "-2^x", "2x^2", "1/2x", "2(x+1)", "x-1-2", "x/2/3", "x/2*3", "2*-x",
+        "sin(x)^2", "log(x)", "ln(x)", "log10(x)", "exp(x)", "e^x", "sqrt(x)", "abs(x-2)", "sign(x-1)",
+        "floor(x)", "ceil(x)", "round(x)", "round(-x)", "asin(x/4)", "arccos(x/4)", "atan(x)", "arctan(x)",
+        "sinh(x)", "acosh(x+1)", "atanh(x/4)", "cot(x)", "sec(x)", "csc(x)", "x!", "Gamma(x)",
+        "min(x,1)", "max(x,2)", "when(x>1,x^2,-x)", "piecewise(x<1,1,x<2,2,3)", "ifte(x>=2,1,0)",
+        "surd(x-2,3)", "x^(1/3)", "pi*x", "1.5e-1*x", "(x+1)*(x-1)", "x^3!", "2pi", "(x>1)*x",
+        "when(x>1 and x<2,1,0)", "when(x<1 or x>2,1,0)",
+    ];
+    let mut wrong = Vec::new();
+    for text in texts {
+        let ours = compile(text, &Definitions::new()).unwrap_or_else(|e| panic!("{text}: {e}"));
+        for x in ["0.5", "1.25", "2.75"] {
+            let point = [format!("q(x):={text}")];
+            let theirs = giac(&point, &format!("evalf(q({x}))")).map(|v| v.exact);
+            let y = ours.value(x.parse().unwrap());
+            let same = theirs.as_ref().is_ok_and(|t| {
+                t.parse::<f64>().is_ok_and(|t| (t - y).abs() < 1e-9 * (1.0 + y.abs()))
+            });
+            if !same {
+                wrong.push(format!("{text} at {x}: Giac {theirs:?}, ours {y}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Whatever Giac prints for an expression must be readable by the evaluator.
+#[test]
+fn reads_what_giac_prints() {
+    for text in [
+        "diff(sin(x)*exp(x^2),x)", "integrate(x*sin(x),x)", "diff(sqrt(x+1),x)", "diff(abs(x),x)",
+        "integrate(1/(x^4+1),x)", "diff(when(x>1,x^2,-x),x)", "simplify(sqrt(8)*x)", "taylor(sin(x),x=0,5)",
+        "diff(x^x,x)", "diff(surd(x,3),x)", "integrate(tan(x),x)", "tcollect(sin(x)+cos(x))",
+    ] {
+        let printed = giac(&[], text).unwrap().exact;
+        let printed = printed.replace("x^6*order_size(x)", "0");
+        if let Err(e) = compile(&printed, &Definitions::new()) {
+            panic!("{text} = {printed}: {e}");
+        }
+    }
+}
+
+#[test]
+fn variables_and_functions_work_together() {
+    let mut s = Session::default();
+    assert_eq!(exact(&mut s, "a:=3"), "3");
+    assert_eq!(run(&mut s, "f(x):=a*x^2"), Outcome::Defined { call: Some("f(x)".into()) });
+    assert_eq!(exact(&mut s, "f(2)"), "12");
+    assert_eq!(exact(&mut s, "a:=a+1"), "4");
+    assert_eq!(exact(&mut s, "f(2)"), "16");
+    assert_eq!(exact(&mut s, "b:=sqrt(8)"), "2*√2");
+    assert_eq!(exact(&mut s, "b^2"), "8");
+    assert_eq!(exact(&mut s, "integrate(f(x),x,0,3)"), "36");
+}
+
+#[test]
+fn bad_definitions_change_nothing() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=3");
+    let before = s.document.definitions.clone();
+    for bad in ["sin:=2", "pi:=3", "f(x,x):=x", "2a:=1", "a:=", "a:=1;b:=2", "1+(b:=3)", "f(x):=2+", "c:=c+1",
+                "a:=1/", "f():=2", "a:=b:=2", "i:=1"] {
+        assert!(is_error(&mut s, bad), "{bad}");
+        assert_eq!(s.document.definitions, before, "{bad}");
+    }
+}
+
+#[test]
+fn circular_values_are_refused() {
+    let mut s = Session::default();
+    assert_eq!(exact(&mut s, "p:=q+1"), "q+1");
+    assert!(is_error(&mut s, "q:=2*p"));
+    exact(&mut s, "q:=5");
+    assert_eq!(exact(&mut s, "p"), "6");
+}
+
+#[test]
+fn live_entries_follow_their_definitions() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=2");
+    exact(&mut s, "a^2");
+    let d = &mut s.document;
+    let id = d.history[1].id;
+    assert!(d.is_linked(&d.history[1]) && !d.is_linked(&d.history[0]));
+    d.set_variable("a", 5.0).unwrap();
+    assert!(!d.is_stale(&d.history[1]), "only live entries follow");
+    d.set_live(id, true).unwrap();
+    assert!(d.is_stale(&d.history[1]));
+    let r = d.prepare_entry(id).unwrap();
+    d.update_entry(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
+    assert!(!d.is_stale(&d.history[1]));
+    assert_eq!(d.history[1].outcome, Outcome::Value { exact: "25".into(), approx: None });
+}
+
+#[test]
+fn calculus_is_reduced_by_the_cas_and_keeps_sliders() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=2");
+    run(&mut s, "f(x):=a*sin(x)");
+    let d = &mut s.document;
+    let id = d.add_plot("diff(f(x),x)").unwrap();
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::NeedsCas));
+    let r = d.prepare_plot(id).unwrap();
+    d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
+    assert_eq!(d.trace(id, 0.0), Ok(2.0));
+    d.set_variable("a", 7.0).unwrap();
+    assert_eq!(d.trace(id, 0.0), Ok(7.0), "no new CAS request needed");
+    assert_eq!(d.sliders(), [("a".to_string(), 7.0)]);
+    run(&mut s, "f(x):=x^2");
+    let d = &s.document;
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::NeedsCas), "f changed");
+}
+
+#[test]
+fn plots_report_missing_values() {
+    let mut d = Document::default();
+    d.add_plot("y = k*x").unwrap();
+    assert_eq!(d.plots[0].expr, "k*x");
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Undefined(n) if n == ["k"]));
+    d.set_variable("k", 2.0).unwrap();
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Ready(_)));
+    assert!(d.add_plot("2+").is_err());
+    assert_eq!(d.features(FeatureSet::Zeros).len(), 1);
+}
+
+#[test]
+fn fitting_ignores_poles_but_not_peaks() {
+    let mut d = Document::default();
+    let id = d.add_plot("50*sin(x)").unwrap();
+    let v = d.fitted_view();
+    assert!(v.ymax > 50.0 && v.ymax < 70.0, "{v:?}");
+    d.show_plot(id, false).unwrap();
+    assert_eq!(d.fitted_view(), d.view, "nothing visible");
+    d.add_plot("1/x").unwrap();
+    assert!(d.fitted_view().ymax < 10.0, "{:?}", d.fitted_view());
+}
+
+#[test]
+fn documents_survive_saving() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=1/3");
+    run(&mut s, "f(x):=a*x");
+    s.document.add_plot("f(x)").unwrap();
+    let copy = Document::load(&s.document.save()).unwrap();
+    assert_eq!(copy, s.document);
+    assert!(Document::load("{}").is_err());
+}
+
+#[test]
+fn json_interface() {
+    let mut s = Session::default();
+    let prepared = s.call(r#"{"op":"prepare","input":"1+1"}"#);
+    assert_eq!(prepared, r#"{"ok":{"input":"1+1","setup":[]}}"#);
+    s.call(r#"{"op":"commit","input":"1+1","result":{"Ok":{"exact":"2","approx":null}}}"#);
+    s.call(r#"{"op":"commit","input":"x(","result":{"Err":{"kind":"timeout"}}}"#);
+    let snapshot = s.call(r#"{"op":"snapshot"}"#);
+    assert!(snapshot.contains("time limit") && snapshot.contains(r#""exact":"2""#), "{snapshot}");
+    assert!(s.call("nonsense").contains("error"));
+}
