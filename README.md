@@ -6,16 +6,20 @@ An open-source CAS graphing calculator for Android. Symbolic answers come from
 [Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
 analysis are written in Rust.
 
-![Calculator, graphs and dark mode](docs/images/overview.png)
+![Typing a formula, results and graphs](docs/images/overview.png)
 
 These are real screens, drawn by the app's own tests.
 
 ## What it does
 
-| Calculate | Graph | Analyse |
+| Calculate | Graph | Dark mode |
 |---|---|---|
 | ![Calculator](docs/images/calculator.png) | ![Graphs with a slider and a trace point](docs/images/graphs.png) | ![Turning points in dark mode](docs/images/dark.png) |
 
+- **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
+  matrices, typed on a maths keypad and shown the same way in results. Touch a
+  formula to move the cursor. Tap a result to use it, hold it to copy it.
+- **Text mode** for typing Xcas syntax with the system keyboard.
 - **Exact results** with a decimal value where there is one.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
 - **Live results:** mark a calculation *Live* and it follows its variables.
@@ -26,7 +30,9 @@ These are real screens, drawn by the app's own tests.
   *Solve exactly* to hand an equation to Giac.
 - Everything is saved automatically.
 
-Input uses Xcas syntax. Angles are in radians.
+Angles are in radians. In formulas, neighbouring letters form one name, so write
+`a·x` rather than `ax`. `sin⁻¹(x)` means arcsine, and a number before a bracket
+multiplies: `2(x+1)`.
 
 ## How it works
 
@@ -40,7 +46,7 @@ inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
 
 | Path | Role |
 |---|---|
-| `crates/quire-core` | Document, evaluator, curve sampling, analysis |
+| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
@@ -76,6 +82,7 @@ is only covered by its desktop counterpart. To refresh the pictures above, copy
 
 ## Known limits
 
+- Results longer than about 3,000 characters are shown as plain text.
 - One document; no import or export yet.
 - Graphs are functions of `x`: no parametric, polar or implicit curves yet.
 - Features narrower than about a pixel can be missed.
