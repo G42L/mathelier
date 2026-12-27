@@ -75,6 +75,8 @@ class DeviceTest {
 
     private fun screenshot(name: String) {
         compose.waitForIdle()
+        // The screen shows a frame a little after the app has drawn it.
+        SystemClock.sleep(1_000)
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }

@@ -82,19 +82,23 @@ inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
 
 ## Build
 
-**On GitHub:** every push runs the tests and attaches `quire-debug-apk` and
-`screenshots` to the run (Actions tab). Add a `DEBUG_KEYSTORE` secret, a base64
+**On GitHub:** every push runs all tests, also in Android emulators, and
+attaches these to the run (Actions tab): `quire-debug-apk` for phones,
+`quire-emulator-apk` for emulators on Intel or AMD computers, `screenshots` and
+`emulator-results`. Add a `DEBUG_KEYSTORE` secret, a base64
 debug keystore, so that new versions install over old ones.
 
 **On your computer:** you need Rust (via rustup), Android Studio with SDK 36
 and NDK 28.2.13676358, and JDK 21.
 
     scripts/fetch-giac.sh
-    rustup target add aarch64-linux-android
+    export ANDROID_NDK_HOME=.../ndk/28.2.13676358
+    scripts/build-gmp-x86_64.sh    # on Linux
+    rustup target add aarch64-linux-android x86_64-linux-android
     cargo install cargo-ndk --locked
     cd android && ./gradlew assembleDebug
 
-Only 64-bit ARM devices are supported (Android 8 or later).
+Android 8 or later is needed, on a 64-bit ARM or Intel processor.
 
 **Tests** (x86-64 Linux). The first build compiles Giac, which takes minutes.
 
@@ -102,8 +106,9 @@ Only 64-bit ARM devices are supported (Android 8 or later).
     cargo build --release -p cas-jni -p core-jni
     cd android && ./gradlew testDebugUnitTest
 
-The screen tests run Giac in the test process, so Android's process isolation
-is only covered by its desktop counterpart. To refresh the pictures above, copy
+The screen tests run Giac in the test process. The tests in `src/androidTest`
+run the installed app on a device or emulator, with Giac in its isolated
+process: `cd android && ../scripts/device-test.sh`. To refresh the pictures above, copy
 `android/app/build/screenshots` to `docs/images`.
 
 ## Known limits
