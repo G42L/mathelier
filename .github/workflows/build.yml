@@ -74,8 +74,27 @@ jobs:
           else
             echo "::warning::No DEBUG_KEYSTORE secret: uninstall the old app before installing this one."
           fi
+      # Maven Central sometimes refuses GitHub's machines, so keep what was
+      # downloaded, even if a later step fails.
+      - uses: actions/cache/restore@v4
+        id: gradle
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}-${{ github.run_id }}
+          restore-keys: gradle-
       - run: ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest -Pbuild=${{ github.run_number }}
         working-directory: android
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && !steps.gradle.outputs.cache-hit && steps.gradle.outputs.cache-matched-key == '' }}
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
