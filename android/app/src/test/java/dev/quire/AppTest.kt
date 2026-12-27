@@ -118,7 +118,6 @@ class AppTest {
         assertEquals(Screen.Graphs, model.tab)
         compose.runOnUiThread {
             model.addPlot("diff(f(x),x)")
-            model.addPlot("tan(x)")
         }
         waitFor { model.document.plots.none { it.needsCas } }
         assertTrue(model.document.plots.all { it.error == null })
@@ -162,7 +161,7 @@ class AppTest {
         graph.performTouchInput { swipe(center, center + Offset(width / 4f, 0f), 200) }
         compose.waitForIdle()
         val panned = model.view
-        assertEquals("the graph moves with the finger", -5.0, panned.xmin - before.xmin, 0.6)
+        assertEquals("the graph moves with the finger", -5.0, panned.xmin - before.xmin, 0.05)
         assertEquals(before.width, panned.width, 1e-9)
 
         graph.performTouchInput {

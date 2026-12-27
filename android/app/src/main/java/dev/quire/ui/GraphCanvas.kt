@@ -161,13 +161,18 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
             val fingers = event.changes.count { it.pressed }
             if (fingers >= 2) tracing = null
             val travelled = (event.changes.first().position - down.position).getDistance()
-            if (fingers >= 2 || travelled > viewConfiguration.touchSlop) moved = true
+            val starting = !moved && fingers == 1 && travelled > viewConfiguration.touchSlop
+            if (fingers >= 2 || starting) moved = true
             if (moved && fingers > 0) {
                 val plot = tracing
                 if (plot != null) {
                     model.traceAt(plot, map().x(event.changes.first().position.x))
                 } else {
-                    val pan = event.calculatePan()
+                    // Catch up with the distance covered before it counted as a
+                    // drag, so the graph stays under the finger.
+                    val pan =
+                        if (starting) event.changes.first().position - down.position
+                        else event.calculatePan()
                     val zoom = event.calculateZoom()
                     val center = event.calculateCentroid(useCurrent = false)
                     if (pan != Offset.Zero || zoom != 1f) {
