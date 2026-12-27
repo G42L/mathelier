@@ -137,6 +137,8 @@ pub enum Model {
 pub struct Fit {
     /// The curve as an expression in `x`.
     pub expr: String,
+    /// The same with fewer digits, for reading.
+    pub short: String,
     /// Share of the variation explained. As on TI calculators, exponential
     /// and power fits measure it on the logarithms they are fitted to.
     pub r2: Option<f64>,
@@ -208,12 +210,15 @@ fn r_squared(x: &[f64], y: &[f64], f: impl Fn(f64) -> f64) -> Option<f64> {
     (total > 1e-24 * size).then(|| (1.0 - left / total).max(0.0))
 }
 
-fn number(v: f64) -> String {
-    crate::document::format_number(v, 12)
+/// Significant digits for calculating and for reading.
+const DIGITS: [usize; 2] = [12, 6];
+
+fn number(v: f64, digits: usize) -> String {
+    crate::document::format_number(v, digits)
 }
 
 /// `2*x^2-3*x+1` from the coefficients, constant first.
-fn polynomial_text(c: &[f64]) -> String {
+fn polynomial_text(c: &[f64], digits: usize) -> String {
     let largest = c.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let mut out = String::new();
     for (power, value) in c.iter().enumerate().rev() {
@@ -223,7 +228,7 @@ fn polynomial_text(c: &[f64]) -> String {
         if !out.is_empty() && *value > 0.0 {
             out.push('+');
         }
-        out.push_str(&number(*value));
+        out.push_str(&number(*value, digits));
         match power {
             0 => {}
             1 => out.push_str("*x"),
@@ -252,22 +257,26 @@ pub fn fit(x: &[f64], y: &[f64], model: Model) -> Result<Fit, String> {
         Model::Cubic => 3,
         Model::Exponential => {
             let (a, b, r2) = line(x, &logs(y, "y")?)?;
-            return Ok(Fit { expr: format!("{}*{}^x", number(a.exp()), number(b.exp())), r2, r: None });
+            let [expr, short] = DIGITS.map(|n| format!("{}*{}^x", number(a.exp(), n), number(b.exp(), n)));
+            return Ok(Fit { expr, short, r2, r: None });
         }
         Model::Logarithmic => {
             let (a, b, r2) = line(&logs(x, "x")?, y)?;
             let sign = if b < 0.0 { "-" } else { "+" };
-            return Ok(Fit { expr: format!("{}{sign}{}*ln(x)", number(a), number(b.abs())), r2, r: None });
+            let [expr, short] = DIGITS.map(|n| format!("{}{sign}{}*ln(x)", number(a, n), number(b.abs(), n)));
+            return Ok(Fit { expr, short, r2, r: None });
         }
         Model::Power => {
             let (a, b, r2) = line(&logs(x, "x")?, &logs(y, "y")?)?;
-            return Ok(Fit { expr: format!("{}*x^({})", number(a.exp()), number(b)), r2, r: None });
+            let [expr, short] = DIGITS.map(|n| format!("{}*x^({})", number(a.exp(), n), number(b, n)));
+            return Ok(Fit { expr, short, r2, r: None });
         }
     };
     let c = polynomial(x, y, degree)?;
     let r2 = r_squared(x, y, |x| c.iter().rev().fold(0.0, |sum, c| sum * x + c));
     let r = (degree == 1).then(|| r2.map(|v| v.sqrt().copysign(c[1]))).flatten();
-    Ok(Fit { expr: polynomial_text(&c), r2, r })
+    let [expr, short] = DIGITS.map(|n| polynomial_text(&c, n));
+    Ok(Fit { expr, short, r2, r })
 }
 
 #[cfg(test)]

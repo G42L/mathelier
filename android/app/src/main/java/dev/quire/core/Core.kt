@@ -37,6 +37,8 @@ data class Entry(
 data class Plot(
     val id: Long,
     val expr: String,
+    /** For reading; a fitted curve is shown with fewer digits. */
+    val shown: String,
     val color: Int,
     val visible: Boolean,
     /** A regression curve that follows the table. */
@@ -190,6 +192,7 @@ class Core {
     private fun plot(o: JSONObject) = Plot(
         id = o.getLong("id"),
         expr = o.getString("expr"),
+        shown = o.text("shown") ?: o.getString("expr"),
         color = o.getInt("color"),
         visible = o.getBoolean("visible"),
         fit = o.getBoolean("fit"),

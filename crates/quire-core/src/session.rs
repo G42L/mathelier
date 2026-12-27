@@ -312,7 +312,8 @@ fn snapshot(d: &Document) -> Value {
                 PlotState::Error(m) => ("error", Some(m), Vec::new()),
             };
             json!({
-                "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "color": p.color, "visible": p.visible,
+                "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(),
+                "shown": p.fit.and_then(|f| d.regression(f).ok()).map(|f| f.short), "color": p.color, "visible": p.visible,
                 "state": state, "error": error, "undefined": undefined,
             })
         })

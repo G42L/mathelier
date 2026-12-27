@@ -177,8 +177,8 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
         Box(Modifier.size(14.dp).background(curveColor(plot.color), CircleShape))
         Column(Modifier.weight(1f)) {
             MathText(
-                model.formula(plot.expr),
-                plot.expr,
+                model.formula(plot.shown),
+                plot.shown,
                 Modifier.horizontalScroll(rememberScrollState()),
                 fontSize = 18.sp,
             )
