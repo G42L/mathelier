@@ -133,6 +133,17 @@ class Core {
             Feature(it.getLong("plot"), it.getString("kind"), it.getDouble("x"), it.getDouble("y"), it.getString("label"))
         }
 
+    fun render(text: String): MathRow = MathRow.parse(call("render", "text" to text) as JSONArray)
+
+    fun edit(field: Field, action: Edit): EditorState =
+        EditorState.parse(call("edit", "field" to field.key, "action" to action.json) as JSONObject)
+
+    fun editorText(field: Field): EditorText {
+        val o = call("editor_text", "field" to field.key) as JSONObject
+        return if (o.has("text")) EditorText.Complete(o.getString("text"))
+        else EditorText.Missing(o.getString("missing"), EditorState.parse(o.getJSONObject("editor")))
+    }
+
     fun snapshot(): Snapshot {
         val o = call("snapshot") as JSONObject
         return Snapshot(

@@ -1,0 +1,561 @@
+//! Cursor and key presses for a two-dimensional formula.
+
+use crate::math::{is_constant, is_word, linear, to_json, Kind, Node, Row};
+use crate::pretty::pretty;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// Keeps drawing and recursion bounded.
+const MAX_NODES: usize = 2_000;
+const MAX_DEPTH: usize = 20;
+const MAX_UNDO: usize = 100;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum Action {
+    Left,
+    Right,
+    Up,
+    Down,
+    Backspace,
+    Clear,
+    Undo,
+    /// Plain characters, such as `7`, `x` or `≔`.
+    Type { text: String },
+    /// `sin` gives `sin(▯)`; `after` follows inside the brackets, as `,x`.
+    Call { name: String, #[serde(default)] after: String },
+    /// A template, by the name used for drawing.
+    Insert { template: Template },
+    /// A result to use in the formula.
+    Paste { text: String },
+    /// Replaces everything.
+    Set { text: String },
+    /// Box index and slot for each level, then the position in that row.
+    Move { path: Vec<(usize, usize)>, pos: usize },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Template {
+    Frac, Power, Square, Sqrt, Root, Paren, List, Abs, Integral, Definite, Derivative, Sum, Limit,
+    Matrix2, Matrix3,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct State {
+    root: Row,
+    path: Vec<(usize, usize)>,
+    pos: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Editor {
+    state: State,
+    undo: Vec<State>,
+}
+
+fn row_at<'a>(mut row: &'a Row, path: &[(usize, usize)]) -> Option<&'a Row> {
+    for (i, slot) in path {
+        match row.get(*i)? {
+            Node::Box(_, slots) => row = slots.get(*slot)?,
+            Node::Char(_) => return None,
+        }
+    }
+    Some(row)
+}
+
+fn count(row: &Row) -> usize {
+    row.iter()
+        .map(|n| match n {
+            Node::Char(_) => 1,
+            Node::Box(_, slots) => 1 + slots.iter().map(count).sum::<usize>(),
+        })
+        .sum()
+}
+
+fn depth(row: &Row) -> usize {
+    row.iter()
+        .map(|n| match n {
+            Node::Char(_) => 0,
+            Node::Box(_, slots) => 1 + slots.iter().map(depth).max().unwrap_or(0),
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// First row that must be filled in but is empty.
+fn gap(row: &Row, path: &mut Vec<(usize, usize)>) -> bool {
+    for (i, node) in row.iter().enumerate() {
+        if let Node::Box(kind, slots) = node {
+            for (s, slot) in slots.iter().enumerate() {
+                path.push((i, s));
+                if slot.is_empty() && *kind != Kind::List || gap(slot, path) {
+                    return true;
+                }
+                path.pop();
+            }
+        }
+    }
+    false
+}
+
+impl State {
+    fn row(&self) -> &Row {
+        row_at(&self.root, &self.path).expect("the cursor is always valid")
+    }
+
+    fn row_mut(&mut self) -> &mut Row {
+        let mut row = &mut self.root;
+        for (i, slot) in &self.path {
+            match &mut row[*i] {
+                Node::Box(_, slots) => row = &mut slots[*slot],
+                Node::Char(_) => unreachable!("the cursor is always valid"),
+            }
+        }
+        row
+    }
+
+    /// The box the cursor is in.
+    fn parent(&self) -> Option<(Kind, &Vec<Row>, usize)> {
+        let ((i, slot), above) = self.path.split_last()?;
+        match &row_at(&self.root, above)?[*i] {
+            Node::Box(kind, slots) => Some((*kind, slots, *slot)),
+            Node::Char(_) => None,
+        }
+    }
+
+    fn insert(&mut self, nodes: Row) {
+        let pos = self.pos;
+        self.pos += nodes.len();
+        self.row_mut().splice(pos..pos, nodes);
+    }
+
+    /// Goes into the box at `index` of the current row.
+    fn enter(&mut self, index: usize, slot: usize, at_end: bool) {
+        self.path.push((index, slot));
+        self.pos = if at_end { self.row().len() } else { 0 };
+    }
+
+    /// Goes to another row of the box the cursor is in.
+    fn change_slot(&mut self, slot: usize, pos: usize) {
+        self.path.last_mut().expect("inside a box").1 = slot;
+        self.pos = pos.min(self.row().len());
+    }
+
+    fn leave(&mut self, after: bool) {
+        if let Some((i, _)) = self.path.pop() {
+            self.pos = i + usize::from(after);
+        }
+    }
+
+    fn right(&mut self) {
+        match self.row().get(self.pos) {
+            Some(Node::Box(..)) => self.enter(self.pos, 0, false),
+            Some(Node::Char(_)) => self.pos += 1,
+            None => match self.parent() {
+                Some((_, slots, slot)) if slot + 1 < slots.len() => self.change_slot(slot + 1, 0),
+                Some(_) => self.leave(true),
+                None => {}
+            },
+        }
+    }
+
+    fn left(&mut self) {
+        if self.pos > 0 {
+            match &self.row()[self.pos - 1] {
+                Node::Box(_, slots) => {
+                    let last = slots.len() - 1;
+                    self.enter(self.pos - 1, last, true);
+                }
+                Node::Char(_) => self.pos -= 1,
+            }
+        } else if let Some((_, _, slot)) = self.parent() {
+            if slot > 0 {
+                self.change_slot(slot - 1, usize::MAX);
+            } else {
+                self.leave(false);
+            }
+        }
+    }
+
+    fn vertical(&mut self, up: bool) {
+        // An exponent next to the cursor.
+        if up {
+            for i in [Some(self.pos), self.pos.checked_sub(1)].into_iter().flatten() {
+                if matches!(self.row().get(i), Some(Node::Box(Kind::Sup, _))) {
+                    self.enter(i, 0, i < self.pos);
+                    return;
+                }
+            }
+        }
+        // Otherwise the nearest enclosing box with a row in that direction.
+        let mut state = self.clone();
+        while let Some((kind, slots, slot)) = state.parent() {
+            if kind == Kind::Sup && !up {
+                state.leave(true);
+                *self = state;
+                return;
+            }
+            if let Some(target) = kind.vertical(slot, up).filter(|t| *t < slots.len()) {
+                let pos = state.pos;
+                state.change_slot(target, pos);
+                *self = state;
+                return;
+            }
+            state.leave(true);
+        }
+    }
+
+    fn backspace(&mut self) {
+        if self.pos > 0 {
+            let index = self.pos - 1;
+            match &self.row()[index] {
+                Node::Char(_) => {
+                    self.pos = index;
+                    self.row_mut().remove(index);
+                }
+                Node::Box(kind, slots) => {
+                    let content = kind.content();
+                    if content.iter().all(|s| slots[*s].is_empty()) && !matches!(kind, Kind::Matrix(_)) {
+                        self.pos = index;
+                        self.row_mut().remove(index);
+                    } else {
+                        let slot = content.last().copied().unwrap_or(slots.len() - 1);
+                        self.enter(index, slot, true);
+                    }
+                }
+            }
+            return;
+        }
+        let Some((kind, slots, slot)) = self.parent() else { return };
+        if matches!(kind, Kind::Matrix(_)) && slots.iter().any(|s| !s.is_empty()) {
+            // Never drop a filled matrix by accident.
+            if slot > 0 {
+                self.change_slot(slot - 1, usize::MAX);
+            }
+            return;
+        }
+        // The start of a box: remove the box and keep its content.
+        let content = kind.content();
+        let before: usize = content.iter().filter(|s| **s < slot).map(|s| slots[*s].len()).sum();
+        let kept: Row = content.iter().flat_map(|s| slots[*s].clone()).collect();
+        self.leave(false);
+        let pos = self.pos;
+        self.row_mut().splice(pos..=pos, kept);
+        self.pos = pos + before;
+    }
+
+    /// Takes the operand just before the cursor: `2x²` from `1+2x²`.
+    fn take_operand(&mut self) -> Row {
+        let pos = self.pos;
+        let row = self.row();
+        let start = row[..pos]
+            .iter()
+            .rposition(|n| matches!(n, Node::Char(c) if !is_word(*c) && !is_constant(*c) && *c != '!'))
+            .map_or(0, |i| i + 1);
+        self.pos = start;
+        self.row_mut().drain(start..pos).collect()
+    }
+
+    fn template(&mut self, template: Template) {
+        let x = || vec![Node::Char('x')];
+        let e = Row::new;
+        let (kind, slots, slot) = match template {
+            Template::Frac => {
+                let numerator = self.take_operand();
+                let slot = usize::from(!numerator.is_empty());
+                (Kind::Frac, vec![numerator, e()], slot)
+            }
+            Template::Power | Template::Square => {
+                if self.pos > 0 && matches!(self.row()[self.pos - 1], Node::Box(Kind::Sup, _)) {
+                    // Continue in the exponent that is already there.
+                    self.enter(self.pos - 1, 0, true);
+                    if template == Template::Square {
+                        self.insert(vec![Node::Char('2')]);
+                    }
+                    return;
+                }
+                if template == Template::Square {
+                    self.insert(vec![Node::Box(Kind::Sup, vec![vec![Node::Char('2')]])]);
+                    return;
+                }
+                (Kind::Sup, vec![e()], 0)
+            }
+            Template::Sqrt => (Kind::Sqrt, vec![e()], 0),
+            Template::Root => (Kind::Root, vec![e(), e()], 0),
+            Template::Paren => (Kind::Paren, vec![e()], 0),
+            Template::List => (Kind::List, vec![e()], 0),
+            Template::Abs => (Kind::Abs, vec![e()], 0),
+            Template::Integral => (Kind::Integral, vec![e(), x()], 0),
+            Template::Definite => (Kind::Definite, vec![e(), e(), e(), x()], 0),
+            Template::Derivative => (Kind::Derivative, vec![x(), e()], 1),
+            Template::Sum => (Kind::Sum, vec![vec![Node::Char('k')], e(), e(), e()], 1),
+            Template::Limit => (Kind::Limit, vec![x(), e(), e()], 1),
+            Template::Matrix2 => (Kind::Matrix(2), vec![e(); 4], 0),
+            Template::Matrix3 => (Kind::Matrix(3), vec![e(); 9], 0),
+        };
+        self.insert(vec![Node::Box(kind, slots)]);
+        self.enter(self.pos - 1, slot, true);
+    }
+
+    fn apply(&mut self, action: Action) {
+        match action {
+            Action::Left => self.left(),
+            Action::Right => self.right(),
+            Action::Up => self.vertical(true),
+            Action::Down => self.vertical(false),
+            Action::Backspace => self.backspace(),
+            Action::Clear => *self = State::default(),
+            Action::Undo => unreachable!("handled by the editor"),
+            Action::Type { text } => {
+                // A closing bracket steps out of the brackets it would close.
+                if text == ")" {
+                    let mut out = self.clone();
+                    while let Some((kind, ..)) = out.parent() {
+                        out.leave(true);
+                        if kind == Kind::Paren {
+                            *self = out;
+                            return;
+                        }
+                    }
+                    return;
+                }
+                self.insert(text.chars().filter(|c| !c.is_control()).map(Node::Char).collect());
+            }
+            Action::Call { name, after } => {
+                self.insert(name.chars().map(Node::Char).collect());
+                let inside = after.chars().map(Node::Char).collect();
+                self.insert(vec![Node::Box(Kind::Paren, vec![inside])]);
+                self.enter(self.pos - 1, 0, false);
+            }
+            Action::Insert { template } => self.template(template),
+            Action::Paste { text } => {
+                let row = pretty(&text);
+                let single = row.iter().all(|n| matches!(n, Node::Char(c) if is_word(*c))) || row.len() == 1;
+                if single || self.root.is_empty() {
+                    self.insert(row);
+                } else {
+                    self.insert(vec![Node::Box(Kind::Paren, vec![row])]);
+                }
+            }
+            Action::Set { text } => {
+                let root = pretty(&text);
+                *self = State { pos: root.len(), root, path: Vec::new() };
+            }
+            Action::Move { path, pos } => {
+                if let Some(row) = row_at(&self.root, &path) {
+                    self.pos = pos.min(row.len());
+                    self.path = path;
+                }
+            }
+        }
+    }
+}
+
+impl Editor {
+    pub fn apply(&mut self, action: Action) {
+        if action == Action::Undo {
+            if let Some(previous) = self.undo.pop() {
+                self.state = previous;
+            }
+            return;
+        }
+        let before = self.state.clone();
+        self.state.apply(action);
+        if self.state.root == before.root {
+            return;
+        }
+        if count(&self.state.root) > MAX_NODES || depth(&self.state.root) > MAX_DEPTH {
+            self.state = before;
+            return;
+        }
+        self.undo.push(before);
+        if self.undo.len() > MAX_UNDO {
+            self.undo.remove(0);
+        }
+    }
+
+    pub fn text(&self) -> Result<String, String> {
+        linear(&self.state.root)
+    }
+
+    pub fn go_to_gap(&mut self) {
+        let mut path = Vec::new();
+        if gap(&self.state.root, &mut path) {
+            self.state.path = path;
+            self.state.pos = 0;
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "row": to_json(&self.state.root, Some((&self.state.path, self.state.pos))),
+            "empty": self.state.root.is_empty(),
+            "text": self.text().unwrap_or_default(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::{compile, Curve, Definitions};
+    use crate::pretty::try_pretty;
+
+    /// Presses keys written as words: `frac`, `right`, `sin(`, `x`, ...
+    fn press(keys: &str) -> Editor {
+        let mut e = Editor::default();
+        for k in keys.split(' ') {
+            let template = serde_json::from_value::<Template>(json!(k));
+            e.apply(match k {
+                "left" => Action::Left,
+                "right" => Action::Right,
+                "up" => Action::Up,
+                "down" => Action::Down,
+                "back" => Action::Backspace,
+                "undo" => Action::Undo,
+                _ if template.is_ok() => Action::Insert { template: template.unwrap() },
+                _ if k.len() > 1 && k.ends_with('(') => {
+                    Action::Call { name: k.trim_end_matches('(').into(), after: String::new() }
+                }
+                _ => Action::Type { text: k.into() },
+            });
+        }
+        e
+    }
+
+    #[track_caller]
+    fn check(keys: &str, expected: &str) {
+        assert_eq!(press(keys).text().as_deref(), Ok(expected), "{keys}");
+    }
+
+    #[test]
+    fn typing_formulas() {
+        check("1 frac 2", "1/2");
+        check("frac 1 down 2 right x", "(1/2)*x");
+        check("x power 2 right + 1", "x^2+1");
+        check("x power 2 down + 1", "x^2+1");
+        check("1 + 2 x frac 3", "1+(2x)/3");
+        check("sin( x ) square", "sin(x)^2");
+        check("sin square paren x", "sin(x)^2");
+        check("sin power − 1 right paren x", "asin(x)");
+        check("sqrt x + 1 right 2", "sqrt(x+1)*2");
+        check("root 3 right x", "surd(x,3)");
+        check("integral x · sin( x", "integrate(x*sin(x),x)");
+        check("definite 0 up π right x", "integrate(x,x,0,pi)");
+        check("sum 1 up ∞ right 1 frac k square", "sum(1/(k^2),k,1,inf)");
+        check("limit 0 right sin( x ) frac x", "limit(sin(x)/x,x,0)");
+        check("derivative x square", "diff(x^2,x)");
+        check("f paren x ) ≔ a x", "f(x):=ax");
+        check("matrix2 1 right 2 right 3 right 4", "[[1,2],[3,4]]");
+        check("2 π", "2*pi");
+        check("2 ℯ power x", "2*e^x");
+        check("π x", "pi*x");
+        check("paren x + 1 ) paren x − 1", "(x+1)*(x-1)");
+        check("x square paren x", "x^2*(x)");
+        check("2 e 3", "2*e3");
+        check("x square power 3", "x^23");
+        check("3 ! square", "(3!)^2");
+        check("abs x − 1", "abs(x-1)");
+        check("x ≤ 2", "x<=2");
+    }
+
+    #[test]
+    fn deleting() {
+        check("1 2 back", "1");
+        check("1 frac 2 left back", "12");
+        check("sqrt x left back", "x");
+        check("1 frac back", "1");
+        check("1 frac 2 right back back 3", "1/3");
+        check("a integral back", "a");
+        check("x power back", "x");
+        check("1 frac 2 undo 3", "1/3");
+        // A filled matrix doesn't vanish when deleting at its start.
+        check("matrix2 1 right 2 right 3 right 4 left left left left left left left back back back", "[[1,2],[3,4]]");
+    }
+
+    #[test]
+    fn gaps_are_reported_and_found() {
+        let mut e = press("1 frac 2 right + frac 3");
+        assert!(e.text().is_err());
+        e.go_to_gap();
+        e.apply(Action::Type { text: "4".into() });
+        assert_eq!(e.text().as_deref(), Ok("1/2+3/4"));
+        assert!(press("power 2").text().is_err());
+        assert!(Editor::default().text().is_err());
+    }
+
+    #[test]
+    fn formulas_from_text() {
+        for (text, back) in [
+            ("1/2*x", "(1/2)*x"),
+            ("(a+b)*(a-b)", "(a+b)*(a-b)"),
+            ("-x*cos(x)+sin(x)", "-x*cos(x)+sin(x)"),
+            ("(x^2)^3", "(x^2)^3"),
+            ("a-(b-c)", "a-(b-c)"),
+            ("2*√2", "2*sqrt(2)"),
+            ("exp(-x^2)", "e^(-x^2)"),
+            ("[[1,2],[3,4]]", "[[1,2],[3,4]]"),
+            ("[-√2,√2]", "[-sqrt(2),sqrt(2)]"),
+            ("f(x):=a*sin(x)", "f(x):=a*sin(x)"),
+            ("1.5e-7", "1.5*10^(-7)"),
+            ("((x>1)?x^2:-x)", "when(x>1,x^2,-x)"),
+            ("sum(k+1,k,1,3)*2", "(sum(k+1,k,1,3))*2"),
+            ("x1*y", "x1*y"),
+            ("-(-x)", "-(-x)"),
+            ("a*-b", "a*(-b)"),
+        ] {
+            assert_eq!(linear(&try_pretty(text).expect(text)).as_deref(), Ok(back), "{text}");
+        }
+        // Not understood: shown and passed on unchanged.
+        for text in ["a{b}", "x$k", "f'(x)", "for k from 1", "2+"] {
+            assert!(try_pretty(text).is_none(), "{text}");
+            assert_eq!(linear(&pretty(text)).as_deref(), Ok(text));
+        }
+        assert!(try_pretty(&"(".repeat(2000)).is_none());
+        assert!(try_pretty(&"-".repeat(2000)).is_none());
+        assert!(try_pretty(&"[".repeat(2000)).is_none());
+    }
+
+    /// Mashes keys and checks that nothing breaks: the cursor stays valid, and
+    /// showing the text as a formula and reading it back keeps its value.
+    #[test]
+    fn random_keys() {
+        const KEYS: &[&str] = &[
+            "left", "right", "right", "up", "down", "back", "frac", "power", "square", "sqrt", "root",
+            "paren", "abs", "1", "2", "3", "x", "x", "+", "−", "·", "sin(", ")", "π", "ℯ", ".", "!",
+            "undo", "list", "integral", "definite", "sum", "limit", "derivative", "matrix2", ",", "=",
+        ];
+        let mut seed = 12345u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let none = Definitions::new();
+        let mut compared = 0;
+        for _ in 0..150_000 {
+            // Half of the rounds use only keys that give plottable formulas.
+            let range = if next(2) == 0 { 27 } else { KEYS.len() };
+            let keys: Vec<&str> = (0..3 + next(14)).map(|_| KEYS[next(range)]).collect();
+            let keys = keys.join(" ");
+            let e = press(&keys);
+            e.to_json();
+            let Ok(text) = e.text() else { continue };
+            let Some(again) = try_pretty(&text) else { continue };
+            let back = linear(&again).unwrap_or_else(|m| panic!("{keys}: {text}: {m}"));
+            let (Ok(f), Ok(g)) = (compile(&text, &none), compile(&back, &none)) else {
+                assert_eq!(compile(&text, &none).is_ok(), compile(&back, &none).is_ok(), "{keys}: {text} / {back}");
+                continue;
+            };
+            for x in [0.3, 1.7] {
+                let (a, b) = (f.value(x), g.value(x));
+                let same = a == b || (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-9 * a.abs();
+                assert!(same, "{keys}: {text} = {a}, but {back} = {b}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 5_000, "only {compared} formulas compared");
+    }
+}

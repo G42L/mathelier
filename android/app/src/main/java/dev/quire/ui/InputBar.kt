@@ -1,0 +1,80 @@
+package dev.quire.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import dev.quire.core.Field
+import dev.quire.math.MathField
+
+/** Where expressions are entered: a formula with the keypad, or plain text. */
+@Composable
+fun InputBar(model: AppViewModel, field: Field, label: String, action: String) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (model.textMode) {
+                PlainField(model, field, label, Modifier.weight(1f))
+            } else {
+                MathField(
+                    model.editor(field),
+                    label,
+                    active = model.keypadOpen,
+                    onEdit = { model.press(field, it) },
+                    onActivate = { model.keypadOpen = true },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (model.running) {
+                Button(onClick = model::stop) { Text("Stop") }
+            } else {
+                Button(onClick = { model.enter(field) }, enabled = !model.isEmpty(field)) { Text(action) }
+            }
+        }
+        if (model.textMode) {
+            TextButton(onClick = { model.changeTextMode(false) }) { Text("Use the maths keypad") }
+        } else if (model.keypadOpen) {
+            BackHandler { model.keypadOpen = false }
+            Keypad(
+                onEdit = { model.press(field, it) },
+                onEnter = { model.enter(field) },
+                onText = { model.changeTextMode(true) },
+                onHide = { model.keypadOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlainField(model: AppViewModel, field: Field, label: String, modifier: Modifier) {
+    OutlinedTextField(
+        value = model.plainText(field),
+        onValueChange = { model.changePlainText(field, it) },
+        modifier = modifier,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { model.enter(field) }),
+    )
+}

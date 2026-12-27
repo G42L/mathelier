@@ -40,7 +40,7 @@ fun App(model: AppViewModel) {
                     for (tab in Screen.entries) {
                         Tab(
                             selected = model.tab == tab,
-                            onClick = { model.tab = tab },
+                            onClick = { model.openScreen(tab) },
                             text = { Text(tab.name) },
                         )
                     }

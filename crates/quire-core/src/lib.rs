@@ -1,6 +1,9 @@
 pub mod analysis;
 pub mod document;
+pub mod editor;
 pub mod eval;
+pub mod math;
 pub mod parse;
 pub mod plot;
+pub mod pretty;
 pub mod session;

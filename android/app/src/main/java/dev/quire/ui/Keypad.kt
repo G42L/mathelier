@@ -1,0 +1,235 @@
+package dev.quire.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.quire.core.Edit
+import dev.quire.core.MathBox
+import dev.quire.core.MathRow
+import dev.quire.math.MathText
+
+private enum class Page(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc") }
+
+/** A key that shows either text or a small formula. */
+private class Key(val label: String, val name: String, val edit: Edit, val formula: MathRow? = null)
+
+private fun char(c: String, name: String = c) = Key(c, name, Edit.type(c))
+
+private fun call(name: String, after: String = "") = Key(name, name, Edit.call(name, after))
+
+private val Gap = MathRow(emptyList())
+
+private fun template(id: String, name: String, vararg formula: Any) =
+    Key("", name, Edit.insert(id), MathRow.of(*formula))
+
+private val NumberKeys = listOf(
+    listOf(
+        char("x"),
+        template("frac", "Fraction", MathBox("frac", listOf(Gap, Gap))),
+        template("power", "Power", "x", MathBox("sup", listOf(Gap))),
+        template("sqrt", "Square root", MathBox("sqrt", listOf(Gap))),
+        template("paren", "Brackets", MathBox("paren", listOf(Gap))),
+    ),
+    listOf(char("7"), char("8"), char("9"), Key("×", "Times", Edit.type("·")), char(",", "Comma")),
+    listOf(char("4"), char("5"), char("6"), char("−", "Minus"), char("=", "Equals")),
+    listOf(char("1"), char("2"), char("3"), char("+", "Plus"), Key(":=", "Define", Edit.type("≔"))),
+    listOf(char("0"), char(".", "Point"), char("π", "Pi"), Key("e", "Euler's number", Edit.type("ℯ"))),
+)
+
+private val FunctionKeys = listOf(
+    listOf(
+        call("sin"), call("cos"), call("tan"), call("ln"),
+        template("root", "Root", MathBox("root", listOf(MathRow.of("n"), Gap))),
+    ),
+    listOf(
+        call("asin"), call("acos"), call("atan"), Key("log₁₀", "Logarithm, base 10", Edit.call("log10")),
+        template("abs", "Absolute value", MathBox("abs", listOf(Gap))),
+    ),
+    listOf(
+        template("integral", "Integral", MathBox("integral", listOf(Gap, MathRow.of("x")))),
+        template("definite", "Definite integral", MathBox("definite", listOf(MathRow.of("a"), MathRow.of("b"), Gap, MathRow.of("x")))),
+        template("derivative", "Derivative", MathBox("frac", listOf(MathRow.of("d"), MathRow.of("dx")))),
+        template("sum", "Sum", MathBox("sum", listOf(MathRow.of("k"), MathRow.of("a"), MathRow.of("b"), Gap))),
+        template("limit", "Limit", "lim"),
+    ),
+    listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", "Factorial")),
+    listOf(
+        template("list", "List", MathBox("list", listOf(Gap))),
+        Key("2×2", "Matrix, 2 by 2", Edit.insert("matrix2")),
+        Key("3×3", "Matrix, 3 by 3", Edit.insert("matrix3")),
+        Key("i", "Imaginary unit", Edit.type("ⅈ")),
+        char("∞", "Infinity"),
+    ),
+)
+
+private val LetterRows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+private val SymbolKeys = listOf(
+    char("_", "Underscore"), char("<", "Less than"), char(">", "Greater than"),
+    char("≤", "At most"), char("≥", "At least"), char("≠", "Not equal"),
+)
+
+@Composable
+fun Keypad(onEdit: (Edit) -> Unit, onEnter: () -> Unit, onText: () -> Unit, onHide: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(Page.Numbers) }
+    var shift by remember { mutableStateOf(false) }
+    val plain = MaterialTheme.colorScheme.surfaceVariant
+    val strong = MaterialTheme.colorScheme.primaryContainer
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        KeyRow {
+            for (p in Page.entries) {
+                TextKey(p.label, "Page ${p.label}", if (p == page) strong else Color.Transparent, 36) { page = p }
+            }
+            TextKey("Text", "Type as text", Color.Transparent, 36, onClick = onText)
+            TextKey("Hide", "Hide keypad", Color.Transparent, 36, onClick = onHide)
+        }
+        KeyRow {
+            TextKey("◀", "Left", plain) { onEdit(Edit.Left) }
+            TextKey("▶", "Right", plain) { onEdit(Edit.Right) }
+            TextKey("▲", "Up", plain) { onEdit(Edit.Up) }
+            TextKey("▼", "Down", plain) { onEdit(Edit.Down) }
+            TextKey("↶", "Undo", plain) { onEdit(Edit.Undo) }
+            TextKey("⌫", "Delete", plain, longName = "Clear", onLong = { onEdit(Edit.Clear) }) {
+                onEdit(Edit.Backspace)
+            }
+        }
+        when (page) {
+            Page.Numbers -> NumberKeys.forEachIndexed { i, keys ->
+                KeyRow {
+                    keys.forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
+                    if (i == NumberKeys.lastIndex) {
+                        TextKey(
+                            "Enter", "Enter", MaterialTheme.colorScheme.primary,
+                            ink = MaterialTheme.colorScheme.onPrimary, onClick = onEnter,
+                        )
+                    }
+                }
+            }
+            Page.Functions -> FunctionKeys.forEach { keys ->
+                KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
+            }
+            Page.Letters -> {
+                LetterRows.forEachIndexed { i, letters ->
+                    KeyRow {
+                        if (i == 2) TextKey("⇧", "Shift", if (shift) strong else plain) { shift = !shift }
+                        letters.forEach { c ->
+                            val letter = if (shift) c.uppercase() else c.toString()
+                            TextKey(letter, letter, Color.Transparent) {
+                                onEdit(Edit.type(letter))
+                                shift = false
+                            }
+                        }
+                    }
+                }
+                KeyRow { SymbolKeys.forEach { KeyButton(it, plain, onEdit) } }
+                KeyRow {
+                    KeyButton(Key("( )", "Brackets", Edit.insert("paren")), plain, onEdit)
+                    KeyButton(char(",", "Comma"), plain, onEdit)
+                    KeyButton(Key(":=", "Define", Edit.type("≔")), plain, onEdit)
+                    TextKey(
+                        "Enter", "Enter", MaterialTheme.colorScheme.primary,
+                        ink = MaterialTheme.colorScheme.onPrimary, onClick = onEnter,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), content = content)
+}
+
+@Composable
+private fun RowScope.KeyButton(key: Key, color: Color, onEdit: (Edit) -> Unit) {
+    KeyFace(key.name, color, onClick = { onEdit(key.edit) }) {
+        if (key.formula != null) {
+            // The key itself is already described.
+            MathText(key.formula, "", fontSize = 15.sp)
+        } else {
+            KeyLabel(key.label, MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TextKey(
+    label: String,
+    name: String,
+    color: Color,
+    height: Int = 46,
+    ink: Color = MaterialTheme.colorScheme.onSurface,
+    longName: String? = null,
+    onLong: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    KeyFace(name, color, height, longName, onLong, onClick) { KeyLabel(label, ink) }
+}
+
+@Composable
+private fun KeyLabel(label: String, ink: Color) {
+    val size = when {
+        label.length <= 2 -> 20.sp
+        label.length <= 5 -> 15.sp
+        else -> 13.sp
+    }
+    Text(label, color = ink, fontSize = size, maxLines = 1, softWrap = false)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RowScope.KeyFace(
+    name: String,
+    color: Color,
+    height: Int = 46,
+    longName: String? = null,
+    onLong: (() -> Unit)? = null,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .weight(1f)
+            .height(height.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(color)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = longName,
+                onLongClick = onLong,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}

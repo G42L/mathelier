@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import dev.quire.cas.Cas
 import dev.quire.cas.NativeCas
+import dev.quire.core.Field
 import dev.quire.core.GraphView
 import dev.quire.core.Outcome
 import dev.quire.ui.App
@@ -77,6 +80,11 @@ class AppTest {
 
     private fun AppViewModel.lastValue() = (document.history.last().outcome as Outcome.Value).exact
 
+    /** Presses keys on the keypad by their spoken names. */
+    private fun press(vararg keys: String) {
+        for (key in keys) compose.onNode(hasContentDescription(key) and hasClickAction()).performClick()
+    }
+
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val view = compose.activity.window.decorView
@@ -89,10 +97,11 @@ class AppTest {
     @Test
     fun calculator() {
         val model = start()
-        compose.onNodeWithText("Expression").performTextInput("integrate(x*sin(x),x)")
-        compose.onNodeWithText("Enter").performClick()
+        press("Page f(x)", "Integral", "Page 123", "x", "Times", "Page f(x)", "sin", "Page 123", "x")
+        assertEquals("integrate(x*sin(x),x)", model.editor(Field.Calculator).text)
+        press("Enter")
         waitFor { model.document.history.isNotEmpty() }
-        compose.onNodeWithText("-x*cos(x)+sin(x)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("-x*cos(x)+sin(x)").assertIsDisplayed()
 
         model.enter("a:=2")
         model.enter("f(x):=a*sin(x)")
@@ -140,7 +149,7 @@ class AppTest {
     fun darkGraphWithZeros() {
         val model = start()
         compose.runOnUiThread {
-            model.tab = Screen.Graphs
+            model.openScreen(Screen.Graphs)
             model.addPlot("x^3/10-2x")
             model.addPlot("1/x")
             model.toggleFeatures(FeatureKind.Extrema)
@@ -152,7 +161,7 @@ class AppTest {
     fun gestures() {
         val model = start()
         compose.runOnUiThread {
-            model.tab = Screen.Graphs
+            model.openScreen(Screen.Graphs)
             model.addPlot("x")
         }
         compose.waitForIdle()
@@ -183,6 +192,59 @@ class AppTest {
         graph.performTouchInput { click(center) }
         compose.waitForIdle()
         assertEquals(0.0, model.trace!!.x, 0.1)
+    }
+
+    @Test
+    fun formulas() {
+        val model = start()
+        // (1 + √2) / x² in a definite integral.
+        press("Page f(x)", "Definite integral", "Page 123", "1", "Right", "2", "Right")
+        press("1", "Plus", "Square root", "2", "Right")
+        // The operand before the cursor becomes the numerator.
+        press("Fraction", "x", "Power", "2")
+        assertEquals("integrate(1+sqrt(2)/(x^2),x,1,2)", model.editor(Field.Calculator).text)
+        screenshot("editor")
+
+        press("Enter")
+        waitFor { model.document.history.isNotEmpty() }
+        for (line in listOf(
+            "[[1,2],[3,4]]^-1", "sum(1/k^2,k,1,inf)", "limit((1+1/n)^n,n,inf)", "solve(x^2-x-1=0,x)",
+            "diff(sqrt(x)/(x+1),x)",
+        )) model.enter(line)
+        compose.runOnUiThread { model.keypadOpen = false }
+        screenshot("results")
+        assertTrue(model.document.history.none { it.outcome is Outcome.Error })
+    }
+
+    @Test
+    fun editingFormulas() {
+        val model = start()
+        val text = { model.editor(Field.Calculator).text }
+        press("1", "Fraction", "Enter")
+        compose.onNodeWithText("Fill in the empty box").assertExists()
+        press("2", "Right", "Plus", "3")
+        assertEquals("1/2+3", text())
+        press("Delete", "Delete", "Undo")
+        assertEquals("the plus is back", "1/2", text().removeSuffix("+"))
+
+        // Touching the left edge puts the cursor before everything.
+        compose.runOnUiThread { model.reuse("x^2") }
+        compose.onNodeWithContentDescription("Expression")
+            .performTouchInput { click(Offset(4f, height / 2f)) }
+        press("5")
+        assertEquals("5x^2", text())
+
+        // A result goes into the formula.
+        compose.runOnUiThread { model.insertResult("a+1") }
+        assertEquals("5*(a+1)*x^2", text())
+
+        // Text mode sends exactly what is typed.
+        press("Type as text")
+        compose.onNodeWithText("5*(a+1)*x^2").performTextInput("+0")
+        compose.onNodeWithText("Use the maths keypad").performClick()
+        assertTrue(text(), text() in listOf("5*(a+1)*x^2+0", "0+5*(a+1)*x^2", "+05*(a+1)*x^2"))
+        press("Hide keypad")
+        compose.onNodeWithContentDescription("Page f(x)").assertDoesNotExist()
     }
 
     @Test

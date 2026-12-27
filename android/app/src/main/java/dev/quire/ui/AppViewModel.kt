@@ -1,8 +1,11 @@
 package dev.quire.ui
 
 import android.app.Application
+import android.content.Context
 import android.util.AtomicFile
+import android.util.LruCache
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -11,8 +14,13 @@ import dev.quire.cas.Cas
 import dev.quire.cas.CasClient
 import dev.quire.core.Core
 import dev.quire.core.CoreException
+import dev.quire.core.Edit
+import dev.quire.core.EditorState
+import dev.quire.core.EditorText
 import dev.quire.core.Feature
+import dev.quire.core.Field
 import dev.quire.core.GraphView
+import dev.quire.core.MathRow
 import dev.quire.core.Outcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,14 +43,25 @@ class AppViewModel @JvmOverloads constructor(
     private val cas: Cas = CasClient(app),
 ) : AndroidViewModel(app) {
     private val core = Core()
+    private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val file = AtomicFile(File(app.filesDir, "document.json"))
 
     var tab by mutableStateOf(Screen.Calculator)
+        private set
     var document by mutableStateOf(core.snapshot())
         private set
     var view by mutableStateOf(core.view())
         private set
     var running by mutableStateOf(false)
+        private set
+    /** Plain text with the system keyboard, instead of formulas. */
+    var textMode by mutableStateOf(settings.getBoolean(TEXT_MODE, false))
+        private set
+    var keypadOpen by mutableStateOf(true)
+    private val editors = mutableStateMapOf<Field, EditorState>()
+    private val plain = mutableStateMapOf<Field, String>()
+    /** What is missing in the calculator's formula. */
+    var inputError by mutableStateOf<String?>(null)
         private set
     var graphError by mutableStateOf<String?>(null)
         private set
@@ -54,11 +73,80 @@ class AppViewModel @JvmOverloads constructor(
         private set
 
     private var settling = false
+    private val formulas = LruCache<String, MathRow>(500)
     private var saving: Job? = null
 
     init {
         restore()
         settle()
+    }
+
+    // Input
+
+    /** The formula for a line of text. */
+    fun formula(text: String): MathRow =
+        formulas.get(text) ?: core.render(text).also { formulas.put(text, it) }
+
+    fun editor(field: Field): EditorState = editors[field] ?: EditorState.Empty
+
+    fun press(field: Field, action: Edit) {
+        editors[field] = core.edit(field, action)
+        inputError = null
+        graphError = null
+    }
+
+    /** The text of the formula, or null after showing what is missing. */
+    private fun completeText(field: Field): String? = when (val result = core.editorText(field)) {
+        is EditorText.Complete -> result.text
+        is EditorText.Missing -> {
+            editors[field] = result.editor
+            if (field == Field.Calculator) inputError = result.message else graphError = result.message
+            null
+        }
+    }
+
+    fun plainText(field: Field): String = plain[field].orEmpty()
+
+    fun changePlainText(field: Field, text: String) {
+        plain[field] = text
+        inputError = null
+        graphError = null
+    }
+
+    fun isEmpty(field: Field) = if (textMode) plainText(field).isBlank() else editor(field).empty
+
+    /** Puts a line back into the calculator to change it. */
+    fun reuse(text: String) {
+        if (textMode) changePlainText(Field.Calculator, text) else press(Field.Calculator, Edit.set(text))
+    }
+
+    /** Adds a result to what is being typed. */
+    fun insertResult(text: String) {
+        val field = Field.Calculator
+        if (textMode) changePlainText(field, plainText(field) + "($text)") else press(field, Edit.paste(text))
+    }
+
+    fun enter(field: Field) {
+        if (running || isEmpty(field)) return
+        val text = (if (textMode) plainText(field) else completeText(field)) ?: return
+        when (field) {
+            Field.Calculator -> submit(text)
+            Field.Graph -> if (!addPlot(text)) return
+        }
+        if (textMode) changePlainText(field, "") else press(field, Edit.Clear)
+    }
+
+    /** Carries over what is being typed, so a formula has to be complete. */
+    fun changeTextMode(on: Boolean) {
+        for (field in Field.entries) {
+            if (on) {
+                plain[field] = if (editor(field).empty) "" else completeText(field) ?: return
+            } else {
+                press(field, Edit.set(plainText(field)))
+            }
+        }
+        textMode = on
+        settings.edit().putBoolean(TEXT_MODE, on).apply()
     }
 
     // Calculator
@@ -130,7 +218,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun plotFromCalculator(call: String) {
-        if (addPlot(call)) tab = Screen.Graphs
+        if (addPlot(call)) openScreen(Screen.Graphs)
     }
 
     fun showPlot(id: Long, visible: Boolean) = change { core.showPlot(id, visible) }
@@ -166,8 +254,13 @@ class AppViewModel @JvmOverloads constructor(
         refreshFeatures()
     }
 
+    fun openScreen(target: Screen) {
+        tab = target
+        keypadOpen = target == Screen.Calculator
+    }
+
     fun solveExactly(expr: String) {
-        tab = Screen.Calculator
+        openScreen(Screen.Calculator)
         submit("solve($expr=0,x)")
     }
 
@@ -276,6 +369,10 @@ class AppViewModel @JvmOverloads constructor(
         }
         document = core.snapshot()
         view = core.view()
+    }
+
+    private companion object {
+        const val TEXT_MODE = "text_mode"
     }
 
     override fun onCleared() {

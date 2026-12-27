@@ -26,44 +26,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.quire.core.Field
 import dev.quire.core.Plot
 import dev.quire.core.Variable
+import dev.quire.math.MathText
 import kotlin.math.abs
 
 @Composable
 fun GraphScreen(model: AppViewModel) {
-    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-
     Column(Modifier.fillMaxSize()) {
         GraphCanvas(model, Modifier.weight(1f).fillMaxWidth())
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Tools(model)
-            Results(model)
-            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                model.document.sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
-                model.document.plots.forEach { PlotRow(it, model) }
+        // The keypad takes the place of the lists.
+        val typing = model.keypadOpen && !model.textMode
+        if (!typing) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Tools(model)
+                Results(model)
+                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    model.document.sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
+                    model.document.plots.forEach { PlotRow(it, model) }
+                }
             }
-            model.graphError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            EntryRow(
-                value = input,
-                onValueChange = { input = it },
-                label = "y = ",
-                action = "Plot",
-                running = model.running,
-                onStop = model::stop,
-                onSubmit = { if (model.addPlot(input.text)) input = TextFieldValue() },
-            )
         }
+        model.graphError?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+        }
+        InputBar(model, Field.Graph, label = "y =", action = "Plot")
     }
 }
 
@@ -160,7 +157,12 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
     ) {
         Box(Modifier.size(14.dp).background(curveColor(plot.color), CircleShape))
         Column(Modifier.weight(1f)) {
-            Text(plot.expr, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            MathText(
+                model.formula(plot.expr),
+                plot.expr,
+                Modifier.horizontalScroll(rememberScrollState()),
+                fontSize = 18.sp,
+            )
             if (plot.needsCas) Text("Calculating…", style = MaterialTheme.typography.bodySmall)
             plot.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

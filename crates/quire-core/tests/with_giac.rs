@@ -4,6 +4,8 @@ use cas_core::{CasEngine, CasError, Evaluation};
 use cas_giac::GiacEngine;
 use quire_core::document::{Document, FeatureSet, Outcome, PlotState};
 use quire_core::eval::{compile, Curve, Definitions};
+use quire_core::math::linear;
+use quire_core::pretty::{pretty, try_pretty};
 use quire_core::session::{submit, Session};
 use std::time::Duration;
 
@@ -70,6 +72,42 @@ fn reads_what_giac_prints() {
         if let Err(e) = compile(&printed, &Definitions::new()) {
             panic!("{text} = {printed}: {e}");
         }
+    }
+}
+
+/// Showing an expression as a formula must not change what it means.
+#[test]
+fn formulas_mean_the_same_to_giac() {
+    let mut wrong = Vec::new();
+    for text in [
+        "1/2x", "1/2*x", "a/b/c", "a/(b*c)", "a-(b+c)", "-(a+b)*c", "(-a)^2", "-a^2", "2^-x", "a^b^c",
+        "(a^b)^c", "(a/b)^c", "a*(b/c)", "(a*b)/c", "2(x+1)", "x!^2", "(x+1)!", "e^(2x)",
+        "exp(x)^2", "sqrt(x)^3", "abs(x-1)*2", "surd(x+1,3)", "sin(x)^2+cos(x)^2", "2*sin(x)*cos(x)",
+        "integrate(x^2,x,0,a)", "integrate(x*exp(x),x)", "diff(x^3*a,x)", "sum(k^2,k,1,n)",
+        "sum(k,k,1,4)+a", "sum(k,k,1,4)*a", "limit((1+1/n)^n,n,inf)*a", "ln(x)/ln(10)", "i*(a+b*i)", "1.5e-3*x",
+        "a-b-c", "a-(b-c)", "a/(b/c)", "2*3", "x*2", "pi*2*a", "3!*2", "x^(1/3)", "((a+b))", "a*-b",
+    ] {
+        let back = linear(&try_pretty(text).unwrap_or_else(|| panic!("{text}"))).unwrap();
+        let zero = giac(&[], &format!("simplify(({text})-({back}))")).map(|v| v.exact);
+        if !matches!(zero.as_deref(), Ok("0" | "0.0")) {
+            wrong.push(format!("{text} -> {back}: {zero:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Results must be shown as formulas, not fall back to plain text.
+#[test]
+fn giac_results_become_formulas() {
+    for text in [
+        "solve(x^2=8,x)", "solve(x^3-2x+1=0,x)", "integrate(1/(x^4+1),x)", "[[1,2],[3,4]]^-1",
+        "eigenvals([[2,1],[1,2]])", "desolve(y'+y=0,y)", "limit(1/x,x,0,1)", "partfrac(1/(x^2-1))",
+        "linsolve([x+y=1,x-y=2],[x,y])", "diff(abs(x),x)", "1/3.", "10.^20", "solve(x^2=-1,x)",
+        "csolve(x^2=-1,x)", "x->x^2", "\"hello\"", "taylor(exp(x),x=0,4)", "solve(x^2>2,x)",
+    ] {
+        let printed = giac(&[], text).unwrap_or_else(|e| panic!("{text}: {e}")).exact;
+        assert!(try_pretty(&printed).is_some(), "{text} = {printed}");
+        assert!(!pretty(&printed).is_empty());
     }
 }
 

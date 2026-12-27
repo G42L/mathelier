@@ -1,6 +1,9 @@
 //! JSON interface to a [`Document`], used by the app through JNI. Every
 //! request gets `{"ok": ...}` or `{"error": "..."}`.
 
+use crate::editor::{Action, Editor};
+use crate::math::to_json;
+use crate::pretty::pretty;
 use crate::document::{format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::plot::View;
 use cas_core::{CasError, Evaluation};
@@ -35,11 +38,25 @@ enum Request {
     FitView,
     Trace { id: u64, x: f64 },
     Features { kind: FeatureSet },
+    /// Formula for a line of text.
+    Render { text: String },
+    Edit { field: Field, action: Action },
+    /// The text of an editor. If something is missing, moves the cursor there.
+    EditorText { field: Field },
+}
+
+/// The app's two input fields.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Field {
+    Calculator,
+    Graph,
 }
 
 #[derive(Default)]
 pub struct Session {
     pub document: Document,
+    editors: [Editor; 2],
 }
 
 impl Session {
@@ -59,6 +76,22 @@ impl Session {
         let d = &mut self.document;
         let done = Value::Null;
         Ok(match request {
+            Request::Render { text } => to_json(&pretty(&text), None),
+            Request::Edit { field, action } => {
+                let editor = &mut self.editors[field as usize];
+                editor.apply(action);
+                editor.to_json()
+            }
+            Request::EditorText { field } => {
+                let editor = &mut self.editors[field as usize];
+                match editor.text() {
+                    Ok(text) => json!({ "text": text }),
+                    Err(message) => {
+                        editor.go_to_gap();
+                        json!({ "missing": message, "editor": editor.to_json() })
+                    }
+                }
+            }
             Request::Snapshot => snapshot(d),
             Request::Save => json!(d.save()),
             Request::Load { document } => {

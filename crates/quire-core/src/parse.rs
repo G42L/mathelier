@@ -76,7 +76,7 @@ fn tokenize(text: &str) -> Result<Vec<Token>, ParseError> {
 }
 
 /// Length of `12`, `1.5` or `2e-3`; the `e` counts only if digits follow.
-fn number_length(s: &str) -> usize {
+pub(crate) fn number_length(s: &str) -> usize {
     let b = s.as_bytes();
     let digits = |mut i: usize| {
         while i < b.len() && b[i].is_ascii_digit() {
