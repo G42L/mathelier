@@ -352,7 +352,7 @@ class AppTest {
 
         compose.onNodeWithContentDescription("z =").performClick()
         press("x", "Fraction", "5", "Right", "Minus", "y", "Fraction", "5")
-        assertEquals("x/5-y/5", model.editor(Field.Surface).text)
+        assertEquals("x/5-(y/5)", model.editor(Field.Surface).text)
         press("Enter", "Hide keypad")
         assertEquals(2, model.document.plots.count { it.surface })
         assertEquals("a", model.document.surfaceSliders.single().name)
