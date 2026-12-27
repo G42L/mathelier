@@ -128,7 +128,3 @@ jobs:
             android/app/build/reports/androidTests
             android/device.log
           if-no-files-found: ignore
-      - name: Screenshots for review
-        if: ${{ !cancelled() && github.ref == 'refs/heads/emulator' }}
-        run: |
-          find android/app/build/outputs/connected_android_test_additional_output -name '*.png' | while read -r f; do echo "PNG $f"; base64 -w 4000 "$f"; done
