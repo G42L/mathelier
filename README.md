@@ -6,7 +6,7 @@ An open-source CAS graphing calculator for Android. Symbolic answers come from
 [Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
 analysis are written in Rust.
 
-![Typing a formula, results and graphs](docs/images/overview.png)
+![Typing a formula, graphs and statistics](docs/images/overview.png)
 
 These are real screens, drawn by the app's own tests.
 
@@ -23,6 +23,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/graphs.png" width="250" alt="Graphs with a slider and a trace point"></td>
     <td align="center"><img src="docs/images/dark.png" width="250" alt="Turning points in dark mode"></td>
   </tr>
+  <tr>
+    <th>Table</th>
+    <th>Statistics</th>
+    <th>Fitted curve</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/table.png" width="250" alt="Table with a named and a calculated column"></td>
+    <td align="center"><img src="docs/images/statistics.png" width="250" alt="Histogram, box plot and statistics"></td>
+    <td align="center"><img src="docs/images/fit.png" width="250" alt="Data points with a regression line"></td>
+  </tr>
 </table>
 
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
@@ -37,6 +47,12 @@ These are real screens, drawn by the app's own tests.
 - **Sliders** for the variables a graph uses.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
+- **Table** with cell formulas (`=mean(A1:A9)`) and column formulas (`A^2`).
+  Paste from a spreadsheet, or copy the table back out. A named column is a
+  list in the calculator: `mean(weight)`.
+- **Statistics:** histogram, box plot, quartiles and deviations.
+- **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
+  with R². On the graph, the curve follows the table.
 - Everything is saved automatically.
 
 Angles are in radians. In formulas, neighbouring letters form one name, so write
@@ -55,7 +71,7 @@ inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
 
 | Path | Role |
 |---|---|
-| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis |
+| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
@@ -92,6 +108,10 @@ is only covered by its desktop counterpart. To refresh the pictures above, copy
 ## Known limits
 
 - Results longer than about 3,000 characters are shown as plain text.
+- The table holds 26 columns of 500 rows, calculated as decimal numbers rather
+  than exactly.
+- Quartiles leave out the middle value, as TI calculators do; some programs use
+  other methods. As in Giac, `stddev` divides by n and `stddevp` by n-1.
 - One document; no import or export yet.
 - Graphs are functions of `x`: no parametric, polar or implicit curves yet.
 - Features narrower than about a pixel can be missed.
