@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -82,8 +81,7 @@ fun DataScreen(model: AppViewModel) {
 private fun TableTools(model: AppViewModel) {
     val clipboard = LocalClipboardManager.current
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Button(
@@ -92,17 +90,24 @@ private fun TableTools(model: AppViewModel) {
                 model.showStatistics = true
             },
             enabled = model.table.any { it.numbers > 0 },
-        ) { Text("Statistics") }
-        AssistChip(onClick = model::undoTable, label = { Text("Undo") })
-        AssistChip(
-            onClick = { clipboard.getText()?.let { model.paste(it.text) } },
-            label = { Text("Paste") },
-        )
-        AssistChip(
+        ) {
+            SmallIcon(QuireIcons.Bars, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Statistics")
+        }
+        Spacer(Modifier.weight(1f))
+        IconAction(QuireIcons.Undo, "Undo", onClick = model::undoTable)
+        IconAction(
+            QuireIcons.Copy,
+            "Copy the table",
             onClick = { clipboard.setText(AnnotatedString(model.copyTable())) },
-            label = { Text("Copy all") },
         )
-        AssistChip(onClick = model::clearTable, label = { Text("Clear all") })
+        IconAction(
+            QuireIcons.Paste,
+            "Paste at ${model.selected.name}",
+            onClick = { clipboard.getText()?.let { model.paste(it.text) } },
+        )
+        IconAction(QuireIcons.Delete, "Clear the table", onClick = model::clearTable)
     }
 }
 
@@ -251,7 +256,7 @@ private fun CellEntry(model: AppViewModel) {
                     if (model.cellText.isEmpty()) model.cellText = "="
                 },
             ) { Text(if (words) "abc" else "=") }
-            Button(onClick = model::nextCell) { Text("Next") }
+            ActionButton(QuireIcons.Next, "Next cell", onClick = model::nextCell)
         }
     }
 }
@@ -286,7 +291,7 @@ private fun ColumnPanel(index: Int, model: AppViewModel) {
             keyboardOptions = plain,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { model.clearColumn(index) }) { Text("Clear column") }
+            IconAction(QuireIcons.Delete, "Clear column", onClick = { model.clearColumn(index) })
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { model.editColumn(null) }) { Text("Cancel") }
             Button(onClick = { model.setUpColumn(index, name, formula) }) { Text("Save") }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -109,16 +111,16 @@ fun Keypad(onEdit: (Edit) -> Unit, onEnter: () -> Unit, onText: () -> Unit, onHi
             for (p in Page.entries) {
                 TextKey(p.label, "Page ${p.label}", if (p == page) strong else Color.Transparent, 36) { page = p }
             }
-            TextKey("Text", "Type as text", Color.Transparent, 36, onClick = onText)
-            TextKey("Hide", "Hide keypad", Color.Transparent, 36, onClick = onHide)
+            IconKey(QuireIcons.Keyboard, "Type as text", Color.Transparent, 36, onClick = onText)
+            IconKey(QuireIcons.HideKeyboard, "Hide keypad", Color.Transparent, 36, onClick = onHide)
         }
         KeyRow {
-            TextKey("◀", "Left", plain) { onEdit(Edit.Left) }
-            TextKey("▶", "Right", plain) { onEdit(Edit.Right) }
-            TextKey("▲", "Up", plain) { onEdit(Edit.Up) }
-            TextKey("▼", "Down", plain) { onEdit(Edit.Down) }
-            TextKey("↶", "Undo", plain) { onEdit(Edit.Undo) }
-            TextKey("⌫", "Delete", plain, longName = "Clear", onLong = { onEdit(Edit.Clear) }) {
+            IconKey(QuireIcons.Left, "Left", plain) { onEdit(Edit.Left) }
+            IconKey(QuireIcons.Right, "Right", plain) { onEdit(Edit.Right) }
+            IconKey(QuireIcons.Up, "Up", plain) { onEdit(Edit.Up) }
+            IconKey(QuireIcons.Down, "Down", plain) { onEdit(Edit.Down) }
+            IconKey(QuireIcons.Undo, "Undo", plain) { onEdit(Edit.Undo) }
+            IconKey(QuireIcons.Backspace, "Delete", plain, longName = "Clear", onLong = { onEdit(Edit.Clear) }) {
                 onEdit(Edit.Backspace)
             }
         }
@@ -127,8 +129,8 @@ fun Keypad(onEdit: (Edit) -> Unit, onEnter: () -> Unit, onText: () -> Unit, onHi
                 KeyRow {
                     keys.forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
                     if (i == NumberKeys.lastIndex) {
-                        TextKey(
-                            "Enter", "Enter", MaterialTheme.colorScheme.primary,
+                        IconKey(
+                            QuireIcons.Enter, "Enter", MaterialTheme.colorScheme.primary,
                             ink = MaterialTheme.colorScheme.onPrimary, onClick = onEnter,
                         )
                     }
@@ -155,8 +157,8 @@ fun Keypad(onEdit: (Edit) -> Unit, onEnter: () -> Unit, onText: () -> Unit, onHi
                     KeyButton(Key("( )", "Brackets", Edit.insert("paren")), plain, onEdit)
                     KeyButton(char(",", "Comma"), plain, onEdit)
                     KeyButton(Key(":=", "Define", Edit.type("≔")), plain, onEdit)
-                    TextKey(
-                        "Enter", "Enter", MaterialTheme.colorScheme.primary,
+                    IconKey(
+                        QuireIcons.Enter, "Enter", MaterialTheme.colorScheme.primary,
                         ink = MaterialTheme.colorScheme.onPrimary, onClick = onEnter,
                     )
                 }
@@ -188,12 +190,26 @@ private fun RowScope.TextKey(
     name: String,
     color: Color,
     height: Int = 46,
+    onClick: () -> Unit,
+) {
+    KeyFace(name, color, height, onClick = onClick) {
+        KeyLabel(label, MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun RowScope.IconKey(
+    icon: ImageVector,
+    name: String,
+    color: Color,
+    height: Int = 46,
     ink: Color = MaterialTheme.colorScheme.onSurface,
     longName: String? = null,
     onLong: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    KeyFace(name, color, height, longName, onLong, onClick) { KeyLabel(label, ink) }
+    // The key itself is already described.
+    KeyFace(name, color, height, longName, onLong, onClick) { Icon(icon, null, tint = ink) }
 }
 
 @Composable

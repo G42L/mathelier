@@ -121,6 +121,12 @@ class AppTest {
         compose.runOnUiThread { model.setVariable("a", 6.0) }
         waitFor { !model.document.history[3].stale }
         assertEquals(Outcome.Value("3*√2", "4.24264068712"), model.document.history[3].outcome)
+
+        // Clearing asks first.
+        compose.runOnUiThread { model.keypadOpen = false }
+        compose.onNodeWithContentDescription("Clear history").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(5, model.document.history.size)
     }
 
     @Test
@@ -128,7 +134,7 @@ class AppTest {
         val model = start()
         model.enter("a:=2")
         model.enter("f(x):=a*sin(x)")
-        compose.onNodeWithText("Plot").performClick()
+        compose.onNodeWithContentDescription("Plot f(x)").performClick()
         assertEquals(Screen.Graphs, model.tab)
         compose.runOnUiThread {
             model.addPlot("diff(f(x),x)")
@@ -150,6 +156,12 @@ class AppTest {
         screenshot("graph-keypad")
         press("Enter", "Hide keypad")
         assertEquals("x^3", model.document.plots.last().expr)
+
+        compose.onNodeWithContentDescription("Hide x^3").performClick()
+        assertEquals(false, model.document.plots.last().visible)
+        compose.onNodeWithContentDescription("Show x^3").performClick()
+        compose.onNodeWithContentDescription("Delete x^3").performClick()
+        assertTrue(model.document.plots.none { it.expr == "x^3" })
 
         compose.runOnUiThread { model.addPlot("k*x") }
         compose.onNodeWithText("Add a slider for k").assertExists()
@@ -265,7 +277,7 @@ class AppTest {
         // Typing goes down the column.
         for (value in listOf("1", "2", "3")) {
             compose.onNode(hasSetTextAction()).performTextInput(value)
-            compose.onNodeWithText("Next").performClick()
+            compose.onNodeWithContentDescription("Next cell").performClick()
         }
         assertEquals(listOf("1", "2", "3"), model.table[0].cells.map { it.typed })
         assertEquals("A4", model.selected.name)

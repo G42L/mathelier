@@ -19,7 +19,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,7 +61,7 @@ fun GraphScreen(model: AppViewModel) {
         model.graphError?.let {
             Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
-        InputBar(model, Field.Graph, label = "y =", action = "Plot")
+        InputBar(model, Field.Graph, label = "y =", action = "Plot", icon = QuireIcons.Plot)
     }
 }
 
@@ -71,6 +70,7 @@ private fun Tools(model: AppViewModel) {
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         FeatureKind.entries.forEach { kind ->
             FilterChip(
@@ -79,14 +79,15 @@ private fun Tools(model: AppViewModel) {
                 label = { Text(kind.label) },
             )
         }
-        AssistChip(onClick = model::fitView, label = { Text("Fit height") })
-        AssistChip(
+        IconAction(QuireIcons.FitHeight, "Fit height", onClick = model::fitView)
+        IconAction(
+            QuireIcons.Recenter,
+            "Reset view",
             onClick = {
                 val v = model.view
                 val half = 10 * v.height / v.width
                 model.changeView(v.copy(xmin = -10.0, xmax = 10.0, ymin = -half, ymax = half))
             },
-            label = { Text("Reset") },
         )
     }
 }
@@ -151,6 +152,20 @@ private fun VariableSlider(variable: Variable, onChange: (Double) -> Unit) {
 
 private fun sliderLimit(value: Double): Double = maxOf(10.0, 2 * abs(value))
 
+/** Show or hide, and delete. */
+@Composable
+private fun RowActions(name: String, visible: Boolean, onShow: (Boolean) -> Unit, onDelete: () -> Unit) {
+    Row {
+        IconAction(
+            if (visible) QuireIcons.Shown else QuireIcons.Hidden,
+            if (visible) "Hide $name" else "Show $name",
+            onClick = { onShow(!visible) },
+            tint = if (visible) null else MaterialTheme.colorScheme.outline,
+        )
+        IconAction(QuireIcons.Delete, "Delete $name", onClick = onDelete)
+    }
+}
+
 @Composable
 private fun ScatterRow(scatter: Scatter, model: AppViewModel) {
     Row(
@@ -159,12 +174,12 @@ private fun ScatterRow(scatter: Scatter, model: AppViewModel) {
     ) {
         Box(Modifier.size(14.dp).background(curveColor(scatter.color), CircleShape))
         Text(scatter.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Switch(
-            checked = scatter.visible,
-            onCheckedChange = { model.showScatter(scatter.id, it) },
-            modifier = Modifier.semantics { contentDescription = "Show ${scatter.title}" },
+        RowActions(
+            scatter.title,
+            scatter.visible,
+            onShow = { model.showScatter(scatter.id, it) },
+            onDelete = { model.deleteScatter(scatter.id) },
         )
-        TextButton(onClick = { model.deleteScatter(scatter.id) }) { Text("Delete") }
     }
 }
 
@@ -191,11 +206,11 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
                 TextButton(onClick = { model.setVariable(name, 1.0) }) { Text("Add a slider for $name") }
             }
         }
-        Switch(
-            checked = plot.visible,
-            onCheckedChange = { model.showPlot(plot.id, it) },
-            modifier = Modifier.semantics { contentDescription = "Show ${plot.expr}" },
+        RowActions(
+            plot.expr,
+            plot.visible,
+            onShow = { model.showPlot(plot.id, it) },
+            onDelete = { model.deletePlot(plot.id) },
         )
-        TextButton(onClick = { model.deletePlot(plot.id) }) { Text("Delete") }
     }
 }

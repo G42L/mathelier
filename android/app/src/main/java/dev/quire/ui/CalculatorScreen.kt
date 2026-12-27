@@ -11,19 +11,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -41,6 +48,10 @@ import dev.quire.math.MathText
 fun CalculatorScreen(model: AppViewModel) {
     val history = model.document.history
     val list = rememberLazyListState()
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        ClearHistoryDialog(onDismiss = { confirming = false }, onConfirm = model::clearHistory)
+    }
     LaunchedEffect(history.size, model.keypadOpen) {
         // One more than the entries: the first item is the "Clear" button.
         if (history.isNotEmpty()) list.animateScrollToItem(history.size)
@@ -55,7 +66,9 @@ fun CalculatorScreen(model: AppViewModel) {
         ) {
             item {
                 if (history.isEmpty()) Help()
-                else TextButton(onClick = model::clearHistory) { Text("Clear history") }
+                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconAction(QuireIcons.Delete, "Clear history", onClick = { confirming = true })
+                }
             }
             items(history, key = { it.id }) { HistoryItem(it, model) }
         }
@@ -63,8 +76,27 @@ fun CalculatorScreen(model: AppViewModel) {
         model.inputError?.let {
             Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
-        InputBar(model, Field.Calculator, label = "Expression", action = "Enter")
+        InputBar(model, Field.Calculator, label = "Expression", action = "Calculate", icon = QuireIcons.Enter)
     }
+}
+
+/** An icon is easily touched by accident, and this cannot be undone. */
+@Composable
+private fun ClearHistoryDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Clear the history?") },
+        text = { Text("Variables, functions and graphs stay.") },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm()
+                    onDismiss()
+                },
+            ) { Text("Clear") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -96,13 +128,13 @@ private fun Definitions(model: AppViewModel) {
                     )
                 },
                 trailingIcon = {
-                    Text(
-                        "✕",
+                    Icon(
+                        QuireIcons.Close,
+                        "Delete ${definition.name}",
                         Modifier
-                            .clickable(onClickLabel = "Delete ${definition.name}") {
-                                model.deleteDefinition(definition.name)
-                            }
-                            .padding(8.dp),
+                            .clickable { model.deleteDefinition(definition.name) }
+                            .padding(6.dp)
+                            .size(18.dp),
                     )
                 },
             )
@@ -130,7 +162,7 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
             }
         }
         (entry.outcome as? Outcome.Defined)?.call?.let { call ->
-            TextButton(onClick = { model.plotFromCalculator(call) }) { Text("Plot") }
+            IconAction(QuireIcons.Plot, "Plot $call", onClick = { model.plotFromCalculator(call) })
         }
         if (entry.linked) {
             FilterChip(

@@ -6,15 +6,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -23,7 +26,7 @@ import dev.quire.math.MathField
 
 /** Where expressions are entered: a formula with the keypad, or plain text. */
 @Composable
-fun InputBar(model: AppViewModel, field: Field, label: String, action: String) {
+fun InputBar(model: AppViewModel, field: Field, label: String, action: String, icon: ImageVector) {
     Column {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -43,9 +46,9 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String) {
                 )
             }
             if (model.running) {
-                Button(onClick = model::stop) { Text("Stop") }
+                ActionButton(QuireIcons.Stop, "Stop", onClick = model::stop)
             } else {
-                Button(onClick = { model.enter(field) }, enabled = !model.isEmpty(field)) { Text(action) }
+                ActionButton(icon, action, enabled = !model.isEmpty(field)) { model.enter(field) }
             }
         }
         if (model.textMode) {
@@ -58,6 +61,16 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String) {
                 onText = { model.changeTextMode(true) },
                 onHide = { model.keypadOpen = false },
             )
+        }
+    }
+}
+
+/** The main button beside an entry field. */
+@Composable
+fun ActionButton(icon: ImageVector, name: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Named(name) {
+        FilledIconButton(onClick = onClick, modifier = Modifier.size(52.dp), enabled = enabled) {
+            Icon(icon, name)
         }
     }
 }
