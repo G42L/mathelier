@@ -44,7 +44,16 @@ import kotlin.math.abs
 @Composable
 fun GraphScreen(model: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
-        GraphCanvas(model, Modifier.weight(1f).fillMaxWidth())
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            GraphCanvas(model, Modifier.fillMaxSize())
+            ViewActions(
+                model,
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+            )
+        }
         // The keypad takes the place of the lists.
         val typing = model.keypadOpen && !model.textMode
         if (!typing) {
@@ -66,6 +75,22 @@ fun GraphScreen(model: AppViewModel) {
 }
 
 @Composable
+private fun ViewActions(model: AppViewModel, modifier: Modifier) {
+    Row(modifier) {
+        IconAction(QuireIcons.FitHeight, "Fit height", onClick = model::fitView)
+        IconAction(
+            QuireIcons.Recenter,
+            "Reset view",
+            onClick = {
+                val v = model.view
+                val half = 10 * v.height / v.width
+                model.changeView(v.copy(xmin = -10.0, xmax = 10.0, ymin = -half, ymax = half))
+            },
+        )
+    }
+}
+
+@Composable
 private fun Tools(model: AppViewModel) {
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
@@ -79,16 +104,6 @@ private fun Tools(model: AppViewModel) {
                 label = { Text(kind.label) },
             )
         }
-        IconAction(QuireIcons.FitHeight, "Fit height", onClick = model::fitView)
-        IconAction(
-            QuireIcons.Recenter,
-            "Reset view",
-            onClick = {
-                val v = model.view
-                val half = 10 * v.height / v.width
-                model.changeView(v.copy(xmin = -10.0, xmax = 10.0, ymin = -half, ymax = half))
-            },
-        )
     }
 }
 
