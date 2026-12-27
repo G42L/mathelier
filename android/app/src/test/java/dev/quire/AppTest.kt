@@ -140,6 +140,12 @@ class AppTest {
         compose.runOnUiThread { model.setVariable("a", 5.0) }
         assertEquals("the trace follows the slider", "(1, 4.2074)", model.trace!!.label)
 
+        compose.onNodeWithContentDescription("y =").performClick()
+        press("x", "Power", "3")
+        screenshot("graph-keypad")
+        press("Enter", "Hide keypad")
+        assertEquals("x^3", model.document.plots.last().expr)
+
         compose.runOnUiThread { model.addPlot("k*x") }
         compose.onNodeWithText("Add a slider for k").assertExists()
     }
@@ -240,9 +246,9 @@ class AppTest {
 
         // Text mode sends exactly what is typed.
         press("Type as text")
-        compose.onNodeWithText("5*(a+1)*x^2").performTextInput("+0")
+        compose.onNodeWithText("5*(a+1)*x^2").performTextInput("0+")
         compose.onNodeWithText("Use the maths keypad").performClick()
-        assertTrue(text(), text() in listOf("5*(a+1)*x^2+0", "0+5*(a+1)*x^2", "+05*(a+1)*x^2"))
+        assertTrue(text(), text() in listOf("0+5*(a+1)*x^2", "5*(a+1)*x^20+"))
         press("Hide keypad")
         compose.onNodeWithContentDescription("Page f(x)").assertDoesNotExist()
     }

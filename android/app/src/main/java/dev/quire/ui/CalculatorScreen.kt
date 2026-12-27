@@ -161,5 +161,14 @@ private fun Result(value: Outcome.Value, model: AppViewModel) {
             ),
         fontSize = 24.sp,
     )
-    value.approx?.let { Text("≈ $it") }
+    value.approx?.let {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("≈")
+            MathText(model.formula(it), it, fontSize = 18.sp)
+        }
+    }
 }

@@ -146,11 +146,11 @@ class MathLayout(
                     i = end
                     continue
                 }
-                val glyph = text(if (c == "≔") ":=" else c, size)
+                val glyph = text(SHOWN[c] ?: c, size)
                 val operand = i > 0 && !isOperator((row.items[i - 1] as? MathChar)?.text)
                 when {
-                    isOperator(c) && operand -> add(glyph, size * 0.2f, size * 0.2f)
                     c == "," -> add(glyph, 0f, size * 0.25f)
+                    isOperator(c) && operand -> add(glyph, size * 0.2f, size * 0.2f)
                     else -> add(glyph)
                 }
                 i++
@@ -334,13 +334,13 @@ class MathLayout(
             size: Float,
             bracket: DrawScope.(x: Float, top: Float, bottom: Float, size: Float, side: Int) -> Unit,
         ): Block {
-            val fence = size * 0.3f
+            val fence = size * 0.36f
             val pad = size * 0.04f
             return compose(listOf(Child(fence, 0f, body)), body.width + 2 * fence, { x, y ->
                 val top = y - body.ascent - pad
                 val bottom = y + body.descent + pad
-                bracket(x + fence * 0.72f, top, bottom, size, -1)
-                bracket(x + body.width + fence * 1.28f, top, bottom, size, 1)
+                bracket(x + fence * 0.78f, top, bottom, size, -1)
+                bracket(x + body.width + fence * 1.22f, top, bottom, size, 1)
             }, ascent = body.ascent + pad, descent = body.descent + pad)
         }
 
@@ -432,6 +432,8 @@ class MathLayout(
     }
 
     private companion object {
+        /** Constants are upright, which tells them from the variables e and i. */
+        val SHOWN = mapOf("≔" to ":=", "ℯ" to "e", "ⅈ" to "i")
         val OPERATORS = setOf("+", "−", "-", "·", "×", "*", "=", "<", ">", "≤", "≥", "≠", "≔", "→")
 
         fun isOperator(c: String?) = c in OPERATORS || c == ","
