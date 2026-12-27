@@ -22,6 +22,7 @@ android {
         unitTests.all {
             // The tests use the real Rust core and Giac, built for this computer.
             it.jvmArgs("-Djava.library.path=${rootDir.parent}/target/release", "-Xmx2g")
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         }
     }
     compileOptions {

@@ -3,6 +3,7 @@ package dev.quire
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -31,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -57,9 +59,20 @@ class AppTest {
         return model
     }
 
+    /** Giac answers from another thread through the main looper. */
+    private fun waitFor(condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < end) { "timed out" }
+            Thread.sleep(10)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        compose.waitForIdle()
+    }
+
     private fun AppViewModel.enter(input: String) {
         compose.runOnUiThread { submit(input) }
-        compose.waitUntil(10_000) { !running }
+        waitFor { !running }
     }
 
     private fun AppViewModel.lastValue() = (document.history.last().outcome as Outcome.Value).exact
@@ -78,7 +91,7 @@ class AppTest {
         val model = start()
         compose.onNodeWithText("Expression").performTextInput("integrate(x*sin(x),x)")
         compose.onNodeWithText("Enter").performClick()
-        compose.waitUntil(10_000) { model.document.history.isNotEmpty() }
+        waitFor { model.document.history.isNotEmpty() }
         compose.onNodeWithText("-x*cos(x)+sin(x)").assertIsDisplayed()
 
         model.enter("a:=2")
@@ -92,7 +105,7 @@ class AppTest {
         val entry = model.document.history[3]
         compose.runOnUiThread { model.setLive(entry.id, true) }
         compose.runOnUiThread { model.setVariable("a", 6.0) }
-        compose.waitUntil(10_000) { !model.document.history[3].stale }
+        waitFor { !model.document.history[3].stale }
         assertEquals(Outcome.Value("3*√2", "4.24264068712"), model.document.history[3].outcome)
     }
 
@@ -107,7 +120,7 @@ class AppTest {
             model.addPlot("diff(f(x),x)")
             model.addPlot("tan(x)")
         }
-        compose.waitUntil(10_000) { model.document.plots.none { it.needsCas } }
+        waitFor { model.document.plots.none { it.needsCas } }
         assertTrue(model.document.plots.all { it.error == null })
         compose.runOnUiThread {
             model.toggleFeatures(FeatureKind.Intersections)

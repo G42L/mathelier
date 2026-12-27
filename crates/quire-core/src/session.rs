@@ -130,7 +130,7 @@ impl Session {
                 .map(|(plot, f)| {
                     json!({
                         "plot": plot, "kind": f.kind, "x": f.x, "y": f.y,
-                        "label": format!("({}, {})", format_number(f.x, 8), format_number(f.y, 8)),
+                        "label": format!("({}, {})", format_number(f.x, 6), format_number(f.y, 6)),
                     })
                 })
                 .collect(),
