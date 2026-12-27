@@ -54,7 +54,7 @@ private class Mapping(val view: GraphView, val width: Float, val height: Float) 
 fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val view = model.view
-    val plots = model.document.plots.filter { it.visible }
+    val plots = model.document.plots.filter { it.visible && !it.surface }
     // `document` changes with every definition, so sliders redraw the curves.
     val paths = remember(model.document, view, size) {
         plots.associate { it.id to toPath(model.curve(it.id, size.width, size.height)) }
@@ -220,7 +220,7 @@ private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float) {
     }
     val x = map.x(at.x)
     val nearest = model.document.plots
-        .filter { it.visible }
+        .filter { it.visible && !it.surface }
         .mapNotNull { plot -> model.heightAt(plot.id, x)?.let { plot.id to abs(map.py(it) - at.y) } }
         .filter { it.second < 2 * reach }
         .minByOrNull { it.second }

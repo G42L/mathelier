@@ -22,16 +22,20 @@ import dev.quire.core.EditorText
 import dev.quire.core.Feature
 import dev.quire.core.Field
 import dev.quire.core.GraphView
+import dev.quire.core.Located
 import dev.quire.core.MAX_ROWS
 import dev.quire.core.MathRow
 import dev.quire.core.Model
 import dev.quire.core.Outcome
 import dev.quire.core.Statistics
+import dev.quire.core.SurfacePoint
+import dev.quire.core.View3
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 
 enum class Screen { Calculator, Graphs, Data }
 
@@ -75,6 +79,15 @@ class AppViewModel @JvmOverloads constructor(
     var features by mutableStateOf<List<Feature>>(emptyList())
         private set
     var trace by mutableStateOf<TracePoint?>(null)
+        private set
+
+    // 3D graphs
+    /** The Graphs screen shows surfaces instead of curves. */
+    var solid by mutableStateOf(false)
+        private set
+    var view3 by mutableStateOf(core.view3())
+        private set
+    var surfacePoint by mutableStateOf<SurfacePoint?>(null)
         private set
 
     // Data
@@ -151,6 +164,7 @@ class AppViewModel @JvmOverloads constructor(
         when (field) {
             Field.Calculator -> submit(text)
             Field.Graph -> if (!addPlot(text)) return
+            Field.Surface -> if (!addPlot(text, surface = true)) return
         }
         if (textMode) changePlainText(field, "") else press(field, Edit.Clear)
     }
@@ -203,14 +217,15 @@ class AppViewModel @JvmOverloads constructor(
     // Graphs
 
     /** Returns whether the graph was added. A definition is made first. */
-    fun addPlot(text: String): Boolean {
+    fun addPlot(text: String, surface: Boolean = false): Boolean {
         graphError = null
         if (":=" in text) {
             submitThenPlot(text)
             return true
         }
         return try {
-            core.addPlot(text)
+            core.addPlot(text, surface)
+            solid = surface
             changed()
             true
         } catch (e: CoreException) {
@@ -226,7 +241,7 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 calculate(text)
                 when (val outcome = document.history.last().outcome) {
-                    is Outcome.Defined -> outcome.call?.let(::addPlot)
+                    is Outcome.Defined -> outcome.call?.let { addPlot(it, surface = isSurface(it)) }
                     is Outcome.Error -> graphError = outcome.message
                     is Outcome.Value -> Unit
                 }
@@ -237,8 +252,30 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun plotFromCalculator(call: String) {
-        if (addPlot(call)) openScreen(Screen.Graphs)
+        if (addPlot(call, isSurface(call))) openScreen(Screen.Graphs)
     }
+
+    /** `f(x,y)` rather than `f(x)`. */
+    private fun isSurface(call: String) = "," in call
+
+    fun showSolid(on: Boolean) {
+        solid = on
+        graphError = null
+    }
+
+    fun changeView3(new: View3) {
+        view3 = core.setView3(new)
+        saveSoon()
+    }
+
+    fun drawSurfaces(colors: IntArray, width: Int, height: Int, smooth: Int, density: Float, buffer: ByteBuffer) =
+        core.drawSurfaces(colors, width, height, smooth, density, buffer)
+
+    fun pickSurface(width: Int, height: Int, x: Float, y: Float) {
+        surfacePoint = core.pick(width, height, x, y)
+    }
+
+    fun locate(point: SurfacePoint, width: Int, height: Int): Located? = core.locate(point, width, height)
 
     fun showPlot(id: Long, visible: Boolean) = change { core.showPlot(id, visible) }
 
@@ -406,6 +443,9 @@ class AppViewModel @JvmOverloads constructor(
             val shown = document.plots.any { it.id == old.plot && it.visible }
             if (shown) traceAt(old.plot, old.x) else clearTrace()
         }
+        surfacePoint?.let { p ->
+            if (document.plots.none { it.id == p.plot && it.visible }) surfacePoint = null
+        }
         settle()
         saveSoon()
     }
@@ -500,6 +540,7 @@ class AppViewModel @JvmOverloads constructor(
         table = core.table()
         cellText = typed(selected)
         view = core.view()
+        view3 = core.view3()
     }
 
     private companion object {

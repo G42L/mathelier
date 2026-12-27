@@ -85,6 +85,7 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "quire-core",
+ "serde_json",
 ]
 
 [[package]]

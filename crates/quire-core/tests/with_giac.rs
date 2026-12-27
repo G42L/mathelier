@@ -169,14 +169,14 @@ fn calculus_is_reduced_by_the_cas_and_keeps_sliders() {
     exact(&mut s, "a:=2");
     run(&mut s, "f(x):=a*sin(x)");
     let d = &mut s.document;
-    let id = d.add_plot("diff(f(x),x)").unwrap();
+    let id = d.add_plot("diff(f(x),x)", false).unwrap();
     assert!(matches!(d.plot_state(&d.plots[0]), PlotState::NeedsCas));
     let r = d.prepare_plot(id).unwrap();
     d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
     assert_eq!(d.trace(id, 0.0), Ok(2.0));
     d.set_variable("a", 7.0).unwrap();
     assert_eq!(d.trace(id, 0.0), Ok(7.0), "no new CAS request needed");
-    assert_eq!(d.sliders(), [("a".to_string(), 7.0)]);
+    assert_eq!(d.sliders(false), [("a".to_string(), 7.0)]);
     run(&mut s, "f(x):=x^2");
     let d = &s.document;
     assert!(matches!(d.plot_state(&d.plots[0]), PlotState::NeedsCas), "f changed");
@@ -185,24 +185,24 @@ fn calculus_is_reduced_by_the_cas_and_keeps_sliders() {
 #[test]
 fn plots_report_missing_values() {
     let mut d = Document::default();
-    d.add_plot("y = k*x").unwrap();
+    d.add_plot("y = k*x", false).unwrap();
     assert_eq!(d.plots[0].expr, "k*x");
     assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Undefined(n) if n == ["k"]));
     d.set_variable("k", 2.0).unwrap();
     assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Ready(_)));
-    assert!(d.add_plot("2+").is_err());
+    assert!(d.add_plot("2+", false).is_err());
     assert_eq!(d.features(FeatureSet::Zeros).len(), 1);
 }
 
 #[test]
 fn fitting_ignores_poles_but_not_peaks() {
     let mut d = Document::default();
-    let id = d.add_plot("50*sin(x)").unwrap();
+    let id = d.add_plot("50*sin(x)", false).unwrap();
     let v = d.fitted_view();
     assert!(v.ymax > 50.0 && v.ymax < 70.0, "{v:?}");
     d.show_plot(id, false).unwrap();
     assert_eq!(d.fitted_view(), d.view, "nothing visible");
-    d.add_plot("1/x").unwrap();
+    d.add_plot("1/x", false).unwrap();
     assert!(d.fitted_view().ymax < 10.0, "{:?}", d.fitted_view());
 }
 
@@ -211,7 +211,7 @@ fn documents_survive_saving() {
     let mut s = Session::default();
     exact(&mut s, "a:=1/3");
     run(&mut s, "f(x):=a*x");
-    s.document.add_plot("f(x)").unwrap();
+    s.document.add_plot("f(x)", false).unwrap();
     let copy = Document::load(&s.document.save()).unwrap();
     assert_eq!(copy, s.document);
     assert!(Document::load("{}").is_err());
@@ -344,4 +344,32 @@ fn older_documents_still_open() {
         "view":{"xmin":-10.0,"xmax":10.0,"ymin":-10.0,"ymax":10.0}}"#;
     let d = Document::load(old).unwrap();
     assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Ready(_)));
+}
+
+#[test]
+fn surfaces_live_beside_curves() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=2");
+    assert_eq!(run(&mut s, "h(x,y):=a*x^2*y"), Outcome::Defined { call: Some("h(x,y)".into()) });
+    let d = &mut s.document;
+    d.add_plot("z = h(x,y)", true).unwrap();
+    d.add_plot("x", false).unwrap();
+    assert_eq!(d.plots[0].expr, "h(x,y)");
+    let f = |d: &Document, i: usize| match d.plot_state(&d.plots[i]) {
+        PlotState::Surface(f) => f.value(3.0, 5.0),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(f(d, 0), 90.0);
+    // Calculus goes through the CAS here too, and keeps the slider.
+    let id = d.add_plot("diff(h(x,y),x)", true).unwrap();
+    assert!(matches!(d.plot_state(&d.plots[2]), PlotState::NeedsCas));
+    let r = d.prepare_plot(id).unwrap();
+    d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
+    assert_eq!(f(d, 2), 60.0);
+    d.set_variable("a", 1.0).unwrap();
+    assert_eq!(f(d, 2), 30.0);
+    assert_eq!((d.sliders(true).len(), d.sliders(false).len()), (1, 0));
+    assert_eq!(d.scene(&[[1, 2, 3]]).surfaces.len(), 2);
+    assert!(d.features(FeatureSet::Zeros).len() == 1, "curves only");
+    assert_eq!(Document::load(&d.save()).unwrap(), *d);
 }

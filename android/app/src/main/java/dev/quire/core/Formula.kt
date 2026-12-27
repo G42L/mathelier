@@ -87,7 +87,7 @@ value class Edit private constructor(val json: JSONObject) {
     }
 }
 
-enum class Field(val key: String) { Calculator("calculator"), Graph("graph") }
+enum class Field(val key: String) { Calculator("calculator"), Graph("graph"), Surface("surface") }
 
 sealed interface EditorText {
     data class Complete(val text: String) : EditorText

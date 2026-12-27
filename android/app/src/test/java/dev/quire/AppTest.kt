@@ -333,6 +333,57 @@ class AppTest {
         assertEquals("=A1+1", model.table[0].cells[0].typed)
     }
 
+    /** Lets the background drawing finish, and the pause before full quality. */
+    private fun settleDrawing() = repeat(8) {
+        compose.mainClock.advanceTimeBy(100)
+        Thread.sleep(150)
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun surfaces() {
+        val model = start()
+        model.enter("a:=1")
+        model.enter("h(x,y):=a*sin(x)*cos(y)")
+        compose.onNodeWithContentDescription("Plot h(x,y)").performClick()
+        assertTrue(model.solid)
+        compose.onNodeWithContentDescription("3D graph of h(x,y)").assertExists()
+
+        compose.onNodeWithContentDescription("z =").performClick()
+        press("x", "Fraction", "5", "Right", "Minus", "y", "Fraction", "5")
+        assertEquals("x/5-y/5", model.editor(Field.Surface).text)
+        press("Enter", "Hide keypad")
+        assertEquals(2, model.document.plots.count { it.surface })
+        assertEquals("a", model.document.surfaceSliders.single().name)
+
+        val graph = compose.onNodeWithContentDescription("3D graph of", substring = true)
+        val before = model.view3
+        graph.performTouchInput { swipe(center, center + Offset(width / 4f, 0f), 200) }
+        compose.waitForIdle()
+        assertEquals("a quarter of the width is an eighth of a turn", Math.PI / 4, model.view3.yaw - before.yaw, 0.02)
+        graph.performTouchInput {
+            down(0, center - Offset(100f, 0f))
+            down(1, center + Offset(100f, 0f))
+            moveTo(0, center - Offset(200f, 0f))
+            moveTo(1, center + Offset(200f, 0f))
+            up(0)
+            up(1)
+        }
+        compose.waitForIdle()
+        assertEquals("zooming in halves the region", 5.0, model.view3.xmax - model.view3.xmin, 0.3)
+
+        compose.onNodeWithContentDescription("Reset view").performClick()
+        graph.performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertTrue(model.surfacePoint != null)
+        settleDrawing()
+        screenshot("surfaces")
+
+        compose.onNodeWithContentDescription("Flat graphs").performClick()
+        compose.onNodeWithContentDescription("Empty graph").assertExists()
+    }
+
     @Test
     fun workIsSavedAndRestored() {
         val model = start()
@@ -344,5 +395,6 @@ class AppTest {
         val again = AppViewModel(ApplicationProvider.getApplicationContext<Application>(), DirectCas())
         assertEquals(model.document, again.document)
         assertEquals(model.view, again.view)
+        assertEquals(model.view3, again.view3)
     }
 }

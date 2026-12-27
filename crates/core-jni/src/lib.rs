@@ -2,10 +2,11 @@
 //! plotter, without the CAS. This library runs in the app's own process, so
 //! panics are caught and never reach the JVM.
 
-use jni::objects::{JObject, JString};
-use jni::sys::{jfloatArray, jint, jlong, jstring};
+use jni::objects::{JByteBuffer, JIntArray, JObject, JString};
+use jni::sys::{jfloat, jfloatArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use quire_core::session::Session;
+use quire_core::surface::{render, Rgb, Theme};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
 
@@ -65,4 +66,45 @@ pub extern "system" fn Java_dev_quire_core_NativeCore_curve(
         Ok(array.into_raw())
     });
     filled.unwrap_or(std::ptr::null_mut())
+}
+
+/// Draws the visible surfaces into a direct buffer of `width * height` RGBA
+/// pixels. `colors` holds paper, ink and grid, then the surfaces' colours.
+/// Returns the labels as JSON, or null if the arguments make no sense.
+#[no_mangle]
+pub extern "system" fn Java_dev_quire_core_NativeCore_surfaces(
+    env: JNIEnv,
+    _this: JObject,
+    handle: jlong,
+    colors: JIntArray,
+    width: jint,
+    height: jint,
+    smooth: jint,
+    density: jfloat,
+    buffer: JByteBuffer,
+) -> jstring {
+    let draw = || -> Option<String> {
+        let mut argb = [0; 9];
+        env.get_int_array_region(&colors, 0, &mut argb).ok()?;
+        let rgb: Vec<Rgb> = argb.iter().map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect();
+        let theme = Theme { paper: rgb[0], ink: rgb[1], grid: rgb[2] };
+        let (w, h) = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
+        let smooth = usize::try_from(smooth).ok().filter(|n| (1..=3).contains(n))?;
+        let size = w.checked_mul(h)?.checked_mul(4)?;
+        if w == 0 || h == 0 || env.get_direct_buffer_capacity(&buffer).ok()? < size {
+            return None;
+        }
+        // Drawing takes a while; the document stays free in the meantime.
+        let scene = with_session(handle, |s| s.document.scene(&rgb[3..]))?;
+        let address = env.get_direct_buffer_address(&buffer).ok()?;
+        // SAFETY: the buffer holds at least `size` bytes, and the Kotlin side
+        // keeps it and leaves it alone until this call returns.
+        let out = unsafe { std::slice::from_raw_parts_mut(address, size) };
+        let labels = catch_unwind(AssertUnwindSafe(|| render(&scene, &theme, w, h, smooth, density, out)));
+        serde_json::to_string(&labels.ok()?).ok()
+    };
+    match draw() {
+        Some(text) => env.new_string(text).map_or(std::ptr::null_mut(), |s| s.into_raw()),
+        None => std::ptr::null_mut(),
+    }
 }

@@ -53,6 +53,7 @@ object QuireIcons {
     val Enter = icon("Enter", "M20 5V13H4.5M9 8.5L4.5 13L9 17.5")
     val Stop = icon("Stop", "M7 7H17V17H7Z", filled = true)
     val Plot = icon("Plot", "M4 4V20H20M7.5 15.5C10.5 15.5 10.5 8.5 13.5 8.5C16 8.5 15.5 12 19.5 6")
+    val Cube = icon("Cube", "M12 3L20 7.5V16.5L12 21L4 16.5V7.5ZM4 7.5L12 12L20 7.5M12 12V21")
     val Bars = icon("Bars", "M4 20H20M7.5 16V12M12 16V5M16.5 16V9")
     val FitHeight = icon("FitHeight", "M5 3.5H19M5 20.5H19M12 7V17M9 10L12 7L15 10M9 14L12 17L15 14")
     val Recenter = icon(

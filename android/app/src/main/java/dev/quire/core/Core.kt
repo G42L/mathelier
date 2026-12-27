@@ -2,6 +2,7 @@ package dev.quire.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.ByteBuffer
 
 /** The visible part of the plane. */
 data class GraphView(val xmin: Double, val xmax: Double, val ymin: Double, val ymax: Double) {
@@ -16,6 +17,38 @@ data class GraphView(val xmin: Double, val xmax: Double, val ymin: Double, val y
             GraphView(o.getDouble("xmin"), o.getDouble("xmax"), o.getDouble("ymin"), o.getDouble("ymax"))
     }
 }
+
+/** The region of the x-y plane under the surfaces, and where from it is seen. */
+data class View3(
+    val xmin: Double,
+    val xmax: Double,
+    val ymin: Double,
+    val ymax: Double,
+    /** Radians. */
+    val yaw: Double,
+    val pitch: Double,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("xmin", xmin).put("xmax", xmax).put("ymin", ymin).put("ymax", ymax)
+        .put("yaw", yaw).put("pitch", pitch)
+
+    companion object {
+        val Default = View3(-5.0, 5.0, -5.0, 5.0, 0.6, 0.5)
+
+        fun from(o: JSONObject) = View3(
+            o.getDouble("xmin"), o.getDouble("xmax"), o.getDouble("ymin"), o.getDouble("ymax"),
+            o.getDouble("yaw"), o.getDouble("pitch"),
+        )
+    }
+}
+
+/** Text beside the axes, at a pixel. */
+data class AxisLabel(val text: String, val x: Float, val y: Float)
+
+data class SurfacePoint(val plot: Long, val x: Double, val y: Double)
+
+/** Where a surface point is on the screen, if it is in view. */
+data class Located(val x: Float?, val y: Float?, val label: String)
 
 sealed interface Outcome {
     data class Value(val exact: String, val approx: String?) : Outcome
@@ -43,6 +76,8 @@ data class Plot(
     val visible: Boolean,
     /** A regression curve that follows the table. */
     val fit: Boolean,
+    /** `z = f(x, y)` instead of `y = f(x)`. */
+    val surface: Boolean,
     val needsCas: Boolean,
     val error: String?,
     val undefined: List<String>,
@@ -72,6 +107,7 @@ data class Snapshot(
     val plots: List<Plot>,
     val definitions: List<Definition>,
     val sliders: List<Variable>,
+    val surfaceSliders: List<Variable>,
     val scatters: List<Scatter>,
 )
 
@@ -116,7 +152,8 @@ class Core {
     fun deleteDefinition(name: String) = run { call("delete_definition", "name" to name) }
 
     @Throws(CoreException::class)
-    fun addPlot(expr: String) = run { call("add_plot", "expr" to expr) }
+    fun addPlot(expr: String, surface: Boolean) =
+        run { call("add_plot", "expr" to expr, "surface" to surface) }
     fun preparePlot(id: Long): CasRequest = casRequest(call("prepare_plot", "id" to id))
     fun reducePlot(id: Long, setup: List<String>, result: String) =
         run { call("reduce_plot", "id" to id, "setup" to JSONArray(setup), "result" to JSONObject(result)) }
@@ -133,6 +170,43 @@ class Core {
     /** Pixel x,y pairs; a NaN pair ends a piece of the curve. */
     fun curve(plot: Long, width: Int, height: Int): FloatArray =
         native.curve(handle, plot, width, height) ?: FloatArray(0)
+
+    fun view3(): View3 = View3.from((call("snapshot") as JSONObject).getJSONObject("view3"))
+
+    /** Returns the view in use, which is the old one if [view] is out of range. */
+    fun setView3(view: View3): View3 = View3.from(call("set_view3", "view" to view.toJson()) as JSONObject)
+
+    /**
+     * Draws the surfaces as RGBA pixels. Takes a while, but can run on any
+     * thread and doesn't hold up the document.
+     */
+    fun drawSurfaces(
+        colors: IntArray,
+        width: Int,
+        height: Int,
+        smooth: Int,
+        density: Float,
+        buffer: ByteBuffer,
+    ): List<AxisLabel>? {
+        val labels = native.surfaces(handle, colors, width, height, smooth, density, buffer) ?: return null
+        return JSONArray(labels).objects().map {
+            AxisLabel(it.getString("text"), it.getDouble("x").toFloat(), it.getDouble("y").toFloat())
+        }
+    }
+
+    fun pick(width: Int, height: Int, x: Float, y: Float): SurfacePoint? =
+        (call("pick", "width" to width, "height" to height, "x" to x.toDouble(), "y" to y.toDouble()) as? JSONObject)
+            ?.let { SurfacePoint(it.getLong("plot"), it.getDouble("x"), it.getDouble("y")) }
+
+    fun locate(point: SurfacePoint, width: Int, height: Int): Located? = try {
+        val o = call(
+            "locate", "id" to point.plot, "width" to width, "height" to height, "x" to point.x, "y" to point.y,
+        ) as JSONObject
+        val at = o.optJSONArray("at")
+        Located(at?.getDouble(0)?.toFloat(), at?.getDouble(1)?.toFloat(), o.getString("label"))
+    } catch (_: CoreException) {
+        null
+    }
 
     /** Null if the graph cannot be drawn. */
     fun trace(plot: Long, x: Double): Trace? = try {
@@ -165,13 +239,16 @@ class Core {
             plots = o.getJSONArray("plots").objects().map(::plot),
             definitions = o.getJSONArray("definitions").objects()
                 .map { Definition(it.getString("name"), it.getString("text")) },
-            sliders = o.getJSONArray("sliders").objects()
-                .map { Variable(it.getString("name"), it.getDouble("value"), it.getString("label")) },
+            sliders = variables(o.getJSONArray("sliders")),
+            surfaceSliders = variables(o.getJSONArray("sliders3")),
             scatters = o.getJSONArray("scatters").objects().map {
                 Scatter(it.getLong("id"), it.getString("title"), it.getInt("color"), it.getBoolean("visible"), points(it))
             },
         )
     }
+
+    private fun variables(a: JSONArray) =
+        a.objects().map { Variable(it.getString("name"), it.getDouble("value"), it.getString("label")) }
 
     private fun entry(o: JSONObject): Entry {
         val outcome = o.getJSONObject("outcome")
@@ -196,6 +273,7 @@ class Core {
         color = o.getInt("color"),
         visible = o.getBoolean("visible"),
         fit = o.getBoolean("fit"),
+        surface = o.getBoolean("surface"),
         needsCas = o.getString("state") == "needs_cas",
         error = o.text("error"),
         undefined = o.getJSONArray("undefined").let { a -> List(a.length()) { a.getString(it) } },

@@ -2,11 +2,12 @@
 //! graphs. The CAS keeps nothing between requests; this is the only copy.
 
 use crate::analysis::{self, Feature};
-use crate::eval::{compile, is_reserved, CompileError, Curve, Definition, Definitions, Function};
+use crate::eval::{compile, compile2, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
 use crate::parse::names;
 use crate::plot::{sample, View};
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
+use crate::surface::{Rgb, Scene, View3};
 use cas_core::{validate, CasError, Evaluation};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -28,8 +29,8 @@ pub struct CasRequest {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Outcome {
     Value { exact: String, approx: Option<String> },
-    /// A function was defined; `call` is how to plot it, if it has one
-    /// parameter.
+    /// A function was defined; `call` is how to plot it, if it has one or two
+    /// parameters.
     Defined { call: Option<String> },
     Error { message: String },
 }
@@ -55,6 +56,9 @@ pub struct Plot {
     /// A regression curve: `expr` follows the data.
     #[serde(default)]
     pub fit: Option<FitSource>,
+    /// A surface `z = f(x, y)` instead of a curve.
+    #[serde(default)]
+    pub surface: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -94,6 +98,8 @@ pub struct Document {
     pub sheet: Sheet,
     #[serde(default)]
     pub scatters: Vec<Scatter>,
+    #[serde(default)]
+    pub view3: View3,
     /// The table's results; follows the sheet and the definitions.
     #[serde(skip)]
     pub values: Values,
@@ -102,6 +108,7 @@ pub struct Document {
 #[derive(Debug)]
 pub enum PlotState {
     Ready(Function),
+    Surface(Function2),
     /// Ask the CAS for a form that can be drawn.
     NeedsCas,
     Undefined(Vec<String>),
@@ -124,6 +131,7 @@ impl Default for Document {
             view: DEFAULT_VIEW,
             sheet: Sheet::default(),
             scatters: Vec::new(),
+            view3: View3::default(),
             values: Values::new(),
         }
     }
@@ -364,7 +372,7 @@ impl Document {
                 return Err(format!("At most {MAX_PLOTS} graphs"));
             }
             let id = self.id();
-            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source) });
+            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false });
         }
         let range = |v: Vec<f64>| {
             let (low, high) = v.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
@@ -449,7 +457,11 @@ impl Document {
                 return Ok(Outcome::Value { exact: value.exact, approx: value.approx });
             }
             Statement::Define { name, params: Some(params), body } => {
-                let call = (params.len() == 1).then(|| format!("{name}(x)"));
+                let call = match params.len() {
+                    1 => Some(format!("{name}(x)")),
+                    2 => Some(format!("{name}(x,y)")),
+                    _ => None,
+                };
                 let params = params.into_iter().map(String::from).collect();
                 let definition = Definition { params, body: body.into(), approx: None };
                 (name, definition, Outcome::Defined { call })
@@ -538,14 +550,20 @@ impl Document {
         Ok(())
     }
 
-    pub fn add_plot(&mut self, expr: &str) -> Result<u64, String> {
+    /// Adds a curve `y = expr`, or a surface `z = expr`.
+    pub fn add_plot(&mut self, expr: &str, surface: bool) -> Result<u64, String> {
         let text = validate(expr).map_err(|e| message(&e))?;
-        let text = text.strip_prefix('y').map(str::trim_start).and_then(|t| t.strip_prefix('=')).unwrap_or(text).trim();
+        let text = text.strip_prefix(if surface { 'z' } else { 'y' }).map(str::trim_start).and_then(|t| t.strip_prefix('=')).unwrap_or(text).trim();
         validate(text).map_err(|e| message(&e))?;
-        if let Err(CompileError::Other(m)) = compile(text, &self.definitions) {
+        let problem = if surface {
+            compile2(text, &self.definitions).err()
+        } else {
+            compile(text, &self.definitions).err()
+        };
+        if let Some(CompileError::Other(m)) = problem {
             return Err(m);
         }
-        if let Some(p) = self.plots.iter_mut().find(|p| p.fit.is_none() && p.expr == text) {
+        if let Some(p) = self.plots.iter_mut().find(|p| p.fit.is_none() && p.surface == surface && p.expr == text) {
             p.visible = true;
             return Ok(p.id);
         }
@@ -554,7 +572,7 @@ impl Document {
         }
         let color = self.free_color();
         let id = self.id();
-        self.plots.push(Plot { id, expr: text.into(), color, visible: true, reduced: None, fit: None });
+        self.plots.push(Plot { id, expr: text.into(), color, visible: true, reduced: None, fit: None, surface });
         Ok(id)
     }
 
@@ -590,21 +608,33 @@ impl Document {
     }
 
     pub fn plot_state(&self, plot: &Plot) -> PlotState {
-        let state = |result| match result {
-            Ok(f) => PlotState::Ready(f),
+        let state = |result: Result<PlotState, CompileError>| match result {
+            Ok(ready) => ready,
             Err(CompileError::Undefined(names)) => PlotState::Undefined(names),
             Err(e) => PlotState::Error(e.to_string()),
         };
         if plot.fit.is_some() {
             return match self.plot_expr(plot) {
-                Ok(expr) => state(compile(&expr, &Definitions::new())),
+                Ok(expr) => state(compile(&expr, &Definitions::new()).map(PlotState::Ready)),
                 Err(m) => PlotState::Error(m),
             };
         }
-        match compile(&plot.expr, &self.definitions) {
+        let build = |text: &str| {
+            if plot.surface {
+                state(compile2(text, &self.definitions).map(PlotState::Surface))
+            } else {
+                state(compile(text, &self.definitions).map(PlotState::Ready))
+            }
+        };
+        let direct = if plot.surface {
+            compile2(&plot.expr, &self.definitions).map(PlotState::Surface)
+        } else {
+            compile(&plot.expr, &self.definitions).map(PlotState::Ready)
+        };
+        match direct {
             Err(CompileError::UnknownFunction(_)) => match &plot.reduced {
                 Some(r) if r.setup == self.plot_request(plot).setup => match &r.result {
-                    Ok(text) => state(compile(text, &self.definitions)),
+                    Ok(text) => build(text),
                     Err(m) => PlotState::Error(m.clone()),
                 },
                 _ => PlotState::NeedsCas,
@@ -656,15 +686,29 @@ impl Document {
         }
     }
 
-    /// Numeric variables that the visible graphs depend on.
-    pub fn sliders(&self) -> Vec<(String, f64)> {
+    /// The visible surfaces, ready to draw without the document.
+    pub fn scene(&self, colors: &[Rgb]) -> Scene {
+        let surfaces = self
+            .plots
+            .iter()
+            .filter(|p| p.visible && p.surface)
+            .filter_map(|p| match self.plot_state(p) {
+                PlotState::Surface(f) => Some((p.id, f, colors[p.color as usize % colors.len()])),
+                _ => None,
+            })
+            .collect();
+        Scene { view: self.view3, surfaces }
+    }
+
+    /// Numeric variables that the visible curves or surfaces depend on.
+    pub fn sliders(&self, surface: bool) -> Vec<(String, f64)> {
         let mut found: BTreeSet<&str> = BTreeSet::new();
-        for p in self.plots.iter().filter(|p| p.visible) {
+        for p in self.plots.iter().filter(|p| p.visible && p.surface == surface) {
             found.extend(self.dependencies(&p.expr));
         }
         found
             .into_iter()
-            .filter(|n| *n != "x" && self.definitions[*n].params.is_empty())
+            .filter(|n| *n != "x" && !(surface && *n == "y") && self.definitions[*n].params.is_empty())
             .filter_map(|n| {
                 let value = compile(&self.definitions[n].body, &Definitions::new()).ok()?.value(f64::NAN);
                 value.is_finite().then(|| (n.to_string(), value))

@@ -8,6 +8,7 @@ use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::stats::{box_plot, histogram, summary, Model};
 use crate::document::{FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::plot::View;
+use crate::surface::{self, View3};
 use cas_core::{CasError, Evaluation};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -31,7 +32,12 @@ enum Request {
     ClearHistory,
     SetVariable { name: String, value: f64 },
     DeleteDefinition { name: String },
-    AddPlot { expr: String },
+    AddPlot { expr: String, #[serde(default)] surface: bool },
+    SetView3 { view: View3 },
+    /// The surface point at a pixel.
+    Pick { width: usize, height: usize, x: f32, y: f32 },
+    /// The pixel of the point of a surface above `x`, `y`.
+    Locate { id: u64, width: usize, height: usize, x: f64, y: f64 },
     PreparePlot { id: u64 },
     ReducePlot { id: u64, setup: Vec<String>, result: CasResult },
     ShowPlot { id: u64, visible: bool },
@@ -69,12 +75,13 @@ enum Request {
 enum Field {
     Calculator,
     Graph,
+    Surface,
 }
 
 #[derive(Default)]
 pub struct Session {
     pub document: Document,
-    editors: [Editor; 2],
+    editors: [Editor; 3],
     table_undo: Vec<Sheet>,
 }
 
@@ -243,7 +250,25 @@ impl Session {
                 d.delete_definition(&name);
                 done
             }
-            Request::AddPlot { expr } => json!(d.add_plot(&expr)?),
+            Request::AddPlot { expr, surface } => json!(d.add_plot(&expr, surface)?),
+            Request::SetView3 { view } => {
+                if let Some(view) = view.checked() {
+                    d.view3 = view;
+                }
+                json!(d.view3)
+            }
+            Request::Pick { width, height, x, y } => {
+                json!(surface::pick(&d.scene(&[[0; 3]]), width, height, x, y))
+            }
+            Request::Locate { id, width, height, x, y } => {
+                let scene = d.scene(&[[0; 3]]);
+                let found = scene.surfaces.iter().find(|s| s.0 == id).map(|s| s.1.value(x, y));
+                let z = found.filter(|z| z.is_finite()).ok_or("nothing there")?;
+                json!({
+                    "at": surface::locate(&scene, width, height, x, y, z),
+                    "label": format!("({}, {}, {})", format_number(x, 4), format_number(y, 4), format_number(z, 5)),
+                })
+            }
             Request::PreparePlot { id } => json!(d.prepare_plot(id)?),
             Request::ReducePlot { id, setup, result } => {
                 d.reduce_plot(id, setup, result)?;
@@ -304,7 +329,7 @@ fn snapshot(d: &Document) -> Value {
         .iter()
         .map(|p| {
             let (state, error, undefined) = match d.plot_state(p) {
-                PlotState::Ready(_) => ("ready", None, Vec::new()),
+                PlotState::Ready(_) | PlotState::Surface(_) => ("ready", None, Vec::new()),
                 PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
                 PlotState::Undefined(names) => {
                     ("undefined", Some(format!("{} has no value", names.join(", "))), names)
@@ -312,7 +337,7 @@ fn snapshot(d: &Document) -> Value {
                 PlotState::Error(m) => ("error", Some(m), Vec::new()),
             };
             json!({
-                "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(),
+                "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "surface": p.surface,
                 "shown": p.fit.and_then(|f| d.regression(f).ok()).map(|f| f.short), "color": p.color, "visible": p.visible,
                 "state": state, "error": error, "undefined": undefined,
             })
@@ -326,11 +351,12 @@ fn snapshot(d: &Document) -> Value {
             json!({ "name": name, "text": format!("{left}:={}", def.body) })
         })
         .collect();
-    let sliders: Value = d
-        .sliders()
-        .into_iter()
-        .map(|(name, value)| json!({ "name": name, "value": value, "label": format_number(value, 4) }))
-        .collect();
+    let sliders = |surface| -> Value {
+        d.sliders(surface)
+            .into_iter()
+            .map(|(name, value)| json!({ "name": name, "value": value, "label": format_number(value, 4) }))
+            .collect()
+    };
     let scatters: Value = d
         .scatters
         .iter()
@@ -344,7 +370,7 @@ fn snapshot(d: &Document) -> Value {
     json!({
         "scatters": scatters,
         "history": history, "plots": plots, "definitions": definitions,
-        "sliders": sliders, "view": d.view,
+        "sliders": sliders(false), "sliders3": sliders(true), "view": d.view, "view3": d.view3,
     })
 }
 

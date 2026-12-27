@@ -175,6 +175,26 @@ class DeviceTest {
     }
 
     @Test
+    fun surfacesAreDrawn() {
+        onMain {
+            model.openScreen(Screen.Graphs)
+            model.addPlot("x^2/5-y^2/5", surface = true)
+            model.addPlot("1-x/3", surface = true)
+        }
+        SystemClock.sleep(2_000)
+        screenshot("device-surfaces")
+        onMain { model.showSolid(false) }
+
+        val colors = IntArray(9) { -0x1000000 or it * 0x1c1c1c }
+        for ((width, height, smooth) in listOf(Triple(540, 700, 1), Triple(1080, 1400, 2))) {
+            val buffer = java.nio.ByteBuffer.allocateDirect(width * height * 4)
+            val start = SystemClock.elapsedRealtimeNanos()
+            repeat(5) { assertTrue(model.drawSurfaces(colors, width, height, smooth, 2f, buffer) != null) }
+            Log.i(TAG, "surfaces $width x $height, quality $smooth: ${(SystemClock.elapsedRealtimeNanos() - start) / 5e6} ms")
+        }
+    }
+
+    @Test
     fun workSurvivesARestart() {
         calculate("k:=42")
         val before = onMain { model.document }

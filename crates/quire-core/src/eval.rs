@@ -71,6 +71,7 @@ pub fn is_reserved(name: &str) -> bool {
 enum Node {
     Const(f64),
     X,
+    Y,
     Neg(Box<Node>),
     Not(Box<Node>),
     Bin(Op, Box<Node>, Box<Node>),
@@ -101,7 +102,7 @@ pub trait Curve {
 
 impl Curve for Function {
     fn value(&self, x: f64) -> f64 {
-        self.0.value(x)
+        self.0.value(x, f64::NAN)
     }
     fn dual(&self, x: f64) -> Dual {
         self.0.dual(x)
@@ -129,14 +130,34 @@ struct Compiler<'a> {
 
 type Compiled = Result<Node, CompileError>;
 
+/// A function of `x` and `y`.
+#[derive(Debug, Clone)]
+pub struct Function2(Node);
+
+impl Function2 {
+    pub fn value(&self, x: f64, y: f64) -> f64 {
+        self.0.value(x, y)
+    }
+}
+
 /// Compiles `text` as a function of `x`, inlining definitions.
 pub fn compile(text: &str, definitions: &Definitions) -> Result<Function, CompileError> {
+    let scope = BTreeMap::from([("x".to_string(), Node::X)]);
+    compile_in(text, definitions, scope).map(Function)
+}
+
+/// Compiles `text` as a function of `x` and `y`.
+pub fn compile2(text: &str, definitions: &Definitions) -> Result<Function2, CompileError> {
+    let scope = BTreeMap::from([("x".to_string(), Node::X), ("y".to_string(), Node::Y)]);
+    compile_in(text, definitions, scope).map(Function2)
+}
+
+fn compile_in(text: &str, definitions: &Definitions, scope: BTreeMap<String, Node>) -> Compiled {
     let ast = parse(text).map_err(|e| CompileError::Other(e.0))?;
     let mut c = Compiler { definitions, nodes: 0, calls: 0, undefined: Vec::new() };
-    let scope = BTreeMap::from([("x".to_string(), Node::X)]);
     let node = c.node(&ast, &scope)?;
     if c.undefined.is_empty() {
-        Ok(Function(node))
+        Ok(node)
     } else {
         Err(CompileError::Undefined(c.undefined))
     }
@@ -147,7 +168,7 @@ pub fn constant(ast: &Ast, definitions: &Definitions) -> Result<f64, String> {
     let mut c = Compiler { definitions, nodes: 0, calls: 0, undefined: Vec::new() };
     let node = c.node(ast, &BTreeMap::new()).map_err(|e| e.to_string())?;
     if c.undefined.is_empty() {
-        Ok(node.value(f64::NAN))
+        Ok(node.value(f64::NAN, f64::NAN))
     } else {
         Err(CompileError::Undefined(c.undefined).to_string())
     }
@@ -274,7 +295,7 @@ impl Compiler<'_> {
 
 fn size(node: &Node) -> usize {
     1 + match node {
-        Node::Const(_) | Node::X => 0,
+        Node::Const(_) | Node::X | Node::Y => 0,
         Node::Neg(a) | Node::Not(a) | Node::Fun(_, a) => size(a),
         Node::Bin(_, a, b) | Node::Min(a, b) | Node::Max(a, b) | Node::Surd(a, b) => size(a) + size(b),
         Node::When(a, b, c) => size(a) + size(b) + size(c),
@@ -285,14 +306,14 @@ fn size(node: &Node) -> usize {
 fn fold(node: Node) -> Node {
     let constant = |n: &Node| matches!(n, Node::Const(_));
     let all = match &node {
-        Node::Const(_) | Node::X => false,
+        Node::Const(_) | Node::X | Node::Y => false,
         Node::Neg(a) | Node::Not(a) | Node::Fun(_, a) => constant(a),
         Node::Bin(_, a, b) | Node::Min(a, b) | Node::Max(a, b) | Node::Surd(a, b) => {
             constant(a) && constant(b)
         }
         Node::When(a, b, c) => constant(a) && constant(b) && constant(c),
     };
-    if all { Node::Const(node.value(0.0)) } else { node }
+    if all { Node::Const(node.value(0.0, 0.0)) } else { node }
 }
 
 fn truth(b: bool) -> f64 {
@@ -315,14 +336,15 @@ fn round(a: f64) -> f64 {
 }
 
 impl Node {
-    fn value(&self, x: f64) -> f64 {
+    fn value(&self, x: f64, y: f64) -> f64 {
         match self {
             Node::Const(c) => *c,
             Node::X => x,
-            Node::Neg(a) => -a.value(x),
-            Node::Not(a) => truth(a.value(x) == 0.0),
+            Node::Y => y,
+            Node::Neg(a) => -a.value(x, y),
+            Node::Not(a) => truth(a.value(x, y) == 0.0),
             Node::Bin(op, a, b) => {
-                let (a, b) = (a.value(x), b.value(x));
+                let (a, b) = (a.value(x, y), b.value(x, y));
                 match op {
                     Op::Add => a + b,
                     Op::Sub => a - b,
@@ -339,14 +361,14 @@ impl Node {
                     Op::Or => truth(a != 0.0 || b != 0.0),
                 }
             }
-            Node::Min(a, b) => a.value(x).min(b.value(x)),
-            Node::Max(a, b) => a.value(x).max(b.value(x)),
-            Node::Surd(a, n) => surd(a.value(x), n.value(x)),
+            Node::Min(a, b) => a.value(x, y).min(b.value(x, y)),
+            Node::Max(a, b) => a.value(x, y).max(b.value(x, y)),
+            Node::Surd(a, n) => surd(a.value(x, y), n.value(x, y)),
             Node::When(c, a, b) => {
-                if c.value(x) != 0.0 { a.value(x) } else { b.value(x) }
+                if c.value(x, y) != 0.0 { a.value(x, y) } else { b.value(x, y) }
             }
             Node::Fun(f, a) => {
-                let a = a.value(x);
+                let a = a.value(x, y);
                 match f {
                     Fun::Sin => a.sin(),
                     Fun::Cos => a.cos(),
@@ -383,11 +405,12 @@ impl Node {
         match self {
             Node::Const(c) => constant(*c),
             Node::X => Dual { v: x, d: 1.0 },
+            Node::Y => constant(f64::NAN),
             Node::Neg(a) => {
                 let a = a.dual(x);
                 Dual { v: -a.v, d: -a.d }
             }
-            Node::Not(_) => constant(self.value(x)),
+            Node::Not(_) => constant(self.value(x, f64::NAN)),
             Node::Bin(op, na, nb) => {
                 let (a, b) = (na.dual(x), nb.dual(x));
                 match op {
@@ -401,7 +424,7 @@ impl Node {
                         let from_exponent = if b.d == 0.0 { 0.0 } else { v * a.v.ln() * b.d };
                         Dual { v, d: from_base + from_exponent }
                     }
-                    _ => constant(self.value(x)),
+                    _ => constant(self.value(x, f64::NAN)),
                 }
             }
             Node::Min(a, b) => {
@@ -413,16 +436,16 @@ impl Node {
                 if a.v >= b.v { a } else { b }
             }
             Node::Surd(a, n) => {
-                let (a, n) = (a.dual(x), n.value(x));
+                let (a, n) = (a.dual(x), n.value(x, f64::NAN));
                 let v = surd(a.v, n);
                 Dual { v, d: if a.d == 0.0 { 0.0 } else { v / (n * a.v) * a.d } }
             }
             Node::When(c, a, b) => {
-                if c.value(x) != 0.0 { a.dual(x) } else { b.dual(x) }
+                if c.value(x, f64::NAN) != 0.0 { a.dual(x) } else { b.dual(x) }
             }
             Node::Fun(f, a) => {
                 let a = a.dual(x);
-                let v = Node::Fun(*f, Box::new(Node::Const(a.v))).value(0.0);
+                let v = Node::Fun(*f, Box::new(Node::Const(a.v))).value(0.0, 0.0);
                 let slope = match f {
                     Fun::Sin => a.v.cos(),
                     Fun::Cos => -a.v.sin(),

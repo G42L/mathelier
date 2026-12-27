@@ -97,7 +97,14 @@ private val SymbolKeys = listOf(
 )
 
 @Composable
-fun Keypad(onEdit: (Edit) -> Unit, onEnter: () -> Unit, onText: () -> Unit, onHide: () -> Unit) {
+fun Keypad(
+    onEdit: (Edit) -> Unit,
+    onEnter: () -> Unit,
+    onText: () -> Unit,
+    onHide: () -> Unit,
+    /** For surfaces: `y` takes the place of `:=`. */
+    withY: Boolean = false,
+) {
     var page by rememberSaveable { mutableStateOf(Page.Numbers) }
     var shift by remember { mutableStateOf(false) }
     val plain = MaterialTheme.colorScheme.surfaceVariant
@@ -127,7 +134,8 @@ fun Keypad(onEdit: (Edit) -> Unit, onEnter: () -> Unit, onText: () -> Unit, onHi
         when (page) {
             Page.Numbers -> NumberKeys.forEachIndexed { i, keys ->
                 KeyRow {
-                    keys.forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
+                    keys.map { if (withY && it.name == "Define") char("y") else it }
+                        .forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
                     if (i == NumberKeys.lastIndex) {
                         IconKey(
                             QuireIcons.Enter, "Enter", MaterialTheme.colorScheme.primary,

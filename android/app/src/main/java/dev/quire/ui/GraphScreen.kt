@@ -38,6 +38,7 @@ import dev.quire.core.Field
 import dev.quire.core.Plot
 import dev.quire.core.Scatter
 import dev.quire.core.Variable
+import dev.quire.core.View3
 import dev.quire.math.MathText
 import kotlin.math.abs
 
@@ -45,7 +46,7 @@ import kotlin.math.abs
 fun GraphScreen(model: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            GraphCanvas(model, Modifier.fillMaxSize())
+            if (model.solid) SurfaceCanvas(model, Modifier.fillMaxSize()) else GraphCanvas(model, Modifier.fillMaxSize())
             ViewActions(
                 model,
                 Modifier
@@ -58,33 +59,51 @@ fun GraphScreen(model: AppViewModel) {
         val typing = model.keypadOpen && !model.textMode
         if (!typing) {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Tools(model)
-                Results(model)
+                if (!model.solid) {
+                    Tools(model)
+                    Results(model)
+                }
                 Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                    model.document.sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
-                    model.document.scatters.forEach { ScatterRow(it, model) }
-                    model.document.plots.forEach { PlotRow(it, model) }
+                    val sliders = if (model.solid) model.document.surfaceSliders else model.document.sliders
+                    sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
+                    if (!model.solid) model.document.scatters.forEach { ScatterRow(it, model) }
+                    model.document.plots.filter { it.surface == model.solid }.forEach { PlotRow(it, model) }
                 }
             }
         }
         model.graphError?.let {
             Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
-        InputBar(model, Field.Graph, label = "y =", action = "Plot", icon = QuireIcons.Plot)
+        InputBar(
+            model,
+            if (model.solid) Field.Surface else Field.Graph,
+            label = if (model.solid) "z =" else "y =",
+            action = "Plot",
+            icon = if (model.solid) QuireIcons.Cube else QuireIcons.Plot,
+        )
     }
 }
 
 @Composable
 private fun ViewActions(model: AppViewModel, modifier: Modifier) {
     Row(modifier) {
-        IconAction(QuireIcons.FitHeight, "Fit height", onClick = model::fitView)
+        IconAction(
+            if (model.solid) QuireIcons.Plot else QuireIcons.Cube,
+            if (model.solid) "Flat graphs" else "3D graphs",
+            onClick = { model.showSolid(!model.solid) },
+        )
+        if (!model.solid) IconAction(QuireIcons.FitHeight, "Fit height", onClick = model::fitView)
         IconAction(
             QuireIcons.Recenter,
             "Reset view",
             onClick = {
-                val v = model.view
-                val half = 10 * v.height / v.width
-                model.changeView(v.copy(xmin = -10.0, xmax = 10.0, ymin = -half, ymax = half))
+                if (model.solid) {
+                    model.changeView3(View3.Default)
+                } else {
+                    val v = model.view
+                    val half = 10 * v.height / v.width
+                    model.changeView(v.copy(xmin = -10.0, xmax = 10.0, ymin = -half, ymax = half))
+                }
             },
         )
     }
