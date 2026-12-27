@@ -82,6 +82,7 @@ jobs:
             ~/.gradle/wrapper
             ~/.m2/repository
           key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}
+          restore-keys: gradle-
       - run: ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest -Pbuild=${{ github.run_number }}
         working-directory: android
       - uses: actions/cache/save@v4
