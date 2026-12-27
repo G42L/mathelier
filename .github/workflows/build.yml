@@ -128,6 +128,11 @@ jobs:
             android/app/build/reports/androidTests
             android/device.log
           if-no-files-found: ignore
+      - name: Crash report for review
+        if: ${{ failure() && github.ref == 'refs/heads/geometry' }}
+        run: |
+          find android -name 'hs_err*' | head -1 | xargs -r sed -n '1,140p'
+          find android/app/build/test-results -type f | head; find android/app/build/test-results -name '*.xml' -exec tail -c 3000 {} +
       - name: Screenshots for review
         if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
         run: |
