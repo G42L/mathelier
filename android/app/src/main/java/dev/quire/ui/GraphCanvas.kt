@@ -59,6 +59,8 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
     val paths = remember(model.document, view, size) {
         plots.associate { it.id to toPath(model.curve(it.id, size.width, size.height)) }
     }
+    val scatters = model.document.scatters.filter { it.visible }
+    val pointColors = scatters.associate { it.id to curveColor(it.color) }
     val colors = plots.associate { it.id to curveColor(it.color) }
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,7 +80,8 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             }
             .semantics {
                 contentDescription =
-                    if (plots.isEmpty()) "Empty graph" else "Graph of " + plots.joinToString { it.expr }
+                    if (plots.isEmpty() && scatters.isEmpty()) "Empty graph"
+                    else "Graph of " + (plots.map { it.expr } + scatters.map { it.title }).joinToString()
             },
     ) {
         Canvas(Modifier.fillMaxSize().graphGestures(model)) {
@@ -90,6 +93,12 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                     colors.getValue(plot.id),
                     style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
+            }
+            for (s in scatters) {
+                for ((x, y) in s.points) {
+                    // A ring in the paper's colour keeps close points apart.
+                    marker(map, x, y, paper, pointColors.getValue(s.id), 4.dp.toPx(), 1.dp.toPx())
+                }
             }
             for (f in model.features) marker(map, f.x, f.y, ink, paper, 5.dp.toPx())
             model.trace?.let { t ->
@@ -218,9 +227,17 @@ private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float) {
     if (nearest == null) model.clearTrace() else model.traceAt(nearest.first, x)
 }
 
-private fun DrawScope.marker(map: Mapping, x: Double, y: Double, ring: Color, fill: Color, radius: Float) {
+private fun DrawScope.marker(
+    map: Mapping,
+    x: Double,
+    y: Double,
+    ring: Color,
+    fill: Color,
+    radius: Float,
+    border: Float = 2.dp.toPx(),
+) {
     val at = Offset(map.px(x), map.py(y))
-    drawCircle(ring, radius + 2.dp.toPx(), at)
+    drawCircle(ring, radius + border, at)
     drawCircle(fill, radius, at)
 }
 

@@ -10,16 +10,21 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import dev.quire.cas.Cas
 import dev.quire.cas.NativeCas
+import dev.quire.core.At
 import dev.quire.core.Field
 import dev.quire.core.GraphView
 import dev.quire.core.Outcome
@@ -251,6 +256,69 @@ class AppTest {
         assertTrue(text(), text() in listOf("0+5*(a+1)*x^2", "5*(a+1)*x^20+"))
         press("Hide keypad")
         compose.onNodeWithContentDescription("Page f(x)").assertDoesNotExist()
+    }
+
+    @Test
+    fun dataAndStatistics() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Data) }
+        // Typing goes down the column.
+        for (value in listOf("1", "2", "3")) {
+            compose.onNode(hasSetTextAction()).performTextInput(value)
+            compose.onNodeWithText("Next").performClick()
+        }
+        assertEquals(listOf("1", "2", "3"), model.table[0].cells.map { it.typed })
+        assertEquals("A4", model.selected.name)
+
+        val data = listOf(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0).zip(listOf(2.1, 3.9, 6.2, 8.1, 9.7, 12.4, 13.8, 16.3))
+        compose.runOnUiThread {
+            model.select(At(0, 0))
+            model.paste(data.joinToString("\n") { "${it.first}\t${it.second}" })
+        }
+
+        // A name from the heading, checked by Giac.
+        compose.onNodeWithContentDescription("Column B").performClick()
+        compose.onNodeWithText("Name").performTextInput("sin")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("sin has another meaning", substring = true).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnUiThread { model.setUpColumn(1, "weight", "") }
+        waitFor { model.table[1].name == "weight" }
+        compose.runOnUiThread { model.setUpColumn(2, "", "weight-2*A") }
+        waitFor { model.table.size == 3 }
+        assertEquals(8, model.table[2].numbers)
+        screenshot("table")
+
+        model.enter("mean(weight)")
+        assertEquals("9.0625", model.lastValue())
+
+        compose.onNodeWithText("Statistics").performClick()
+        compose.onNodeWithText("Mean").assertExists()
+        compose.onAllNodesWithText("weight").onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Show on the graph").assertExists()
+        screenshot("statistics")
+        compose.onNodeWithText("Show on the graph").performScrollTo().performClick()
+        assertEquals(Screen.Graphs, model.tab)
+        assertTrue(model.document.plots.single().fit)
+        assertEquals(8, model.document.scatters.single().points.size)
+        screenshot("fit")
+    }
+
+    @Test
+    fun tableMistakesAreExplained() {
+        val model = start()
+        compose.runOnUiThread {
+            model.openScreen(Screen.Data)
+            model.cellText = "=A1+1"
+            model.nextCell()
+            model.select(At(0, 0))
+        }
+        compose.onNodeWithText("A1: Refers to itself").assertExists()
+        compose.runOnUiThread {
+            model.clearTable()
+            model.undoTable()
+        }
+        assertEquals("=A1+1", model.table[0].cells[0].typed)
     }
 
     @Test

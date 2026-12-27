@@ -5,6 +5,8 @@ use crate::analysis::{self, Feature};
 use crate::eval::{compile, is_reserved, CompileError, Curve, Definition, Definitions, Function};
 use crate::parse::names;
 use crate::plot::{sample, View};
+use crate::sheet::{letter, Sheet, Value, Values};
+use crate::stats::{self, Fit, Model};
 use cas_core::{validate, CasError, Evaluation};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -50,6 +52,26 @@ pub struct Plot {
     pub color: u8,
     pub visible: bool,
     reduced: Option<Reduced>,
+    /// A regression curve: `expr` follows the data.
+    #[serde(default)]
+    pub fit: Option<FitSource>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FitSource {
+    pub x: usize,
+    pub y: usize,
+    pub model: Model,
+}
+
+/// Points on the graph, from two columns of the table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Scatter {
+    pub id: u64,
+    pub x: usize,
+    pub y: usize,
+    pub color: u8,
+    pub visible: bool,
 }
 
 /// The CAS's rewriting of a plot that uses calculus, such as `diff(f(x),x)`.
@@ -67,6 +89,14 @@ pub struct Document {
     pub history: Vec<Entry>,
     pub plots: Vec<Plot>,
     pub view: View,
+    // Absent in documents from before the table existed.
+    #[serde(default)]
+    pub sheet: Sheet,
+    #[serde(default)]
+    pub scatters: Vec<Scatter>,
+    /// The table's results; follows the sheet and the definitions.
+    #[serde(skip)]
+    pub values: Values,
 }
 
 #[derive(Debug)]
@@ -92,6 +122,9 @@ impl Default for Document {
             history: Vec::new(),
             plots: Vec::new(),
             view: DEFAULT_VIEW,
+            sheet: Sheet::default(),
+            scatters: Vec::new(),
+            values: Values::new(),
         }
     }
 }
@@ -166,10 +199,11 @@ pub fn format_number(v: f64, digits: usize) -> String {
 
 impl Document {
     pub fn load(json: &str) -> Result<Self, String> {
-        let document: Self = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut document: Self = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if document.version != 1 {
             return Err(format!("unknown document version {}", document.version));
         }
+        document.sheet_changed();
         Ok(document)
     }
 
@@ -197,7 +231,12 @@ impl Document {
     }
 
     fn setup(&self, text: &str, variables: bool) -> Vec<String> {
-        self.dependencies(text)
+        let used = self.dependencies(text);
+        let mut all = names(text);
+        all.extend(used.iter().flat_map(|n| names(&self.definitions[*n].body)));
+        let columns: BTreeSet<String> = all.into_iter().filter(|n| self.sheet.named(n).is_some()).collect();
+        let mut setup: Vec<String> = columns.iter().map(|n| format!("{n}:={}", self.list_text(n))).collect();
+        setup.extend(used
             .into_iter()
             .map(|name| (name, &self.definitions[name]))
             .filter(|(_, d)| variables || !d.params.is_empty())
@@ -207,8 +246,159 @@ impl Document {
                 } else {
                     format!("{name}({}):={}", d.params.join(","), d.body)
                 }
+            }));
+        setup
+    }
+
+    /// A named column as a Giac list.
+    fn list_text(&self, name: &str) -> String {
+        let c = self.sheet.named(name).expect("a column name");
+        let items: Vec<String> = self
+            .values
+            .get(c)
+            .into_iter()
+            .flatten()
+            .map(|v| match v {
+                Value::Number(v) => v.to_string(),
+                _ => "undef".into(),
             })
-            .collect()
+            .collect();
+        format!("[{}]", items.join(","))
+    }
+
+    // The table
+
+    /// Recalculates the table. Call after changing the sheet or a definition.
+    pub fn sheet_changed(&mut self) {
+        self.values = self.sheet.calculate(&self.definitions);
+    }
+
+    /// Numbers of a column; headings and gaps are skipped.
+    pub fn numbers(&self, column: usize) -> Vec<f64> {
+        self.values.get(column).into_iter().flatten().filter_map(as_number).collect()
+    }
+
+    /// Rows where both columns have a number.
+    pub fn pairs(&self, x: usize, y: usize) -> Vec<(f64, f64)> {
+        let empty = Vec::new();
+        let column = |c: usize| self.values.get(c).unwrap_or(&empty);
+        column(x).iter().zip(column(y)).filter_map(|(x, y)| Some((as_number(x)?, as_number(y)?))).collect()
+    }
+
+    pub fn column_title(&self, column: usize) -> String {
+        match self.sheet.columns.get(column) {
+            Some(c) if !c.name.is_empty() => c.name.clone(),
+            _ => letter(column).to_string(),
+        }
+    }
+
+    pub fn regression(&self, source: FitSource) -> Result<Fit, String> {
+        let (x, y): (Vec<f64>, Vec<f64>) = self.pairs(source.x, source.y).into_iter().unzip();
+        stats::fit(&x, &y, source.model)
+    }
+
+    /// The CAS decides whether a column name is usable: it has many built-in
+    /// functions of its own.
+    pub fn prepare_name(&self, column: usize, name: &str) -> Result<CasRequest, String> {
+        let name = name.trim();
+        if !is_name(name) {
+            return Err("Use letters and digits, starting with a letter".into());
+        }
+        if is_reserved(name) || name == "x" {
+            return Err(format!("{name} has another meaning: choose a longer name"));
+        }
+        if name.len() == 1 && name.chars().all(|c| c.is_ascii_uppercase()) {
+            return Err("Single capitals are the columns themselves".into());
+        }
+        if self.definitions.contains_key(name) {
+            return Err(format!("{name} is already defined in the calculator"));
+        }
+        if self.sheet.named(name).is_some_and(|c| c != column) {
+            return Err(format!("Another column is called {name}"));
+        }
+        Ok(CasRequest { setup: Vec::new(), input: format!("{name}:=[1,2]") })
+    }
+
+    pub fn name_column(
+        &mut self,
+        column: usize,
+        name: &str,
+        result: Option<Result<Evaluation, CasError>>,
+    ) -> Result<(), String> {
+        let name = name.trim();
+        if !name.is_empty() {
+            self.prepare_name(column, name)?;
+            if !matches!(&result, Some(Ok(v)) if v.exact == "[1,2]") {
+                return Err(format!("{name} is a command in the CAS: choose another name"));
+            }
+        }
+        self.sheet.set_name(column, name)?;
+        self.sheet_changed();
+        Ok(())
+    }
+
+    /// Puts two columns on the graph, with a regression curve if wanted, and
+    /// moves the view to the data.
+    pub fn show_data(&mut self, x: usize, y: usize, model: Option<Model>) -> Result<(), String> {
+        let points = self.pairs(x, y);
+        if points.is_empty() {
+            return Err("There are no pairs of numbers".into());
+        }
+        let color = match self.scatters.iter_mut().find(|s| (s.x, s.y) == (x, y)) {
+            Some(s) => {
+                s.visible = true;
+                s.color
+            }
+            None => {
+                let (id, color) = (self.id(), self.free_color());
+                self.scatters.push(Scatter { id, x, y, color, visible: true });
+                color
+            }
+        };
+        if let Some(model) = model {
+            let source = FitSource { x, y, model };
+            self.regression(source)?;
+            // One curve per pair of columns: a new model replaces the old one.
+            self.plots.retain(|p| !matches!(p.fit, Some(f) if (f.x, f.y) == (x, y)));
+            if self.plots.len() >= MAX_PLOTS {
+                return Err(format!("At most {MAX_PLOTS} graphs"));
+            }
+            let id = self.id();
+            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source) });
+        }
+        let range = |v: Vec<f64>| {
+            let (low, high) = v.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+            let margin = if high > low { 0.12 * (high - low) } else { 1.0 + 0.1 * high.abs() };
+            (low - margin, high + margin)
+        };
+        let (xs, ys) = points.into_iter().unzip();
+        let ((xmin, xmax), (ymin, ymax)) = (range(xs), range(ys));
+        let view = View { xmin, xmax, ymin, ymax };
+        if view.is_valid() {
+            self.view = view;
+        }
+        Ok(())
+    }
+
+    fn free_color(&self) -> u8 {
+        let used = |c: &u8| {
+            self.plots.iter().filter(|p| p.color == *c && p.fit.is_none()).count()
+                + self.scatters.iter().filter(|s| s.color == *c).count()
+        };
+        (0..COLORS).min_by_key(used).expect("not empty")
+    }
+
+    /// The formula of a graph; a regression is calculated from the data.
+    pub fn plot_expr(&self, plot: &Plot) -> Result<String, String> {
+        match plot.fit {
+            Some(source) => self.regression(source).map(|f| f.expr),
+            None => Ok(plot.expr.clone()),
+        }
+    }
+
+    pub fn delete_definition(&mut self, name: &str) {
+        self.definitions.remove(name);
+        self.sheet_changed();
     }
 
     /// The CAS request for a line typed in the calculator.
@@ -282,12 +472,16 @@ impl Document {
         {
             return Err(format!("{name} would be defined in terms of itself"));
         }
+        if self.sheet.named(name).is_some() {
+            return Err(format!("{name} is a column of the table"));
+        }
         self.definitions.insert(name.into(), definition);
+        self.sheet_changed();
         Ok(outcome)
     }
 
     pub fn is_linked(&self, entry: &Entry) -> bool {
-        matches!(parse_statement(&entry.input), Ok(Statement::Calculate(t)) if !self.dependencies(t).is_empty())
+        matches!(parse_statement(&entry.input), Ok(Statement::Calculate(t)) if !self.setup(t, true).is_empty())
     }
 
     /// A live entry whose definitions have changed since it was calculated.
@@ -333,8 +527,14 @@ impl Document {
         if self.definitions.get(name).is_some_and(|d| !d.params.is_empty()) {
             return Err(format!("{name} is a function"));
         }
+        if self.sheet.named(name).is_some() {
+            return Err(format!("{name} is a column of the table"));
+        }
         let body = format_number(value, 10);
         self.definitions.insert(name.into(), Definition { params: Vec::new(), body, approx: None });
+        if self.sheet.has_formulas() {
+            self.sheet_changed();
+        }
         Ok(())
     }
 
@@ -345,17 +545,16 @@ impl Document {
         if let Err(CompileError::Other(m)) = compile(text, &self.definitions) {
             return Err(m);
         }
-        if let Some(p) = self.plots.iter_mut().find(|p| p.expr == text) {
+        if let Some(p) = self.plots.iter_mut().find(|p| p.fit.is_none() && p.expr == text) {
             p.visible = true;
             return Ok(p.id);
         }
         if self.plots.len() >= MAX_PLOTS {
             return Err(format!("At most {MAX_PLOTS} graphs"));
         }
-        let used = |c: &u8| self.plots.iter().filter(|p| p.color == *c).count();
-        let color = (0..COLORS).min_by_key(used).expect("not empty");
+        let color = self.free_color();
         let id = self.id();
-        self.plots.push(Plot { id, expr: text.into(), color, visible: true, reduced: None });
+        self.plots.push(Plot { id, expr: text.into(), color, visible: true, reduced: None, fit: None });
         Ok(id)
     }
 
@@ -396,6 +595,12 @@ impl Document {
             Err(CompileError::Undefined(names)) => PlotState::Undefined(names),
             Err(e) => PlotState::Error(e.to_string()),
         };
+        if plot.fit.is_some() {
+            return match self.plot_expr(plot) {
+                Ok(expr) => state(compile(&expr, &Definitions::new())),
+                Err(m) => PlotState::Error(m),
+            };
+        }
         match compile(&plot.expr, &self.definitions) {
             Err(CompileError::UnknownFunction(_)) => match &plot.reduced {
                 Some(r) if r.setup == self.plot_request(plot).setup => match &r.result {
@@ -492,6 +697,13 @@ impl Document {
         }
         all.truncate(analysis::MAX_FEATURES);
         all
+    }
+}
+
+fn as_number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(v) => Some(*v),
+        _ => None,
     }
 }
 

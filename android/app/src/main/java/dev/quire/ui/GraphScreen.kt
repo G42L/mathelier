@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.quire.core.Field
 import dev.quire.core.Plot
+import dev.quire.core.Scatter
 import dev.quire.core.Variable
 import dev.quire.math.MathText
 import kotlin.math.abs
@@ -53,6 +54,7 @@ fun GraphScreen(model: AppViewModel) {
                 Results(model)
                 Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                     model.document.sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
+                    model.document.scatters.forEach { ScatterRow(it, model) }
                     model.document.plots.forEach { PlotRow(it, model) }
                 }
             }
@@ -150,6 +152,23 @@ private fun VariableSlider(variable: Variable, onChange: (Double) -> Unit) {
 private fun sliderLimit(value: Double): Double = maxOf(10.0, 2 * abs(value))
 
 @Composable
+private fun ScatterRow(scatter: Scatter, model: AppViewModel) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(14.dp).background(curveColor(scatter.color), CircleShape))
+        Text(scatter.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Switch(
+            checked = scatter.visible,
+            onCheckedChange = { model.showScatter(scatter.id, it) },
+            modifier = Modifier.semantics { contentDescription = "Show ${scatter.title}" },
+        )
+        TextButton(onClick = { model.deleteScatter(scatter.id) }) { Text("Delete") }
+    }
+}
+
+@Composable
 private fun PlotRow(plot: Plot, model: AppViewModel) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -163,6 +182,7 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
                 Modifier.horizontalScroll(rememberScrollState()),
                 fontSize = 18.sp,
             )
+            if (plot.fit) Text("Fitted to the table", style = MaterialTheme.typography.bodySmall)
             if (plot.needsCas) Text("Calculating…", style = MaterialTheme.typography.bodySmall)
             plot.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

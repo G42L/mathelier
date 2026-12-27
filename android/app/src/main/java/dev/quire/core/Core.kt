@@ -39,9 +39,20 @@ data class Plot(
     val expr: String,
     val color: Int,
     val visible: Boolean,
+    /** A regression curve that follows the table. */
+    val fit: Boolean,
     val needsCas: Boolean,
     val error: String?,
     val undefined: List<String>,
+)
+
+/** Points on the graph, from two columns of the table. */
+data class Scatter(
+    val id: Long,
+    val title: String,
+    val color: Int,
+    val visible: Boolean,
+    val points: List<Pair<Double, Double>>,
 )
 
 data class Definition(val name: String, val text: String)
@@ -59,6 +70,7 @@ data class Snapshot(
     val plots: List<Plot>,
     val definitions: List<Definition>,
     val sliders: List<Variable>,
+    val scatters: List<Scatter>,
 )
 
 class CoreException(message: String) : Exception(message)
@@ -153,6 +165,9 @@ class Core {
                 .map { Definition(it.getString("name"), it.getString("text")) },
             sliders = o.getJSONArray("sliders").objects()
                 .map { Variable(it.getString("name"), it.getDouble("value"), it.getString("label")) },
+            scatters = o.getJSONArray("scatters").objects().map {
+                Scatter(it.getLong("id"), it.getString("title"), it.getInt("color"), it.getBoolean("visible"), points(it))
+            },
         )
     }
 
@@ -177,6 +192,7 @@ class Core {
         expr = o.getString("expr"),
         color = o.getInt("color"),
         visible = o.getBoolean("visible"),
+        fit = o.getBoolean("fit"),
         needsCas = o.getString("state") == "needs_cas",
         error = o.text("error"),
         undefined = o.getJSONArray("undefined").let { a -> List(a.length()) { a.getString(it) } },
@@ -187,6 +203,85 @@ class Core {
         val setup = o.getJSONArray("setup")
         return CasRequest(List(setup.length()) { setup.getString(it) }, o.getString("input"))
     }
+
+    private fun points(o: JSONObject): List<Pair<Double, Double>> {
+        val a = o.getJSONArray("points")
+        return List(a.length()) { a.getJSONArray(it).let { p -> p.getDouble(0) to p.getDouble(1) } }
+    }
+
+    // The table
+
+    fun table(): List<Column> = (call("table") as JSONArray).objects().map { o ->
+        Column(
+            letter = o.getString("letter"),
+            name = o.getString("name"),
+            formula = o.getString("formula"),
+            numbers = o.getInt("numbers"),
+            cells = o.getJSONArray("cells").objects().map {
+                Cell(it.getString("typed"), it.getString("shown"), CellKind.valueOf(it.getString("kind").replaceFirstChar(Char::uppercase)))
+            },
+        )
+    }
+
+    @Throws(CoreException::class)
+    fun setCell(at: At, text: String) =
+        run { call("set_cell", "column" to at.column, "row" to at.row, "text" to text) }
+
+    @Throws(CoreException::class)
+    fun paste(at: At, text: String) =
+        run { call("paste", "column" to at.column, "row" to at.row, "text" to text) }
+    fun copyTable(): String = call("copy") as String
+    fun undoTable() = run { call("undo_table") }
+    fun clearTable() = run { call("clear_table") }
+    fun clearColumn(column: Int) = run { call("clear_column", "column" to column) }
+
+    @Throws(CoreException::class)
+    fun prepareName(column: Int, name: String): CasRequest =
+        casRequest(call("prepare_name", "column" to column, "name" to name))
+
+    @Throws(CoreException::class)
+    fun nameColumn(column: Int, name: String, result: String?) =
+        run { call("name_column", "column" to column, "name" to name, "result" to (result?.let(::JSONObject) ?: JSONObject.NULL)) }
+
+    @Throws(CoreException::class)
+    fun setFormula(column: Int, formula: String) =
+        run { call("set_formula", "column" to column, "formula" to formula) }
+
+    /** Null without numbers. */
+    fun statistics(column: Int): Statistics? {
+        val o = try {
+            call("statistics", "column" to column) as JSONObject
+        } catch (_: CoreException) {
+            return null
+        }
+        val summary = o.getJSONObject("summary")
+        val box = o.getJSONObject("box")
+        val bars = o.getJSONObject("histogram")
+        return Statistics(
+            lines = o.getJSONArray("lines").objects().map { it.getString("name") to it.getString("value") },
+            box = BoxPlot(
+                box.getDouble("low"), summary.getDouble("q1"), summary.getDouble("median"),
+                summary.getDouble("q3"), box.getDouble("high"),
+                box.getJSONArray("outliers").let { a -> List(a.length()) { a.getDouble(it) } },
+            ),
+            histogram = Histogram(
+                bars.getDouble("start"), bars.getDouble("width"),
+                bars.getJSONArray("counts").let { a -> List(a.length()) { a.getInt(it) } },
+            ),
+        )
+    }
+
+    fun compare(x: Int, y: Int, model: Model): Comparison {
+        val o = call("compare", "x" to x, "y" to y, "model" to model.key) as JSONObject
+        return Comparison(points(o), o.text("expr"), o.text("r2"), o.text("r"), o.text("error"))
+    }
+
+    @Throws(CoreException::class)
+    fun showData(x: Int, y: Int, model: Model?): GraphView = GraphView.from(
+        call("show_data", "x" to x, "y" to y, "model" to (model?.key ?: JSONObject.NULL)) as JSONObject,
+    )
+    fun showScatter(id: Long, visible: Boolean) = run { call("show_scatter", "id" to id, "visible" to visible) }
+    fun deleteScatter(id: Long) = run { call("delete_scatter", "id" to id) }
 
     private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
 

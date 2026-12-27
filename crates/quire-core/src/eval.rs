@@ -142,6 +142,17 @@ pub fn compile(text: &str, definitions: &Definitions) -> Result<Function, Compil
     }
 }
 
+/// The value of an expression without `x`.
+pub fn constant(ast: &Ast, definitions: &Definitions) -> Result<f64, String> {
+    let mut c = Compiler { definitions, nodes: 0, calls: 0, undefined: Vec::new() };
+    let node = c.node(ast, &BTreeMap::new()).map_err(|e| e.to_string())?;
+    if c.undefined.is_empty() {
+        Ok(node.value(f64::NAN))
+    } else {
+        Err(CompileError::Undefined(c.undefined).to_string())
+    }
+}
+
 impl Compiler<'_> {
     fn node(&mut self, ast: &Ast, scope: &BTreeMap<String, Node>) -> Compiled {
         self.nodes += 1;

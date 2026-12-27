@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.quire.cas.Cas
+import dev.quire.core.At
+import dev.quire.core.Comparison
 import dev.quire.cas.CasClient
 import dev.quire.core.Core
 import dev.quire.core.CoreException
@@ -20,15 +22,18 @@ import dev.quire.core.EditorText
 import dev.quire.core.Feature
 import dev.quire.core.Field
 import dev.quire.core.GraphView
+import dev.quire.core.MAX_ROWS
 import dev.quire.core.MathRow
+import dev.quire.core.Model
 import dev.quire.core.Outcome
+import dev.quire.core.Statistics
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 
-enum class Screen { Calculator, Graphs }
+enum class Screen { Calculator, Graphs, Data }
 
 enum class FeatureKind(val label: String, val key: String) {
     Zeros("Zeros", "zeros"),
@@ -71,6 +76,19 @@ class AppViewModel @JvmOverloads constructor(
         private set
     var trace by mutableStateOf<TracePoint?>(null)
         private set
+
+    // Data
+    var table by mutableStateOf(core.table())
+        private set
+    var selected by mutableStateOf(At(0, 0))
+        private set
+    /** What is in the entry field, for the selected cell. */
+    var cellText by mutableStateOf("")
+    var tableError by mutableStateOf<String?>(null)
+        private set
+    var showStatistics by mutableStateOf(false)
+    /** The column whose name and formula are being edited. */
+    var columnDialog by mutableStateOf<Int?>(null)
 
     private var settling = false
     private val formulas = LruCache<String, MathRow>(500)
@@ -255,6 +273,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun openScreen(target: Screen) {
+        if (tab == Screen.Data && target != Screen.Data) storeCell()
         tab = target
         keypadOpen = target == Screen.Calculator
     }
@@ -263,6 +282,106 @@ class AppViewModel @JvmOverloads constructor(
         openScreen(Screen.Calculator)
         submit("solve($expr=0,x)")
     }
+
+    // Data
+
+    fun select(at: At) {
+        storeCell()
+        selected = at
+        cellText = typed(at)
+    }
+
+    private fun typed(at: At) = table.getOrNull(at.column)?.cells?.getOrNull(at.row)?.typed.orEmpty()
+
+    /** Keeps what was typed when leaving a cell. Returns whether that worked. */
+    fun storeCell(): Boolean {
+        if (cellText == typed(selected)) return true
+        return changeTable { core.setCell(selected, cellText) }
+    }
+
+    /** Stores the cell and goes to the one below. */
+    fun nextCell() {
+        if (!storeCell()) return
+        selected = selected.copy(row = (selected.row + 1).coerceAtMost(MAX_ROWS - 1))
+        cellText = typed(selected)
+    }
+
+    fun paste(text: String) {
+        changeTable { core.paste(selected, text) }
+        cellText = typed(selected)
+    }
+
+    fun copyTable(): String = core.copyTable()
+
+    fun undoTable() {
+        changeTable { core.undoTable() }
+        cellText = typed(selected)
+    }
+
+    fun clearTable() {
+        changeTable { core.clearTable() }
+        cellText = ""
+    }
+
+    fun clearColumn(column: Int) {
+        changeTable { core.clearColumn(column) }
+        cellText = typed(selected)
+        columnDialog = null
+    }
+
+    private fun changeTable(action: () -> Unit): Boolean {
+        tableError = null
+        return try {
+            action()
+            changed()
+            true
+        } catch (e: CoreException) {
+            tableError = e.message
+            false
+        }
+    }
+
+    /** Closes the dialog if both are accepted. */
+    fun setUpColumn(column: Int, name: String, formula: String) {
+        tableError = null
+        val old = table.getOrNull(column)
+        viewModelScope.launch {
+            try {
+                if (name.trim() != old?.name.orEmpty()) {
+                    val check = if (name.isBlank()) null else {
+                        val request = core.prepareName(column, name)
+                        cas.evaluate(request.setup, request.input)
+                    }
+                    core.nameColumn(column, name, check)
+                }
+                if (formula.trim() != old?.formula.orEmpty()) core.setFormula(column, formula)
+                columnDialog = null
+            } catch (e: CoreException) {
+                tableError = e.message
+            }
+            changed()
+            cellText = typed(selected)
+        }
+    }
+
+    fun statistics(column: Int): Statistics? = core.statistics(column)
+
+    fun compare(x: Int, y: Int, model: Model): Comparison = core.compare(x, y, model)
+
+    fun showData(x: Int, y: Int, model: Model?) {
+        tableError = null
+        try {
+            view = core.showData(x, y, model)
+            changed()
+            openScreen(Screen.Graphs)
+        } catch (e: CoreException) {
+            tableError = e.message
+        }
+    }
+
+    fun showScatter(id: Long, visible: Boolean) = change { core.showScatter(id, visible) }
+
+    fun deleteScatter(id: Long) = change { core.deleteScatter(id) }
 
     // Keeping everything consistent
 
@@ -273,6 +392,7 @@ class AppViewModel @JvmOverloads constructor(
 
     private fun changed() {
         document = core.snapshot()
+        table = core.table()
         refreshFeatures()
         trace?.let { old ->
             val shown = document.plots.any { it.id == old.plot && it.visible }
@@ -342,6 +462,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun save() {
+        if (tab == Screen.Data) storeCell()
         val out = try {
             file.startWrite()
         } catch (_: IOException) {
@@ -368,6 +489,8 @@ class AppViewModel @JvmOverloads constructor(
             file.baseFile.renameTo(File(file.baseFile.path + ".unreadable"))
         }
         document = core.snapshot()
+        table = core.table()
+        cellText = typed(selected)
         view = core.view()
     }
 

@@ -4,7 +4,9 @@
 use crate::editor::{Action, Editor};
 use crate::math::to_json;
 use crate::pretty::pretty;
-use crate::document::{format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::sheet::{letter, Sheet, Value as Cell};
+use crate::stats::{box_plot, histogram, summary, Model};
+use crate::document::{FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::plot::View;
 use cas_core::{CasError, Evaluation};
 use serde::Deserialize;
@@ -40,6 +42,22 @@ enum Request {
     Features { kind: FeatureSet },
     /// Formula for a line of text.
     Render { text: String },
+    Table,
+    SetCell { column: usize, row: usize, text: String },
+    Paste { column: usize, row: usize, text: String },
+    /// The whole table, separated by tabs.
+    Copy,
+    UndoTable,
+    ClearTable,
+    ClearColumn { column: usize },
+    PrepareName { column: usize, name: String },
+    NameColumn { column: usize, name: String, result: Option<CasResult> },
+    SetFormula { column: usize, formula: String },
+    Statistics { column: usize },
+    Compare { x: usize, y: usize, model: Model },
+    ShowData { x: usize, y: usize, model: Option<Model> },
+    ShowScatter { id: u64, visible: bool },
+    DeleteScatter { id: u64 },
     Edit { field: Field, action: Action },
     /// The text of an editor. If something is missing, moves the cursor there.
     EditorText { field: Field },
@@ -57,7 +75,10 @@ enum Field {
 pub struct Session {
     pub document: Document,
     editors: [Editor; 2],
+    table_undo: Vec<Sheet>,
 }
+
+const MAX_UNDO: usize = 50;
 
 impl Session {
     pub fn call(&mut self, request: &str) -> String {
@@ -72,10 +93,106 @@ impl Session {
         .to_string()
     }
 
+    /// Changes the table, keeping the old one for undo.
+    fn change_table(&mut self, change: impl FnOnce(&mut Sheet) -> Result<(), String>) -> Result<Value, String> {
+        let before = self.document.sheet.clone();
+        change(&mut self.document.sheet)?;
+        if self.document.sheet != before {
+            self.keep_for_undo(before);
+            self.document.sheet_changed();
+        }
+        Ok(Value::Null)
+    }
+
+    fn keep_for_undo(&mut self, before: Sheet) {
+        self.table_undo.push(before);
+        if self.table_undo.len() > MAX_UNDO {
+            self.table_undo.remove(0);
+        }
+    }
+
     fn handle(&mut self, request: Request) -> Result<Value, String> {
+        let request = match request {
+            Request::SetCell { column, row, text } => {
+                return self.change_table(|t| t.set_cell((column, row), &text));
+            }
+            Request::Paste { column, row, text } => {
+                return self.change_table(|t| t.paste((column, row), &text));
+            }
+            Request::SetFormula { column, formula } => {
+                return self.change_table(|t| t.set_formula(column, &formula));
+            }
+            Request::ClearColumn { column } => {
+                return self.change_table(|t| {
+                    t.clear_column(column);
+                    Ok(())
+                });
+            }
+            Request::ClearTable => {
+                return self.change_table(|t| {
+                    *t = Sheet::default();
+                    Ok(())
+                });
+            }
+            Request::NameColumn { column, name, result } => {
+                let before = self.document.sheet.clone();
+                self.document.name_column(column, &name, result)?;
+                self.keep_for_undo(before);
+                return Ok(Value::Null);
+            }
+            Request::UndoTable => {
+                if let Some(before) = self.table_undo.pop() {
+                    // A name may have been taken in the calculator since.
+                    let mut before = before;
+                    for c in &mut before.columns {
+                        if self.document.definitions.contains_key(&c.name) {
+                            c.name.clear();
+                        }
+                    }
+                    self.document.sheet = before;
+                    self.document.sheet_changed();
+                }
+                return Ok(Value::Null);
+            }
+            other => other,
+        };
         let d = &mut self.document;
         let done = Value::Null;
         Ok(match request {
+            Request::SetCell { .. }
+            | Request::Paste { .. }
+            | Request::SetFormula { .. }
+            | Request::ClearColumn { .. }
+            | Request::ClearTable
+            | Request::NameColumn { .. }
+            | Request::UndoTable => unreachable!("handled above"),
+            Request::Table => table(d),
+            Request::Copy => json!(copy(d)),
+            Request::PrepareName { column, name } => json!(d.prepare_name(column, &name)?),
+            Request::Statistics { column } => statistics(&d.numbers(column))?,
+            Request::Compare { x, y, model } => {
+                let points = d.pairs(x, y);
+                let fit = d.regression(FitSource { x, y, model });
+                json!({
+                    "points": points,
+                    "expr": fit.as_ref().ok().map(|f| &f.expr),
+                    "r2": fit.as_ref().ok().and_then(|f| f.r2).map(|v| format_number(v, 6)),
+                    "r": fit.as_ref().ok().and_then(|f| f.r).map(|v| format_number(v, 6)),
+                    "error": fit.as_ref().err(),
+                })
+            }
+            Request::ShowData { x, y, model } => {
+                d.show_data(x, y, model)?;
+                json!(d.view)
+            }
+            Request::ShowScatter { id, visible } => {
+                d.scatters.iter_mut().filter(|s| s.id == id).for_each(|s| s.visible = visible);
+                done
+            }
+            Request::DeleteScatter { id } => {
+                d.scatters.retain(|s| s.id != id);
+                done
+            }
             Request::Render { text } => to_json(&pretty(&text), None),
             Request::Edit { field, action } => {
                 let editor = &mut self.editors[field as usize];
@@ -123,7 +240,7 @@ impl Session {
                 done
             }
             Request::DeleteDefinition { name } => {
-                d.definitions.remove(&name);
+                d.delete_definition(&name);
                 done
             }
             Request::AddPlot { expr } => json!(d.add_plot(&expr)?),
@@ -195,7 +312,7 @@ fn snapshot(d: &Document) -> Value {
                 PlotState::Error(m) => ("error", Some(m), Vec::new()),
             };
             json!({
-                "id": p.id, "expr": p.expr, "color": p.color, "visible": p.visible,
+                "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "color": p.color, "visible": p.visible,
                 "state": state, "error": error, "undefined": undefined,
             })
         })
@@ -213,10 +330,88 @@ fn snapshot(d: &Document) -> Value {
         .into_iter()
         .map(|(name, value)| json!({ "name": name, "value": value, "label": format_number(value, 4) }))
         .collect();
+    let scatters: Value = d
+        .scatters
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id, "color": s.color, "visible": s.visible, "points": d.pairs(s.x, s.y),
+                "title": format!("{} against {}", d.column_title(s.y), d.column_title(s.x)),
+            })
+        })
+        .collect();
     json!({
+        "scatters": scatters,
         "history": history, "plots": plots, "definitions": definitions,
         "sliders": sliders, "view": d.view,
     })
+}
+
+fn table(d: &Document) -> Value {
+    d.sheet
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let cells: Value = d.values[i]
+                .iter()
+                .enumerate()
+                .map(|(row, v)| {
+                    let (shown, kind) = match v {
+                        Cell::Empty => (String::new(), "empty"),
+                        Cell::Number(v) => (format_number(*v, 8), "number"),
+                        Cell::Text(t) => (t.clone(), "text"),
+                        Cell::Error(m) => (m.clone(), "error"),
+                    };
+                    json!({ "typed": c.cells.get(row).map_or("", |s| s), "shown": shown, "kind": kind })
+                })
+                .collect();
+            json!({
+                "letter": letter(i).to_string(), "name": c.name, "formula": c.formula,
+                "numbers": d.numbers(i).len(), "cells": cells,
+            })
+        })
+        .collect()
+}
+
+fn copy(d: &Document) -> String {
+    let rows = d.values.iter().map(Vec::len).max().unwrap_or(0);
+    let line = |row: usize| {
+        let cells: Vec<String> = d
+            .values
+            .iter()
+            .map(|c| match c.get(row) {
+                Some(Cell::Number(v)) => v.to_string(),
+                Some(Cell::Text(t)) => t.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        cells.join("\t")
+    };
+    (0..rows).map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn statistics(v: &[f64]) -> Result<Value, String> {
+    let s = summary(v).ok_or("There are no numbers in this column")?;
+    let label = |v: f64| format_number(v, 8);
+    let mut lines = vec![
+        ("Count", s.n.to_string()),
+        ("Mean", label(s.mean)),
+        ("Sum", label(s.sum)),
+        ("Standard deviation, sample", s.sample_sd.map_or("needs two values".into(), label)),
+        ("Standard deviation, population", label(s.population_sd)),
+    ];
+    lines.extend([
+        ("Minimum", label(s.min)),
+        ("First quartile", label(s.q1)),
+        ("Median", label(s.median)),
+        ("Third quartile", label(s.q3)),
+        ("Maximum", label(s.max)),
+    ]);
+    let lines: Value = lines.into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
+    Ok(json!({
+        "lines": lines, "summary": s, "box": box_plot(v, &s), "histogram": histogram(v, &s),
+    }))
 }
 
 /// Runs a whole line through a CAS. The app does the same asynchronously.

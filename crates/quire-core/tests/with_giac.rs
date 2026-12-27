@@ -228,3 +228,120 @@ fn json_interface() {
     assert!(snapshot.contains("time limit") && snapshot.contains(r#""exact":"2""#), "{snapshot}");
     assert!(s.call("nonsense").contains("error"));
 }
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * (1.0 + a.abs())
+}
+
+fn numbers(text: &str) -> Vec<f64> {
+    text.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | 'e')))
+        .filter_map(|p| p.parse().ok())
+        .collect()
+}
+
+#[test]
+fn table_functions_agree_with_giac() {
+    let mut d = Document::default();
+    d.sheet.paste((0, 0), "2.5\n4\n4\n7.25\n-1\n12").unwrap();
+    for (i, f) in ["sum", "mean", "median", "stddev", "stddevp", "variance", "min", "max"].iter().enumerate() {
+        d.sheet.set_cell((1, i), &format!("={f}(A)")).unwrap();
+        d.sheet_changed();
+        let ours = d.numbers(1)[i];
+        let theirs = giac(&[], &format!("evalf({f}([2.5,4,4,7.25,-1,12]))")).unwrap().exact;
+        assert!(close(ours, theirs.parse().unwrap()), "{f}: {ours} vs {theirs}");
+    }
+}
+
+#[test]
+fn regressions_agree_with_giac() {
+    use quire_core::stats::{fit, Model};
+    let (x, y) = ([1.0, 2.0, 3.5, 4.0, 6.0, 7.0], [2.1, 3.9, 6.0, 9.2, 11.5, 17.0]);
+    let none = Definitions::new();
+    for (model, command, curve) in [
+        (Model::Linear, "linear_regression(X,Y)", "A*x+B"),
+        (Model::Quadratic, "polynomial_regression(X,Y,2)", "A*x^2+B*x+C"),
+        (Model::Cubic, "polynomial_regression(X,Y,3)", "A*x^3+B*x^2+C*x+D"),
+        (Model::Exponential, "exponential_regression(X,Y)", "B*A^x"),
+        (Model::Logarithmic, "logarithmic_regression(X,Y)", "A*ln(x)+B"),
+        (Model::Power, "power_regression(X,Y)", "B*x^A"),
+    ] {
+        let command = command.replace('X', &format!("{x:?}")).replace('Y', &format!("{y:?}"));
+        let printed = giac(&[], &command).unwrap().exact;
+        let mut theirs = curve.to_string();
+        for (letter, v) in ["A", "B", "C", "D"].iter().zip(numbers(&printed)) {
+            theirs = theirs.replace(letter, &format!("({v})"));
+        }
+        let ours = compile(&fit(&x, &y, model).unwrap().expr, &none).unwrap();
+        let theirs = compile(&theirs, &none).unwrap_or_else(|e| panic!("{model:?} {printed}: {e}"));
+        for at in [1.0, 3.0, 8.0] {
+            let (a, b) = (ours.value(at), theirs.value(at));
+            assert!((a - b).abs() < 1e-7 * (1.0 + a.abs()), "{model:?} at {at}: {a} vs {b} ({printed})");
+        }
+    }
+}
+
+fn name(d: &mut Document, column: usize, name: &str) -> Result<(), String> {
+    let r = d.prepare_name(column, name)?;
+    d.name_column(column, name, Some(giac(&r.setup, &r.input)))
+}
+
+#[test]
+fn columns_are_variables_in_the_calculator() {
+    let mut s = Session::default();
+    s.document.sheet.paste((0, 0), "1\n2\n6").unwrap();
+    s.document.sheet_changed();
+    name(&mut s.document, 0, "dose").unwrap();
+    assert_eq!(exact(&mut s, "sum(dose)"), "9");
+    assert_eq!(run(&mut s, "g(t):=t*mean(dose)"), Outcome::Defined { call: Some("g(x)".into()) });
+    assert_eq!(exact(&mut s, "g(2)"), "6");
+    let d = &mut s.document;
+    assert!(d.is_linked(d.history.last().unwrap()));
+    let id = d.history.last().unwrap().id;
+    d.set_live(id, true).unwrap();
+    d.sheet.set_cell((0, 2), "9").unwrap();
+    d.sheet_changed();
+    assert!(d.is_stale(d.history.last().unwrap()), "new data makes live results stale");
+
+    assert!(is_error(&mut s, "dose:=3"), "the name is taken");
+    let d = &mut s.document;
+    d.set_variable("k", 1.0).unwrap();
+    for bad in ["k", "x", "sin", "2a", "A", "time", "sum", "factor", "a b"] {
+        assert!(name(d, 1, bad).is_err(), "{bad}");
+    }
+    assert!(name(d, 1, "dose").is_err(), "used by another column");
+    name(d, 0, "").unwrap_err();
+    d.name_column(0, "", None).unwrap();
+    assert!(d.sheet.named("dose").is_none());
+}
+
+#[test]
+fn fits_on_the_graph_follow_the_data() {
+    use quire_core::stats::Model;
+    let mut d = Document::default();
+    d.sheet.paste((0, 0), "1\t2\n2\t4\n3\t6").unwrap();
+    d.sheet_changed();
+    d.show_data(0, 1, Some(Model::Linear)).unwrap();
+    assert!(d.view.xmin > 0.0 && d.view.xmax < 4.0);
+    let id = d.plots[0].id;
+    assert!(close(d.trace(id, 10.0).unwrap(), 20.0));
+    d.sheet.set_cell((1, 2), "9").unwrap();
+    d.sheet_changed();
+    assert!(d.trace(id, 10.0).unwrap() > 30.0);
+    d.show_data(0, 1, Some(Model::Quadratic)).unwrap();
+    assert_eq!((d.plots.len(), d.scatters.len()), (1, 1), "a new model replaces the old one");
+    d.sheet = Default::default();
+    d.sheet_changed();
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Error(_)));
+    assert_eq!(Document::load(&d.save()).unwrap(), d);
+}
+
+/// A document saved by version 0.3, before the table existed.
+#[test]
+fn older_documents_still_open() {
+    let old = r#"{"version":1,"next_id":3,"definitions":{"a":{"params":[],"body":"2","approx":null}},
+        "history":[{"id":1,"input":"a:=2","outcome":{"type":"value","exact":"2","approx":null},"live":false,"setup":[]}],
+        "plots":[{"id":2,"expr":"a*x","color":0,"visible":true,"reduced":null}],
+        "view":{"xmin":-10.0,"xmax":10.0,"ymin":-10.0,"ymax":10.0}}"#;
+    let d = Document::load(old).unwrap();
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Ready(_)));
+}

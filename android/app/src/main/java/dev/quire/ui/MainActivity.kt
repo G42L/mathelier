@@ -48,6 +48,7 @@ fun App(model: AppViewModel) {
                 when (model.tab) {
                     Screen.Calculator -> CalculatorScreen(model)
                     Screen.Graphs -> GraphScreen(model)
+                    Screen.Data -> DataScreen(model)
                 }
             }
         }
