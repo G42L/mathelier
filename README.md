@@ -12,9 +12,18 @@ These are real screens, drawn by the app's own tests.
 
 ## What it does
 
-| Calculate | Graph | Dark mode |
-|---|---|---|
-| ![Calculator](docs/images/calculator.png) | ![Graphs with a slider and a trace point](docs/images/graphs.png) | ![Turning points in dark mode](docs/images/dark.png) |
+<table>
+  <tr>
+    <th width="33%">Calculate</th>
+    <th width="33%">Graph</th>
+    <th width="33%">Dark mode</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/calculator.png" width="250" alt="Calculator with its keypad"></td>
+    <td align="center"><img src="docs/images/graphs.png" width="250" alt="Graphs with a slider and a trace point"></td>
+    <td align="center"><img src="docs/images/dark.png" width="250" alt="Turning points in dark mode"></td>
+  </tr>
+</table>
 
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
   matrices, typed on a maths keypad and shown the same way in results. Touch a
