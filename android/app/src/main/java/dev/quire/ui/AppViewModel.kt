@@ -88,7 +88,8 @@ class AppViewModel @JvmOverloads constructor(
         private set
     var showStatistics by mutableStateOf(false)
     /** The column whose name and formula are being edited. */
-    var columnDialog by mutableStateOf<Int?>(null)
+    var editedColumn by mutableStateOf<Int?>(null)
+        private set
 
     private var settling = false
     private val formulas = LruCache<String, MathRow>(500)
@@ -285,8 +286,15 @@ class AppViewModel @JvmOverloads constructor(
 
     // Data
 
+    fun editColumn(column: Int?) {
+        if (column != null) storeCell()
+        tableError = null
+        editedColumn = column
+    }
+
     fun select(at: At) {
         storeCell()
+        editedColumn = null
         selected = at
         cellText = typed(at)
     }
@@ -326,7 +334,7 @@ class AppViewModel @JvmOverloads constructor(
     fun clearColumn(column: Int) {
         changeTable { core.clearColumn(column) }
         cellText = typed(selected)
-        columnDialog = null
+        editedColumn = null
     }
 
     private fun changeTable(action: () -> Unit): Boolean {
@@ -355,7 +363,7 @@ class AppViewModel @JvmOverloads constructor(
                     core.nameColumn(column, name, check)
                 }
                 if (formula.trim() != old?.formula.orEmpty()) core.setFormula(column, formula)
-                columnDialog = null
+                editedColumn = null
             } catch (e: CoreException) {
                 tableError = e.message
             }

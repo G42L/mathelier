@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -67,14 +67,14 @@ fun DataScreen(model: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         TableTools(model)
         Grid(model, Modifier.weight(1f))
-        if (model.columnDialog == null) {
-            model.tableError?.let {
-                Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
-            }
+        model.tableError?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
-        CellEntry(model)
+        when (val column = model.editedColumn) {
+            null -> CellEntry(model)
+            else -> ColumnPanel(column, model)
+        }
     }
-    model.columnDialog?.let { ColumnDialog(it, model) }
 }
 
 @Suppress("DEPRECATION") // The replacement clipboard is asynchronous for no gain here.
@@ -128,7 +128,7 @@ private fun Grid(model: AppViewModel, modifier: Modifier) {
         Row {
             Box(Modifier.width(NumberWidth).height(CellHeight + 8.dp))
             Row(Modifier.horizontalScroll(across)) {
-                repeat(columns) { c -> Header(c, table.getOrNull(c)) { model.columnDialog = c } }
+                repeat(columns) { c -> Header(c, table.getOrNull(c)) { model.editColumn(c) } }
             }
         }
         LazyColumn(state = list) {
@@ -256,40 +256,40 @@ private fun CellEntry(model: AppViewModel) {
     }
 }
 
+/** Name and formula of a column, in place of the cell entry. */
 @Composable
-private fun ColumnDialog(index: Int, model: AppViewModel) {
+private fun ColumnPanel(index: Int, model: AppViewModel) {
+    BackHandler { model.editColumn(null) }
     val column = model.table.getOrNull(index)
     var name by remember(index) { mutableStateOf(column?.name.orEmpty()) }
     var formula by remember(index) { mutableStateOf(column?.formula.orEmpty()) }
     val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
-    AlertDialog(
-        onDismissRequest = { model.columnDialog = null },
-        title = { Text("Column ${'A' + index}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    name, { name = it },
-                    Modifier.fillMaxWidth(),
-                    label = { Text("Name") },
-                    supportingText = { Text("Use it in the calculator, as in mean(name)") },
-                    singleLine = true,
-                    keyboardOptions = plain,
-                )
-                OutlinedTextField(
-                    formula, { formula = it },
-                    Modifier.fillMaxWidth(),
-                    label = { Text("Formula for every row") },
-                    supportingText = { Text("For example A^2 or B-mean(B). Replaces typed cells.") },
-                    singleLine = true,
-                    keyboardOptions = plain,
-                )
-                model.tableError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { model.clearColumn(index) }) { Text("Clear this column") }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { model.setUpColumn(index, name, formula) }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = { model.columnDialog = null }) { Text("Cancel") } },
-    )
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("Column ${'A' + index}", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            name, { name = it },
+            Modifier.fillMaxWidth(),
+            label = { Text("Name") },
+            supportingText = { Text("For the calculator, as in mean(name)") },
+            singleLine = true,
+            keyboardOptions = plain,
+        )
+        OutlinedTextField(
+            formula, { formula = it },
+            Modifier.fillMaxWidth(),
+            label = { Text("Formula for every row") },
+            supportingText = { Text("Such as A^2 or B-mean(B). Replaces typed cells.") },
+            singleLine = true,
+            keyboardOptions = plain,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { model.clearColumn(index) }) { Text("Clear column") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { model.editColumn(null) }) { Text("Cancel") }
+            Button(onClick = { model.setUpColumn(index, name, formula) }) { Text("Save") }
+        }
+    }
 }
