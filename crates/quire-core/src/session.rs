@@ -12,7 +12,7 @@ use crate::plot::View;
 use crate::surface::{self, View3};
 use cas_core::{CasError, Evaluation};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 type CasResult = Result<Evaluation, CasError>;
 
@@ -56,6 +56,15 @@ enum Request {
     GeometryClear,
     /// `width` is that of the screen in dp, if it changed.
     GeometryView { view: View, width: Option<f64> },
+    Scripts,
+    /// Changes a script, or adds it.
+    SetScript { name: String, source: String },
+    RenameScript { from: String, to: String },
+    DeleteScript { name: String },
+    /// Everything the Python process needs to run a script.
+    PrepareScript { name: String },
+    /// Stores a value from a script.
+    Put { name: String, value: String },
     Features { kind: FeatureSet },
     /// Formula for a line of text.
     Render { text: String },
@@ -202,6 +211,32 @@ impl Session {
                 self.workshop.clear(&mut self.document.geometry);
                 return Ok(Value::Null);
             }
+            Request::Scripts => return Ok(json!(self.document.scripts)),
+            Request::SetScript { name, source } => {
+                self.document.set_script(&name, &source)?;
+                return Ok(Value::Null);
+            }
+            Request::RenameScript { from, to } => {
+                self.document.rename_script(&from, &to)?;
+                return Ok(Value::Null);
+            }
+            Request::DeleteScript { name } => {
+                self.document.scripts.retain(|s| s.name != name);
+                return Ok(Value::Null);
+            }
+            Request::PrepareScript { name } => {
+                let d = &self.document;
+                let script = d.scripts.iter().find(|s| s.name == name).ok_or("no such script")?;
+                let others = d.scripts.iter().filter(|s| s.name != name);
+                let others: Map<String, Value> = others.map(|s| (s.name.clone(), json!(s.source))).collect();
+                return Ok(json!({
+                    "name": script.name, "source": script.source, "scripts": others, "values": d.values(),
+                }));
+            }
+            Request::Put { name, value } => {
+                self.document.put(&name, &value)?;
+                return Ok(Value::Null);
+            }
             Request::GeometryView { view, width } => {
                 if let Some(width) = width.filter(|w| *w > 0.0) {
                     self.document.geometry.width = width;
@@ -223,6 +258,12 @@ impl Session {
             | Request::ClearTable
             | Request::NameColumn { .. }
             | Request::UndoTable
+            | Request::Scripts
+            | Request::SetScript { .. }
+            | Request::RenameScript { .. }
+            | Request::DeleteScript { .. }
+            | Request::PrepareScript { .. }
+            | Request::Put { .. }
             | Request::Geometry
             | Request::GeometryTool { .. }
             | Request::GeometryTap { .. }

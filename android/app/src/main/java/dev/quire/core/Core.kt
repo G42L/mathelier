@@ -333,6 +333,27 @@ class Core {
 
     private fun json(t: Touch) = JSONObject().put("x", t.x).put("y", t.y).put("reach", t.reach).put("grid", t.grid)
 
+    // Scripts
+
+    /** Names and sources. */
+    fun scripts(): List<Pair<String, String>> =
+        (call("scripts") as JSONArray).objects().map { it.getString("name") to it.getString("source") }
+
+    /** Changes a script, or adds it. */
+    @Throws(CoreException::class)
+    fun setScript(name: String, source: String) = run { call("set_script", "name" to name, "source" to source) }
+
+    @Throws(CoreException::class)
+    fun renameScript(from: String, to: String) = run { call("rename_script", "from" to from, "to" to to) }
+    fun deleteScript(name: String) = run { call("delete_script", "name" to name) }
+
+    /** Everything that [dev.quire.python.NativePython] needs, as JSON. */
+    fun prepareScript(name: String): String = call("prepare_script", "name" to name).toString()
+
+    /** Stores a value from a script in a variable. */
+    @Throws(CoreException::class)
+    fun put(name: String, value: String) = run { call("put", "name" to name, "value" to value) }
+
     // The table
 
     fun table(): List<Column> = (call("table") as JSONArray).objects().map { o ->

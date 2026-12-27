@@ -3,6 +3,7 @@ package dev.quire
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.core.app.ApplicationProvider
 import dev.quire.cas.Cas
 import dev.quire.cas.NativeCas
@@ -30,10 +33,19 @@ import dev.quire.core.GeometryTool
 import dev.quire.core.GraphView
 import dev.quire.core.Outcome
 import dev.quire.core.Touch
+import dev.quire.python.EventQueue
+import dev.quire.python.NativePython
+import dev.quire.python.ScriptRunner
+import dev.quire.python.events
 import dev.quire.ui.App
 import dev.quire.ui.AppViewModel
 import dev.quire.ui.FeatureKind
+import dev.quire.ui.Output
 import dev.quire.ui.Screen
+import dev.quire.ui.Token
+import dev.quire.ui.afterTyping
+import dev.quire.ui.insert
+import dev.quire.ui.pythonTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -45,13 +57,36 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
 /** Giac in this process: the tests don't cover Android's process isolation. */
 private class DirectCas : Cas {
     private val native = NativeCas()
     override suspend fun evaluate(setup: List<String>, expression: String) =
         withContext(Dispatchers.IO) { native.evaluate(setup.toTypedArray(), expression, 10_000) }
+    override fun stop() = Unit
+    override fun close() = Unit
+}
+
+/** Python in this process, for the same reason. It can't be stopped here. */
+private class DirectPython : ScriptRunner {
+    override var listener: (List<JSONObject>) -> Unit = {}
+    private val main = Handler(Looper.getMainLooper())
+    private val native = NativePython()
+    private val thread = Executors.newSingleThreadExecutor { Thread(null, it, "python", NativePython.STACK_BYTES) }
+    private val queue: EventQueue = EventQueue { main.post { deliver() } }
+    private fun deliver() {
+        queue.take()?.let { listener(events(it)) }
+    }
+    private fun work(task: () -> Unit) = thread.execute {
+        task()
+        queue.done()
+    }
+    override fun run(program: String) = work { native.run(program, queue) }
+    override fun line(line: String) = work { native.line(line, queue) }
+    override fun answer(line: String) = queue.answer(line)
     override fun stop() = Unit
     override fun close() = Unit
 }
@@ -465,12 +500,108 @@ class AppTest {
         assertTrue("90°" in texts())
     }
 
+    private fun AppViewModel.printed() =
+        console.output.joinToString("\n") { if (it is Output.Line) it.text else "[picture]" }
+
+    private fun AppViewModel.runCode(source: String) {
+        compose.runOnUiThread { changeCode(TextFieldValue(source)) }
+        compose.onNodeWithContentDescription("Run").performClick()
+        waitFor { !scriptRunning || scriptWaits }
+    }
+
+    @Test
+    fun python() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val model = AppViewModel(app, DirectCas(), DirectPython())
+        compose.setContent { App(model) }
+        compose.runOnUiThread { model.openScreen(Screen.Python) }
+        compose.onNodeWithContentDescription("Run").performClick()
+        waitFor { !model.scriptRunning }
+        assertEquals("1 squared is 1\n2 squared is 4\n3 squared is 9\n[picture]", model.printed())
+        compose.onNodeWithContentDescription("Picture with 400 points").assertIsDisplayed()
+        screenshot("python")
+
+        // The calculator's variables, both ways, and a question.
+        model.enter("a:=7")
+        model.runCode("from quire import *\nn = int(input('How many? '))\nput('b', get('a') * n)\nprint('stored')")
+        assertTrue(model.scriptWaits)
+        compose.onNodeWithContentDescription("Answer").performTextInput("6")
+        compose.onNodeWithContentDescription("Send").performClick()
+        waitFor { !model.scriptRunning }
+        assertEquals("How many? 6\nstored", model.printed())
+        model.enter("b/2")
+        assertEquals("21", model.lastValue())
+
+        // Lines after the script know its variables.
+        compose.runOnUiThread { model.consoleLine = "n + 1" }
+        compose.onNodeWithContentDescription("Send").performClick()
+        waitFor { !model.scriptRunning }
+        assertEquals("How many? 6\nstored\n>>> n + 1\n7", model.printed())
+
+        // Mistakes point to their line.
+        model.runCode("def f(x):\n    return 1 / x\n\nprint(f(2))\nprint(f(0))")
+        assertEquals("0.5\nZeroDivisionError: division by zero\n  line 2, in f\n  line 5", model.printed())
+        assertEquals(2, model.failedLine)
+        screenshot("python-error")
+
+        // Only the end of a long output is kept.
+        model.runCode("for i in range(20000): print(i)")
+        assertEquals(1000, model.console.output.size)
+        assertTrue(model.printed().endsWith("19998\n19999"))
+
+        // Other scripts can be imported.
+        compose.runOnUiThread {
+            model.newScript()
+            assertTrue(!model.renameScript("two words"))
+            assertTrue(model.renameScript("tools"))
+            model.changeCode(TextFieldValue("k = 5"))
+            model.openScript("main")
+        }
+        model.runCode("import tools\nprint(tools.k)")
+        assertEquals("5", model.printed())
+    }
+
+    @Test
+    fun codeEditor() {
+        fun typed(before: String, key: String): String {
+            val old = TextFieldValue(before, TextRange(before.length))
+            val text = if (key == "\b") before.dropLast(1) else before + key
+            return afterTyping(old, TextFieldValue(text, TextRange(text.length))).text
+        }
+        assertEquals("if x:\n    ", typed("if x:", "\n"))
+        assertEquals("if x:  # why\n    ", typed("if x:  # why", "\n"))
+        assertEquals("  a = 1\n  ", typed("  a = 1", "\n"))
+        assertEquals("    return x\n", typed("    return x", "\n"))
+        assertEquals("    ", typed("        ", "\b"))
+        assertEquals("a   ", typed("a    ", "\b"))
+        assertEquals("ab", typed("a", "b"))
+
+        val source = "def f(x): # if\n  return 'in' + \"\"\"a\nb\"\"\" + str(x1 + 2.5e3)"
+        val found = pythonTokens(source).map { (range, token) -> source.substring(range) to token }
+        assertEquals(
+            listOf(
+                "def" to Token.Keyword, "# if" to Token.Comment, "return" to Token.Keyword,
+                "'in'" to Token.Text, "\"\"\"a\nb\"\"\"" to Token.Text, "2.5e3" to Token.Number,
+            ),
+            found,
+        )
+
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Python) }
+        val first = model.code.text
+        compose.runOnUiThread { for (c in "x = 1") model.changeCode(model.code.insert("$c")) }
+        assertEquals("x = 1$first", model.code.text)
+        repeat(8) { compose.runOnUiThread { model.undoCode() } }
+        assertEquals(first, model.code.text)
+    }
+
     @Test
     fun workIsSavedAndRestored() {
         val model = start()
         model.enter("a:=7")
         compose.runOnUiThread {
             model.addPlot("a*x")
+            model.changeCode(TextFieldValue("print(3)"))
             model.chooseTool(GeometryTool.Point)
             model.tapGeometry(Touch(1.0, 2.0, 0.5, 0.0))
             model.save()
@@ -480,6 +611,7 @@ class AppTest {
         assertEquals(model.view, again.view)
         assertEquals(model.view3, again.view3)
         assertEquals(1, model.geometry.objects.size)
+        assertEquals("print(3)", again.code.text)
         assertEquals(model.geometry.copy(hint = ""), again.geometry.copy(hint = ""))
     }
 }

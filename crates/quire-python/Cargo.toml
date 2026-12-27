@@ -1,0 +1,35 @@
+[package]
+name = "quire-python"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# Without `host_env`, scripts have no files, processes or network.
+rustpython-vm = { version = "=0.6.0", default-features = false, features = ["compiler", "encodings", "freeze-stdlib", "gc", "importlib", "stdio"] }
+rustpython-stdlib = { version = "=0.6.0", default-features = false, features = ["compiler"] }
+rustpython-compiler-core = "=0.6.0"
+rustpython-derive = "=0.6.0"
+
+# RustPython 0.6.0 doesn't build with later releases of these, although it
+# accepts them.
+[dependencies.ruff_python_ast]
+package = "rustpython-ruff_python_ast"
+version = "=0.16.5"
+[dependencies.ruff_python_parser]
+package = "rustpython-ruff_python_parser"
+version = "=0.16.5"
+[dependencies.ruff_python_trivia]
+package = "rustpython-ruff_python_trivia"
+version = "=0.16.5"
+[dependencies.ruff_source_file]
+package = "rustpython-ruff_source_file"
+version = "=0.16.5"
+[dependencies.ruff_text_size]
+package = "rustpython-ruff_text_size"
+version = "=0.16.5"
+
+[build-dependencies]
+rustpython-pylib = "=0.6.0"

@@ -25,5 +25,12 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":cas" />
+
+        <!-- Python scripts run here, just as isolated. -->
+        <service
+            android:name=".python.PythonService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":python" />
     </application>
 </manifest>

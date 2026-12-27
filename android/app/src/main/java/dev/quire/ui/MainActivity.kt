@@ -8,13 +8,18 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -31,6 +36,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val Screen.icon: ImageVector
+    get() = when (this) {
+        Screen.Calculator -> QuireIcons.Calculator
+        Screen.Graphs -> QuireIcons.Plot
+        Screen.Geometry -> QuireIcons.Polygon
+        Screen.Data -> QuireIcons.Table
+        Screen.Python -> QuireIcons.Code
+    }
+
 @Composable
 fun App(model: AppViewModel) {
     QuireTheme {
@@ -41,8 +55,16 @@ fun App(model: AppViewModel) {
                         Tab(
                             selected = model.tab == tab,
                             onClick = { model.openScreen(tab) },
-                            text = { Text(tab.name) },
-                        )
+                        ) {
+                            // Five names side by side only fit in small print.
+                            Column(
+                                Modifier.padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                SmallIcon(tab.icon, null)
+                                Text(tab.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
                     }
                 }
                 when (model.tab) {
@@ -50,6 +72,7 @@ fun App(model: AppViewModel) {
                     Screen.Graphs -> GraphScreen(model)
                     Screen.Geometry -> GeometryScreen(model)
                     Screen.Data -> DataScreen(model)
+                    Screen.Python -> PythonScreen(model)
                 }
             }
         }

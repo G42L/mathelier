@@ -1,0 +1,141 @@
+package dev.quire.python
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.os.RemoteException
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import kotlin.concurrent.thread
+
+/** Runs one script at a time. Use it from the main thread only. */
+interface ScriptRunner {
+    /** Gets the events of [EventQueue], and `lost` (`text`) if Python died. */
+    var listener: (List<JSONObject>) -> Unit
+
+    fun run(program: String)
+    fun line(line: String)
+
+    /** Answers a script that waits for input. */
+    fun answer(line: String)
+    fun stop()
+    fun close()
+}
+
+fun events(json: String): List<JSONObject> = JSONArray(json).let { a -> List(a.length(), a::getJSONObject) }
+
+/** App-side handle to [PythonService]. */
+class PythonClient(context: Context) : ScriptRunner {
+    private val context = context.applicationContext
+    override var listener: (List<JSONObject>) -> Unit = {}
+
+    private var connection: ServiceConnection? = null
+    private var service: Messenger? = null
+    private var waiting: Message? = null
+
+    /** Belongs to one connection, so nothing arrives from an earlier process. */
+    private inner class Incoming : Handler(Looper.getMainLooper()) {
+        val messenger = Messenger(this)
+
+        override fun handleMessage(msg: Message) {
+            if (msg.what != PythonService.MSG_EVENTS || incoming !== this) return
+            listener(events(msg.data.getString(PythonService.KEY_TEXT)!!))
+            // The listener may have stopped the script.
+            if (incoming === this) send(Message.obtain(null, PythonService.MSG_READY))
+        }
+    }
+
+    private var incoming: Incoming? = null
+
+    override fun run(program: String) {
+        val (read, write) = ParcelFileDescriptor.createPipe()
+        thread {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(program.toByteArray()) }
+            } catch (_: IOException) {
+                // Python was stopped before it had read everything.
+            }
+        }
+        val message = Message.obtain(null, PythonService.MSG_RUN)
+        message.data = Bundle().apply { putParcelable(PythonService.KEY_PROGRAM, read) }
+        start(message)
+    }
+
+    override fun line(line: String) = start(text(PythonService.MSG_LINE, line))
+
+    override fun answer(line: String) = send(text(PythonService.MSG_ANSWER, line))
+
+    override fun stop() {
+        if (connection == null) return
+        try {
+            service?.send(Message.obtain(null, PythonService.MSG_STOP))
+        } catch (_: RemoteException) {
+            // Already gone.
+        }
+        lost("Stopped")
+    }
+
+    override fun close() {
+        listener = {}
+        stop()
+    }
+
+    private fun text(what: Int, text: String) = Message.obtain(null, what).apply {
+        data = Bundle().apply { putString(PythonService.KEY_TEXT, text) }
+    }
+
+    private fun start(message: Message) {
+        if (service != null) {
+            send(message)
+            return
+        }
+        waiting = message
+        if (connection != null) return
+        incoming = Incoming()
+        val connecting = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (connection !== this) return
+                service = Messenger(binder)
+                waiting?.let(::send)
+                waiting = null
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) {
+                if (connection === this) lost(DIED)
+            }
+        }
+        connection = connecting
+        context.bindService(Intent(context, PythonService::class.java), connecting, Context.BIND_AUTO_CREATE)
+    }
+
+    private fun send(message: Message) {
+        message.replyTo = incoming?.messenger
+        try {
+            service?.send(message)
+        } catch (_: RemoteException) {
+            lost(DIED)
+        }
+    }
+
+    private fun lost(reason: String) {
+        connection?.let(context::unbindService)
+        connection = null
+        service = null
+        incoming = null
+        waiting = null
+        listener(listOf(JSONObject().put("type", "lost").put("text", reason)))
+    }
+
+    private companion object {
+        const val DIED = "Python stopped unexpectedly. The script may have used too much memory."
+    }
+}

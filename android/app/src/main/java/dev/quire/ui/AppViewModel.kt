@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.quire.cas.Cas
@@ -32,14 +33,17 @@ import dev.quire.core.Statistics
 import dev.quire.core.SurfacePoint
 import dev.quire.core.Touch
 import dev.quire.core.View3
+import dev.quire.python.PythonClient
+import dev.quire.python.ScriptRunner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
+import org.json.JSONObject
 import java.nio.ByteBuffer
 
-enum class Screen { Calculator, Graphs, Geometry, Data }
+enum class Screen { Calculator, Graphs, Geometry, Data, Python }
 
 enum class FeatureKind(val label: String, val key: String) {
     Zeros("Zeros", "zeros"),
@@ -52,6 +56,7 @@ data class TracePoint(val plot: Long, val x: Double, val y: Double?, val label: 
 class AppViewModel @JvmOverloads constructor(
     app: Application,
     private val cas: Cas = CasClient(app),
+    private val python: ScriptRunner = PythonClient(app),
 ) : AndroidViewModel(app) {
     private val core = Core()
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -99,6 +104,33 @@ class AppViewModel @JvmOverloads constructor(
     var geometryError by mutableStateOf<String?>(null)
         private set
 
+    // Python
+    var scripts by mutableStateOf(emptyList<String>())
+        private set
+    var scriptName by mutableStateOf("")
+        private set
+    var code by mutableStateOf(TextFieldValue())
+        private set
+    private val codeUndo = ArrayDeque<TextFieldValue>()
+    var canUndoCode by mutableStateOf(false)
+        private set
+    var scriptError by mutableStateOf<String?>(null)
+        private set
+    var scriptRunning by mutableStateOf(false)
+        private set
+
+    /** The script waits for an answer to `input()`. */
+    var scriptWaits by mutableStateOf(false)
+        private set
+
+    /** Where the last run of the open script failed. */
+    var failedLine by mutableStateOf<Int?>(null)
+        private set
+    private var ranScript = ""
+    val console = Console()
+    var showConsole by mutableStateOf(false)
+    var consoleLine by mutableStateOf("")
+
     // Data
     var table by mutableStateOf(core.table())
         private set
@@ -119,6 +151,7 @@ class AppViewModel @JvmOverloads constructor(
 
     init {
         restore()
+        loadScripts(settings.getString(SCRIPT, null))
         settle()
     }
 
@@ -378,6 +411,153 @@ class AppViewModel @JvmOverloads constructor(
         geometryChanged()
     }
 
+    // Python
+
+    /** Opens [name], or the first script. There is always one. */
+    private fun loadScripts(name: String? = null) {
+        var all = core.scripts()
+        if (all.isEmpty()) {
+            core.setScript("main", FIRST_SCRIPT)
+            all = core.scripts()
+        }
+        scripts = all.map { it.first }
+        val (open, source) = all.firstOrNull { it.first == name } ?: all.first()
+        scriptName = open
+        settings.edit().putString(SCRIPT, open).apply()
+        code = TextFieldValue(source)
+        codeUndo.clear()
+        canUndoCode = false
+        scriptError = null
+        failedLine = null
+    }
+
+    fun openScript(name: String) = loadScripts(name)
+
+    fun newScript() {
+        val name = generateSequence(1) { it + 1 }.map { "script$it" }.first { it !in scripts }
+        try {
+            core.setScript(name, "")
+            loadScripts(name)
+            saveSoon()
+        } catch (e: CoreException) {
+            scriptError = e.message
+        }
+    }
+
+    fun renameScript(to: String): Boolean {
+        try {
+            core.renameScript(scriptName, to.trim())
+        } catch (e: CoreException) {
+            scriptError = e.message
+            return false
+        }
+        loadScripts(to.trim())
+        saveSoon()
+        return true
+    }
+
+    fun deleteScript() {
+        core.deleteScript(scriptName)
+        loadScripts()
+        saveSoon()
+    }
+
+    fun changeCode(typed: TextFieldValue) {
+        val old = code
+        if (typed.text == old.text) {
+            code = typed
+            return
+        }
+        val new = afterTyping(old, typed)
+        try {
+            core.setScript(scriptName, new.text)
+        } catch (e: CoreException) {
+            scriptError = e.message
+            return
+        }
+        // One step per word.
+        val letter = new.text.length == old.text.length + 1 && new.selection.start > 0 &&
+            new.text[new.selection.start - 1].isLetterOrDigit()
+        if (!letter || codeUndo.isEmpty()) {
+            codeUndo.addLast(old)
+            if (codeUndo.size > MAX_CODE_UNDO) codeUndo.removeFirst()
+            canUndoCode = true
+        }
+        code = new
+        scriptError = null
+        failedLine = null
+        saveSoon()
+    }
+
+    fun undoCode() {
+        val old = codeUndo.removeLastOrNull() ?: return
+        canUndoCode = codeUndo.isNotEmpty()
+        core.setScript(scriptName, old.text)
+        code = old.copy(composition = null)
+        failedLine = null
+        saveSoon()
+    }
+
+    fun runScript() {
+        if (scriptRunning) return
+        console.clear()
+        failedLine = null
+        ranScript = scriptName
+        started()
+        python.run(core.prepareScript(scriptName))
+    }
+
+    /** Answers the script, or runs a line after it. */
+    fun sendLine() {
+        val line = consoleLine
+        if (scriptWaits) {
+            scriptWaits = false
+            console.typed(line)
+            python.answer(line)
+        } else {
+            if (scriptRunning || line.isBlank()) return
+            console.write(">>> $line\n", Output.Kind.Typed)
+            started()
+            python.line(line)
+        }
+        consoleLine = ""
+    }
+
+    private fun started() {
+        scriptRunning = true
+        scriptWaits = false
+        showConsole = true
+        python.listener = ::scriptDid
+    }
+
+    fun stopScript() = python.stop()
+
+    private fun scriptDid(events: List<JSONObject>) {
+        var stored = false
+        for (e in events) {
+            when (e.getString("type")) {
+                "text" -> console.write(e.getString("text"), Output.Kind.Normal)
+                "error" -> console.write(e.getString("text"), Output.Kind.Error)
+                "plot" -> console.show(e)
+                "input" -> scriptWaits = true
+                "line" -> if (ranScript == scriptName) failedLine = e.getInt("line")
+                "put" -> try {
+                    core.put(e.getString("name"), e.getString("value"))
+                    stored = true
+                } catch (error: CoreException) {
+                    console.write("${error.message}\n", Output.Kind.Error)
+                }
+                "done" -> scriptRunning = false
+                "lost" -> {
+                    if (scriptRunning) console.write("${e.getString("text")}\n", Output.Kind.Error)
+                    scriptRunning = false
+                    scriptWaits = false
+                }
+            }
+        }
+        if (stored) changed()
+    }
+
     // Data
 
     fun editColumn(column: Int?) {
@@ -603,11 +783,26 @@ class AppViewModel @JvmOverloads constructor(
 
     private companion object {
         const val TEXT_MODE = "text_mode"
+        const val SCRIPT = "script"
+        const val MAX_CODE_UNDO = 200
+
+        val FIRST_SCRIPT = """
+            # Tap the triangle to run this script.
+            from math import sin
+            from quire import *
+
+            for n in range(1, 4):
+                print(n, "squared is", n ** 2)
+
+            graph(sin, -6, 6)
+
+        """.trimIndent()
     }
 
     override fun onCleared() {
         save()
         cas.close()
+        python.close()
         core.close()
     }
 }

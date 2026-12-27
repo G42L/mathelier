@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1
-        versionName = "0.6.0"
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // One APK for phones and one for emulators on Intel computers.
@@ -60,14 +60,14 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
 
-// Builds libcas_jni.so (Rust + Giac) and libcore_jni.so before the app is packaged.
+// Builds the three Rust libraries, one of them with Giac, before the app is packaged.
 val buildRust by tasks.registering(Exec::class) {
     val ndk = androidComponents.sdkComponents.ndkDirectory
     workingDir = rootDir.parentFile
     commandLine(
         "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "26",
         "-o", file("src/main/jniLibs").path,
-        "build", "--release", "-p", "cas-jni", "-p", "core-jni",
+        "build", "--release", "-p", "cas-jni", "-p", "core-jni", "-p", "python-jni",
     )
     doFirst { environment("ANDROID_NDK_HOME", ndk.get().asFile.path) }
 }

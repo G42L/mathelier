@@ -2,16 +2,16 @@
 //! graphs. The CAS keeps nothing between requests; this is the only copy.
 
 use crate::analysis::{self, Feature};
-use crate::eval::{compile, compile2, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
+use crate::eval::{compile, compile2, constant, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
 use crate::geometry::Geometry;
-use crate::parse::names;
+use crate::parse::{names, parse};
 use crate::plot::{sample, View};
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
 use crate::surface::{Rgb, Scene, View3};
 use cas_core::{validate, CasError, Evaluation};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_HISTORY: usize = 300;
 const MAX_PLOTS: usize = 12;
@@ -86,6 +86,51 @@ struct Reduced {
     result: Result<String, String>,
 }
 
+/// A Python script. Others can import it by its name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Script {
+    pub name: String,
+    pub source: String,
+}
+
+const MAX_SCRIPTS: usize = 100;
+/// In bytes. A longer one couldn't be sent to the Python process.
+const MAX_SCRIPT: usize = 100_000;
+
+/// A value for a script.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Shared {
+    Number(f64),
+    List(Vec<f64>),
+}
+
+fn check_script_name(name: &str) -> Result<(), String> {
+    let word = name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !word || name.len() > 30 || name.bytes().next().is_none_or(|b| b.is_ascii_digit()) {
+        return Err("A script's name is made of letters, digits and _, and doesn't start with a digit".into());
+    }
+    Ok(())
+}
+
+/// Splits at commas outside brackets.
+fn split_items(text: &str) -> Vec<&str> {
+    let (mut items, mut depth, mut start) = (Vec::new(), 0i32, 0);
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                items.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(&text[start..]);
+    items
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     version: u32,
@@ -103,6 +148,8 @@ pub struct Document {
     pub view3: View3,
     #[serde(default)]
     pub geometry: Geometry,
+    #[serde(default)]
+    pub scripts: Vec<Script>,
     /// The table's results; follows the sheet and the definitions.
     #[serde(skip)]
     pub values: Values,
@@ -136,6 +183,7 @@ impl Default for Document {
             scatters: Vec::new(),
             view3: View3::default(),
             geometry: Geometry::default(),
+            scripts: Vec::new(),
             values: Values::new(),
         }
     }
@@ -537,8 +585,98 @@ impl Document {
     }
 
     pub fn set_variable(&mut self, name: &str, value: f64) -> Result<(), String> {
-        if !is_name(name) || is_reserved(name) || !value.is_finite() {
+        if !value.is_finite() {
             return Err("invalid variable".into());
+        }
+        self.store(name, format_number(value, 10))
+    }
+
+    /// Sets a variable from a script: a number, fraction or list of them.
+    pub fn put(&mut self, name: &str, value: &str) -> Result<(), String> {
+        // Scripts run elsewhere, so nothing is taken on trust.
+        let is_number = |t: &str| {
+            let (top, bottom) = t.split_once('/').unwrap_or((t, "1"));
+            let plain = |t: &str| t.bytes().all(|b| b.is_ascii_digit() || b"+-.e".contains(&b));
+            plain(top) && top.parse::<f64>().is_ok() && bottom.bytes().all(|b| b.is_ascii_digit()) && !bottom.is_empty()
+        };
+        let ok = match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            Some("") => true,
+            Some(items) => items.split(',').all(is_number),
+            None => is_number(value),
+        };
+        if !ok {
+            return Err(format!("{name}: only numbers and lists of numbers can be stored"));
+        }
+        if name == "x" || name == "y" {
+            return Err(format!("{name} is kept free for graphs and calculus; use another name"));
+        }
+        if value.len() > MAX_VALUE_BYTES {
+            return Err(format!("{name}: this list is too long to be stored"));
+        }
+        self.store(name, value.into())
+    }
+
+    /// The numbers and lists that scripts can read: variables, and columns by
+    /// name and by letter. A variable hides a column with the same name.
+    pub fn values(&self) -> BTreeMap<String, Shared> {
+        let mut all = BTreeMap::new();
+        for column in 0..self.sheet.columns.len() {
+            let numbers = self.numbers(column);
+            if !numbers.is_empty() {
+                all.insert(letter(column).to_string(), Shared::List(numbers.clone()));
+                all.insert(self.column_title(column), Shared::List(numbers));
+            }
+        }
+        let number = |text: &str| parse(text).ok().and_then(|a| constant(&a, &self.definitions).ok()).filter(|v| v.is_finite());
+        for (name, d) in self.definitions.iter().filter(|(_, d)| d.params.is_empty()) {
+            let value = match d.body.trim().strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+                Some("") => Some(Shared::List(Vec::new())),
+                Some(items) => split_items(items).into_iter().map(number).collect::<Option<_>>().map(Shared::List),
+                None => number(&d.body)
+                    .or_else(|| d.approx.as_ref().and_then(|a| a.parse().ok()))
+                    .map(Shared::Number),
+            };
+            match value {
+                Some(value) => all.insert(name.clone(), value),
+                None => all.remove(name),
+            };
+        }
+        all
+    }
+
+    /// Changes a script, or adds it.
+    pub fn set_script(&mut self, name: &str, source: &str) -> Result<(), String> {
+        if source.len() > MAX_SCRIPT {
+            return Err("This script is too long".into());
+        }
+        if let Some(s) = self.scripts.iter_mut().find(|s| s.name == name) {
+            s.source = source.into();
+            return Ok(());
+        }
+        if self.scripts.len() >= MAX_SCRIPTS {
+            return Err(format!("At most {MAX_SCRIPTS} scripts"));
+        }
+        check_script_name(name)?;
+        self.scripts.push(Script { name: name.into(), source: source.into() });
+        Ok(())
+    }
+
+    pub fn rename_script(&mut self, from: &str, to: &str) -> Result<(), String> {
+        if from == to {
+            return Ok(());
+        }
+        check_script_name(to)?;
+        if self.scripts.iter().any(|s| s.name == to) {
+            return Err(format!("There is already a script {to}"));
+        }
+        let script = self.scripts.iter_mut().find(|s| s.name == from).ok_or("no such script")?;
+        script.name = to.into();
+        Ok(())
+    }
+
+    fn store(&mut self, name: &str, body: String) -> Result<(), String> {
+        if !is_name(name) || is_reserved(name) {
+            return Err(format!("{name} can't be the name of a variable"));
         }
         if self.definitions.get(name).is_some_and(|d| !d.params.is_empty()) {
             return Err(format!("{name} is a function"));
@@ -546,7 +684,6 @@ impl Document {
         if self.sheet.named(name).is_some() {
             return Err(format!("{name} is a column of the table"));
         }
-        let body = format_number(value, 10);
         self.definitions.insert(name.into(), Definition { params: Vec::new(), body, approx: None });
         if self.sheet.has_formulas() {
             self.sheet_changed();

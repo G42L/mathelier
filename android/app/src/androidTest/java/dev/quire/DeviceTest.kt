@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +21,7 @@ import dev.quire.core.Model
 import dev.quire.core.Outcome
 import dev.quire.ui.AppViewModel
 import dev.quire.ui.MainActivity
+import dev.quire.ui.Output
 import dev.quire.ui.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -258,6 +260,111 @@ class DeviceTest {
         compose.waitForIdle()
         assertTrue(onMain { model.geometry.objects.first { it.text.startsWith("area") }.label!!.second } < top - 5)
         screenshot("device-geometry")
+    }
+
+    private fun printed(): String = onMain {
+        model.console.output.joinToString("\n") { if (it is Output.Line) it.text else "[picture]" }
+    }
+
+    /** Runs a script to its end and returns what it printed. */
+    private fun python(source: String): String {
+        onMain {
+            model.openScreen(Screen.Python)
+            model.changeCode(TextFieldValue(source))
+            model.runScript()
+        }
+        val start = SystemClock.elapsedRealtime()
+        compose.waitUntil(60_000) { !onMain { model.scriptRunning } }
+        Log.i(TAG, "script took ${SystemClock.elapsedRealtime() - start} ms: ${source.take(40)}")
+        return printed()
+    }
+
+    @Test
+    fun pythonRunsScripts() {
+        assertEquals("1.4142135623730951", python("import math\nprint(math.sqrt(2))"))
+        python("print(1)")
+        val timed = python(
+            """
+            import time
+            def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+            start = time.time()
+            fib(22)
+            print(round((time.time() - start) * 1000))
+            """.trimIndent(),
+        )
+        Log.i(TAG, "fib(22) took $timed ms")
+        assertEquals("deep enough", python("def f(n): return n and f(n - 1)\nf(900)\nprint('deep enough')"))
+        assertTrue(python("def f(): return f()\nf()").startsWith("RecursionError"))
+        python("from math import sin\nfrom quire import *\n\nfor n in range(1, 4):\n    print(n, n ** 2)\n\ngraph(sin, -6, 6)")
+        screenshot("device-python")
+    }
+
+    @Test
+    fun pythonIsLockedIn() {
+        val files = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
+        for (attempt in listOf(
+            "open('$files/document.json')",
+            "__import__('_io').FileIO('$files/document.json')",
+            "__import__('os').listdir('$files')",
+            "__import__('socket').socket()",
+            "__import__('subprocess').run('ls')",
+        )) {
+            val result = python("try:\n    $attempt\n    print('GOT OUT')\nexcept Exception:\n    print('no')")
+            assertEquals(attempt, "no", result)
+        }
+    }
+
+    @Test
+    fun pythonCanAlwaysBeStopped() {
+        // Loops, floods of output, sleep, and one huge calculation.
+        for (source in listOf(
+            "while True: pass",
+            "i = 0\nwhile True:\n    print(i)\n    i += 1",
+            "import time\ntime.sleep(1000)",
+            "print('go')\nx = 3 ** (3 ** 19)\nprint(len(str(x)))",
+        )) {
+            onMain {
+                model.openScreen(Screen.Python)
+                model.changeCode(TextFieldValue(source))
+                model.runScript()
+            }
+            SystemClock.sleep(3_000)
+            assertTrue(source, onMain { model.scriptRunning })
+            val start = SystemClock.elapsedRealtime()
+            compose.onNodeWithContentDescription("Stop").performClick()
+            assertFalse(onMain { model.scriptRunning })
+            Log.i(TAG, "stopping took ${SystemClock.elapsedRealtime() - start} ms")
+            assertTrue(printed().endsWith("Stopped"))
+            assertEquals("fine", python("print('fine')"))
+        }
+    }
+
+    @Test
+    fun pythonRunsOutOfMemory() {
+        val result = python("x = []\nwhile True: x.append('a' * 1000000)")
+        assertTrue(result, "memory" in result.lowercase())
+        assertEquals("fine", python("print('fine')"))
+        // The app itself and the calculator are not affected.
+        calculate("2+2")
+        assertResult("4")
+    }
+
+    @Test
+    fun pythonAsksAndStores() {
+        onMain {
+            model.openScreen(Screen.Python)
+            model.changeCode(TextFieldValue("from quire import *\nput('answer', [int(input('? ')), 1])\nprint(get('answer'))"))
+            model.runScript()
+        }
+        compose.waitUntil(30_000) { onMain { model.scriptWaits } }
+        onMain {
+            model.consoleLine = "42"
+            model.sendLine()
+        }
+        compose.waitUntil(30_000) { !onMain { model.scriptRunning } }
+        assertEquals("? 42\n[42, 1]", printed())
+        calculate("sum(answer)")
+        assertResult("43")
     }
 
     @Test
