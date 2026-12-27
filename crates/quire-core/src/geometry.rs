@@ -451,6 +451,10 @@ impl Geometry {
 
     /// The object at a position: points first, then lines, then areas.
     fn find(&self, v: &Values, touch: &Touch, accept: impl Fn(&Value) -> bool) -> Option<Id> {
+        self.find_object(v, touch, |_, value| accept(value))
+    }
+
+    fn find_object(&self, v: &Values, touch: &Touch, accept: impl Fn(Id, &Value) -> bool) -> Option<Id> {
         let rank = |value: &Value| match value {
             Value::Point(_) => 0,
             Value::Text { .. } => 1,
@@ -460,7 +464,7 @@ impl Geometry {
         self.objects
             .iter()
             .filter_map(|o| v.get(&o.id).map(|value| (o.id, value)))
-            .filter(|(_, value)| accept(value))
+            .filter(|(id, value)| accept(*id, value))
             .map(|(id, value)| (rank(value), self.distance(value, touch.at()), id))
             .filter(|(_, d, _)| *d <= touch.reach)
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
@@ -781,10 +785,8 @@ impl Workshop {
     /// What a drag that starts here would move.
     pub fn grab(&mut self, g: &Geometry, touch: Touch) -> Option<Id> {
         let v = g.values();
-        let id = g.find(&v, &touch, |_| true)?;
-        if g.handles(id).is_empty() {
-            return None;
-        }
+        // Something fixed doesn't get in the way of what can be moved.
+        let id = g.find_object(&v, &touch, |id, _| !g.handles(id).is_empty())?;
         self.remember(g.objects.clone());
         Some(id)
     }
@@ -1053,6 +1055,14 @@ mod tests {
         let at = label(&b);
         b.tap(Tool::Delete, &[(at.x, at.y)]);
         assert_eq!((b.count("angle"), b.count("polygon")), (0, 1));
+        // A fixed point next to a label doesn't get in the way.
+        b.tap(Tool::Segment, &[(-9.0, 5.0), (-5.0, 5.0)]).tap(Tool::Midpoint, &[(-8.0, 5.0)]);
+        b.tap(Tool::Measure, &[(-6.0, 5.0)]);
+        let at = label(&b);
+        let middle = b.point("F").unwrap();
+        assert!(b.drag(((at.x + middle.x) / 2.0, middle.y - 0.3), (at.x, at.y - 4.0)));
+        assert!(label(&b).y < at.y - 3.0);
+        b.tap(Tool::Delete, &[(label(&b).x, label(&b).y)]);
         // A straight angle has no inside; its label still has a place.
         b.tap(Tool::Angle, &[(-8.0, -8.0), (0.0, -8.0), (8.0, -8.0)]);
         assert_eq!(b.texts(), ["180°"]);
