@@ -181,7 +181,12 @@ class DeviceTest {
             model.addPlot("x^2/5-y^2/5", surface = true)
             model.addPlot("1-x/3", surface = true)
         }
-        SystemClock.sleep(2_000)
+        // Tests run on their own clock, which has to pass the pause before the
+        // full quality.
+        repeat(5) {
+            SystemClock.sleep(300)
+            compose.mainClock.advanceTimeBy(200)
+        }
         screenshot("device-surfaces")
         onMain { model.showSolid(false) }
 

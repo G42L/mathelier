@@ -33,6 +33,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/statistics.png" width="250" alt="Histogram, box plot and statistics"></td>
     <td align="center"><img src="docs/images/fit.png" width="250" alt="Data points with a regression line"></td>
   </tr>
+  <tr>
+    <th>3D graphs</th>
+    <th>Results</th>
+    <th>Formula editor</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/surfaces.png" width="250" alt="Two surfaces that cut each other"></td>
+    <td align="center"><img src="docs/images/results.png" width="250" alt="Exact results as formulas"></td>
+    <td align="center"><img src="docs/images/editor.png" width="250" alt="Typing an integral"></td>
+  </tr>
 </table>
 
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
@@ -44,6 +54,8 @@ These are real screens, drawn by the app's own tests.
 - **Live results:** mark a calculation *Live* and it follows its variables.
 - **Graphs** of anything in `x`, including calculus such as `diff(f(x),x)`.
   Drag to move, pinch to zoom, tap a curve to trace it.
+- **3D graphs** of `z = f(x, y)`. Drag to turn, use two fingers to move and
+  zoom, tap a surface to read a point. The height adjusts to the surfaces.
 - **Sliders** for the variables a graph uses.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
@@ -72,7 +84,7 @@ inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
 
 | Path | Role |
 |---|---|
-| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics |
+| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, 3D renderer |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
@@ -119,7 +131,9 @@ process: `cd android && ../scripts/device-test.sh`. To refresh the pictures abov
 - Quartiles leave out the middle value, as TI calculators do; some programs use
   other methods. As in Giac, `stddev` divides by n and `stddevp` by n-1.
 - One document; no import or export yet.
-- Graphs are functions of `x`: no parametric, polar or implicit curves yet.
+- Graphs are functions of `x`, or of `x` and `y`: no parametric, polar or
+  implicit ones yet.
+- A jump in a surface, such as in `floor(x)`, is drawn as a steep wall.
 - Features narrower than about a pixel can be missed.
 - On Android, Giac has no permissions and no access to the app's files. The
   desktop worker is a test tool without that sandbox: don't give it untrusted
