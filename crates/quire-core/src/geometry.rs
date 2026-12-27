@@ -451,10 +451,6 @@ impl Geometry {
 
     /// The object at a position: points first, then lines, then areas.
     fn find(&self, v: &Values, touch: &Touch, accept: impl Fn(&Value) -> bool) -> Option<Id> {
-        self.find_object(v, touch, |_, value| accept(value))
-    }
-
-    fn find_object(&self, v: &Values, touch: &Touch, accept: impl Fn(Id, &Value) -> bool) -> Option<Id> {
         let rank = |value: &Value| match value {
             Value::Point(_) => 0,
             Value::Text { .. } => 1,
@@ -464,7 +460,7 @@ impl Geometry {
         self.objects
             .iter()
             .filter_map(|o| v.get(&o.id).map(|value| (o.id, value)))
-            .filter(|(id, value)| accept(*id, value))
+            .filter(|(_, value)| accept(value))
             .map(|(id, value)| (rank(value), self.distance(value, touch.at()), id))
             .filter(|(_, d, _)| *d <= touch.reach)
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
@@ -785,8 +781,12 @@ impl Workshop {
     /// What a drag that starts here would move.
     pub fn grab(&mut self, g: &Geometry, touch: Touch) -> Option<Id> {
         let v = g.values();
-        // Something fixed doesn't get in the way of what can be moved.
-        let id = g.find_object(&v, &touch, |id, _| !g.handles(id).is_empty())?;
+        let movable = |id: Id| !g.handles(id).is_empty();
+        // Something fixed doesn't get in the way of a label.
+        let id = g
+            .find(&v, &touch, |_| true)
+            .filter(|id| movable(*id))
+            .or_else(|| g.find(&v, &touch, |v| matches!(v, Value::Text { .. })))?;
         self.remember(g.objects.clone());
         Some(id)
     }
