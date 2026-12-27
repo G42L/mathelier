@@ -1,0 +1,307 @@
+package dev.quire.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import dev.quire.core.Drawn
+import dev.quire.core.DrawnKind
+import dev.quire.core.GeometryTool
+import dev.quire.core.GraphView
+import dev.quire.core.Touch
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val GeometryTool.icon: ImageVector
+    get() = when (this) {
+        GeometryTool.Move -> QuireIcons.Move
+        GeometryTool.Point -> QuireIcons.Point
+        GeometryTool.Segment -> QuireIcons.Segment
+        GeometryTool.Line -> QuireIcons.Line
+        GeometryTool.Circle -> QuireIcons.Circle
+        GeometryTool.Polygon -> QuireIcons.Polygon
+        GeometryTool.Midpoint -> QuireIcons.Midpoint
+        GeometryTool.Perpendicular -> QuireIcons.Perpendicular
+        GeometryTool.Parallel -> QuireIcons.Parallel
+        GeometryTool.Bisector -> QuireIcons.Bisector
+        GeometryTool.Measure -> QuireIcons.Measure
+        GeometryTool.Angle -> QuireIcons.Angle
+        GeometryTool.Delete -> QuireIcons.Delete
+    }
+
+@Composable
+fun GeometryScreen(model: AppViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            GeometryCanvas(model)
+            Row(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+            ) {
+                IconAction(QuireIcons.Undo, "Undo", onClick = model::undoGeometry)
+                IconAction(
+                    QuireIcons.Recenter,
+                    "Reset view",
+                    onClick = {
+                        val v = model.geometry.view
+                        val half = 10 * v.height / v.width
+                        model.changeGeometryView(GraphView(-10.0, 10.0, -half, half))
+                    },
+                )
+                IconAction(QuireIcons.Close, "Clear all", onClick = model::clearGeometry)
+            }
+        }
+        val error = model.geometryError
+        Text(
+            "${model.geometryTool.label}: ${error ?: model.geometry.hint}",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
+            for (row in GeometryTool.entries.chunked(7)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (tool in row) {
+                        val chosen = tool == model.geometryTool
+                        Box(
+                            Modifier
+                                .background(
+                                    if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .semantics { selected = chosen },
+                        ) {
+                            IconAction(tool.icon, tool.label, onClick = { model.chooseTool(tool) })
+                        }
+                    }
+                    // Keeps the columns of a shorter row in line.
+                    repeat(7 - row.size) { Box(Modifier.padding(24.dp)) }
+                }
+            }
+        }
+    }
+}
+
+private class Palette(
+    val shape: Color,
+    val area: Color,
+    val angle: Color,
+    val movable: Color,
+    val fixed: Color,
+    val chosen: Color,
+    val paper: Color,
+)
+
+@Composable
+private fun GeometryCanvas(model: AppViewModel) {
+    val geometry = model.geometry
+    val scheme = MaterialTheme.colorScheme
+    val palette = Palette(
+        shape = curveColor(0),
+        area = curveColor(4),
+        angle = curveColor(2),
+        movable = Color(0xFFD8402F),
+        fixed = scheme.onSurfaceVariant,
+        chosen = curveColor(4),
+        paper = scheme.surface,
+    )
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val small = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurfaceVariant)
+    val label = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface, fontWeight = FontWeight.Medium)
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { size ->
+                if (size.width > 0 && size.height > 0) {
+                    // Equal units both ways, so circles are round.
+                    val v = model.geometry.view
+                    val half = v.width / 2 * size.height / size.width
+                    val middle = (v.ymin + v.ymax) / 2
+                    model.changeGeometryView(v.copy(ymin = middle - half, ymax = middle + half))
+                }
+            }
+            .semantics {
+                contentDescription =
+                    if (geometry.objects.isEmpty()) "Empty drawing"
+                    else "Drawing: " + geometry.objects.joinToString { it.text }
+            }
+            .geometryGestures(model),
+    ) {
+        val map = Mapping(geometry.view, size.width, size.height)
+        drawAxes(map, measurer, small, scheme.outlineVariant, scheme.outline)
+        for (o in geometry.objects) drawObject(o, map, palette, measurer, label)
+    }
+}
+
+private fun DrawScope.drawObject(o: Drawn, map: Mapping, p: Palette, measurer: TextMeasurer, label: TextStyle) {
+    fun at(i: Int) = o.points[i].let { (x, y) -> Offset(map.px(x), map.py(y)) }
+    val width = (if (o.chosen) 4f else 2.5f).dp.toPx()
+    val color = if (o.chosen) p.chosen else p.shape
+    when (o.kind) {
+        DrawnKind.Line -> drawLine(color, at(0), at(1), width, StrokeCap.Round)
+        DrawnKind.Circle ->
+            drawCircle(color, (o.radius / map.view.width * size.width).toFloat(), at(0), style = Stroke(width))
+        DrawnKind.Polygon -> {
+            val path = Path().apply {
+                for (i in o.points.indices) at(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) }
+                close()
+            }
+            drawPath(path, p.area.copy(alpha = 0.2f))
+            drawPath(path, color, style = Stroke(width, join = StrokeJoin.Round))
+        }
+        DrawnKind.Point -> {
+            val c = at(0)
+            val radius = (if (o.movable) 6f else 4.5f).dp.toPx()
+            drawCircle(if (o.chosen) p.chosen else p.paper, radius + (if (o.chosen) 4 else 2).dp.toPx(), c)
+            drawCircle(if (o.movable) p.movable else p.fixed, radius, c)
+            drawText(measurer.measure(o.name, label), topLeft = c + Offset(8.dp.toPx(), -24.dp.toPx()))
+        }
+        DrawnKind.Text -> note(o.text, at(0) + Offset(0f, 18.dp.toPx()), p, measurer, label)
+        DrawnKind.Angle -> angle(o, at(0), at(1), at(2), p, measurer, label)
+    }
+}
+
+/** Text on a background, so lines don't run through it. */
+private fun DrawScope.note(text: String, center: Offset, p: Palette, measurer: TextMeasurer, label: TextStyle) {
+    val measured = measurer.measure(text, label)
+    val pad = 4.dp.toPx()
+    val corner = center - Offset(measured.size.width / 2f, measured.size.height / 2f)
+    drawRoundRect(
+        p.paper.copy(alpha = 0.85f),
+        corner - Offset(pad, 0f),
+        Size(measured.size.width + 2 * pad, measured.size.height.toFloat()),
+        CornerRadius(pad),
+    )
+    drawText(measured, topLeft = corner)
+}
+
+private fun DrawScope.angle(
+    o: Drawn,
+    a: Offset,
+    corner: Offset,
+    c: Offset,
+    p: Palette,
+    measurer: TextMeasurer,
+    label: TextStyle,
+) {
+    fun direction(to: Offset) = (atan2(to.y - corner.y, to.x - corner.x) * 180 / PI).toFloat()
+    val from = direction(a)
+    var sweep = direction(c) - from
+    if (sweep > 180) sweep -= 360
+    if (sweep < -180) sweep += 360
+    val radius = 26.dp.toPx()
+    val stroke = Stroke(2.dp.toPx())
+    if (o.text == "90°") {
+        fun arm(to: Offset) = (to - corner) / (to - corner).getDistance() * (radius * 0.6f)
+        val u = corner + arm(a)
+        val v = corner + arm(c)
+        val square = Path().apply {
+            moveTo(u.x, u.y)
+            lineTo(u.x + v.x - corner.x, u.y + v.y - corner.y)
+            lineTo(v.x, v.y)
+        }
+        drawPath(square, p.angle, style = stroke)
+    } else {
+        val box = Size(2 * radius, 2 * radius)
+        val topLeft = corner - Offset(radius, radius)
+        drawArc(p.angle.copy(alpha = 0.2f), from, sweep, true, topLeft, box)
+        drawArc(p.angle, from, sweep, false, topLeft, box, style = stroke)
+    }
+    val middle = (from + sweep / 2) * PI / 180
+    val away = 48.dp.toPx()
+    val at = corner + Offset((away * cos(middle)).toFloat(), (away * sin(middle)).toFloat())
+    note(o.text, at, p, measurer, label)
+}
+
+/**
+ * A tap uses the tool. A drag moves what is under the finger, or else the
+ * background; two fingers zoom.
+ */
+private fun Modifier.geometryGestures(model: AppViewModel) = pointerInput(model) {
+    val reach = 22.dp.toPx()
+    val spacing = 72.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        fun map() = Mapping(model.geometry.view, size.width.toFloat(), size.height.toFloat())
+        fun touch(at: Offset): Touch {
+            val m = map()
+            val marks = ticks(m.view.xmin, m.view.xmax, (size.width / spacing).toInt())
+            val grid = if (marks.size > 1) marks[1].value - marks[0].value else 0.0
+            return Touch(m.x(at.x), m.y(at.y), reach / size.width * m.view.width, grid)
+        }
+        var moved = false
+        var grabbed: Long? = null
+        do {
+            val event = awaitPointerEvent()
+            val fingers = event.changes.count { it.pressed }
+            val finger = event.changes.first().position
+            val travelled = finger - down.position
+            val starting = !moved && fingers == 1 && travelled.getDistance() > viewConfiguration.touchSlop
+            if (starting) grabbed = model.grabGeometry(touch(down.position))
+            if (fingers >= 2) grabbed = null
+            if (fingers >= 2 || starting) moved = true
+            if (moved && fingers > 0) {
+                val pan = if (starting) travelled else event.calculatePan()
+                val target = grabbed
+                val m = map()
+                if (target != null) {
+                    val dx = pan.x / m.width * m.view.width
+                    val dy = -pan.y / m.height * m.view.height
+                    if (pan != Offset.Zero) model.dragGeometry(target, touch(finger), dx, dy)
+                } else {
+                    val zoom = event.calculateZoom()
+                    if (pan != Offset.Zero || zoom != 1f) {
+                        val center = event.calculateCentroid(useCurrent = false)
+                        model.changeGeometryView(transformed(m, center, pan, zoom))
+                    }
+                }
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+        if (!moved) model.tapGeometry(touch(down.position))
+    }
+}

@@ -3,10 +3,14 @@ package dev.quire
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -197,6 +201,50 @@ class DeviceTest {
             repeat(5) { assertTrue(model.drawSurfaces(colors, width, height, smooth, 2f, buffer) != null) }
             Log.i(TAG, "surfaces $width x $height, quality $smooth: ${(SystemClock.elapsedRealtimeNanos() - start) / 5e6} ms")
         }
+    }
+
+    /** Taps points of the plane on the drawing. */
+    private fun tapPlane(model: AppViewModel, vararg at: Pair<Double, Double>) {
+        for ((x, y) in at) {
+            val v = onMain { model.geometry.view }
+            compose.onNodeWithContentDescription("rawing", substring = true).performTouchInput {
+                click(
+                    Offset(
+                        ((x - v.xmin) / v.width * width).toFloat(),
+                        ((v.ymax - y) / v.height * height).toFloat(),
+                    ),
+                )
+            }
+            compose.waitForIdle()
+        }
+    }
+
+    private fun tool(name: String) = compose.onNodeWithContentDescription(name).performClick()
+
+    @Test
+    fun geometryByTouch() {
+        onMain {
+            model.clearGeometry()
+            model.openScreen(Screen.Geometry)
+        }
+        compose.waitForIdle()
+        tool("Polygon")
+        tapPlane(model, -4.0 to -3.0, 5.0 to -3.0, 1.0 to 5.0, -4.0 to -3.0)
+        tool("Perpendicular bisector")
+        tapPlane(model, -4.0 to -3.0, 5.0 to -3.0, 5.0 to -3.0, 1.0 to 5.0)
+        tool("Angle")
+        tapPlane(model, 5.0 to -3.0, -4.0 to -3.0, 1.0 to 5.0)
+        tool("Measure")
+        tapPlane(model, 2.0 to -1.5)
+        val texts = onMain { model.geometry.objects.map { it.text } }
+        assertTrue("$texts", texts.any { it.startsWith("area = 36") } && texts.any { it.startsWith("57.99") })
+        // Where the bisectors cross is the centre of the circle.
+        val before = onMain { model.geometry.objects.size }
+        tool("Circle")
+        tapPlane(model, 0.5 to -0.25, 1.0 to 5.0)
+        assertEquals(before + 2, onMain { model.geometry.objects.size })
+        tool("Move")
+        screenshot("device-geometry")
     }
 
     @Test

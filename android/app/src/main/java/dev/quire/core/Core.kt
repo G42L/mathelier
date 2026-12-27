@@ -290,6 +290,45 @@ class Core {
         return List(a.length()) { a.getJSONArray(it).let { p -> p.getDouble(0) to p.getDouble(1) } }
     }
 
+    // Geometry
+
+    fun geometry(): Geometry {
+        val o = call("geometry") as JSONObject
+        return Geometry(
+            objects = o.getJSONArray("objects").objects().map {
+                val points = it.getJSONArray("points").objects()
+                Drawn(
+                    id = it.getLong("id"),
+                    kind = DrawnKind.valueOf(it.getString("kind").replaceFirstChar(Char::uppercase)),
+                    text = it.getString("text"),
+                    name = it.getString("name"),
+                    points = points.map { p -> p.getDouble("x") to p.getDouble("y") },
+                    radius = it.getDouble("radius"),
+                    movable = it.getBoolean("movable"),
+                    chosen = it.getBoolean("chosen"),
+                )
+            },
+            hint = o.getString("hint"),
+            view = GraphView.from(o.getJSONObject("view")),
+        )
+    }
+
+    fun geometryTool(tool: GeometryTool) = run { call("geometry_tool", "tool" to tool.key) }
+
+    @Throws(CoreException::class)
+    fun geometryTap(touch: Touch) = run { call("geometry_tap", "touch" to json(touch)) }
+
+    /** What a drag from here moves, or null. */
+    fun geometryGrab(touch: Touch): Long? = (call("geometry_grab", "touch" to json(touch)) as? Number)?.toLong()
+    fun geometryDrag(id: Long, touch: Touch, dx: Double, dy: Double) = run {
+        call("geometry_drag", "id" to id, "touch" to json(touch), "by" to JSONObject().put("x", dx).put("y", dy))
+    }
+    fun geometryUndo() = run { call("geometry_undo") }
+    fun geometryClear() = run { call("geometry_clear") }
+    fun geometryView(view: GraphView) = run { call("geometry_view", "view" to view.toJson()) }
+
+    private fun json(t: Touch) = JSONObject().put("x", t.x).put("y", t.y).put("reach", t.reach).put("grid", t.grid)
+
     // The table
 
     fun table(): List<Column> = (call("table") as JSONArray).objects().map { o ->

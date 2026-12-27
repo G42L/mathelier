@@ -2,6 +2,7 @@ pub mod analysis;
 pub mod document;
 pub mod editor;
 pub mod eval;
+pub mod geometry;
 pub mod math;
 pub mod parse;
 pub mod plot;

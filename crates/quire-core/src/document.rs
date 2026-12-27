@@ -3,6 +3,7 @@
 
 use crate::analysis::{self, Feature};
 use crate::eval::{compile, compile2, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
+use crate::geometry::Geometry;
 use crate::parse::names;
 use crate::plot::{sample, View};
 use crate::sheet::{letter, Sheet, Value, Values};
@@ -100,6 +101,8 @@ pub struct Document {
     pub scatters: Vec<Scatter>,
     #[serde(default)]
     pub view3: View3,
+    #[serde(default)]
+    pub geometry: Geometry,
     /// The table's results; follows the sheet and the definitions.
     #[serde(skip)]
     pub values: Values,
@@ -132,6 +135,7 @@ impl Default for Document {
             sheet: Sheet::default(),
             scatters: Vec::new(),
             view3: View3::default(),
+            geometry: Geometry::default(),
             values: Values::new(),
         }
     }

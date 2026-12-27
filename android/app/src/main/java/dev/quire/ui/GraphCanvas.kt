@@ -44,10 +44,11 @@ import dev.quire.core.GraphView
 import kotlin.math.abs
 
 /** Converts between the plane and pixels. */
-private class Mapping(val view: GraphView, val width: Float, val height: Float) {
+internal class Mapping(val view: GraphView, val width: Float, val height: Float) {
     fun px(x: Double) = ((x - view.xmin) / view.width * width).toFloat()
     fun py(y: Double) = ((view.ymax - y) / view.height * height).toFloat()
     fun x(px: Float) = view.xmin + px / width * view.width
+    fun y(py: Float) = view.ymax - py / height * view.height
 }
 
 @Composable
@@ -195,7 +196,7 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
     }
 }
 
-private fun transformed(map: Mapping, center: Offset, pan: Offset, zoom: Float): GraphView {
+internal fun transformed(map: Mapping, center: Offset, pan: Offset, zoom: Float): GraphView {
     val v = map.view
     val cx = if (center == Offset.Unspecified) map.width / 2 else center.x
     val cy = if (center == Offset.Unspecified) map.height / 2 else center.y
@@ -241,7 +242,7 @@ private fun DrawScope.marker(
     drawCircle(fill, radius, at)
 }
 
-private fun DrawScope.drawAxes(
+internal fun DrawScope.drawAxes(
     map: Mapping,
     measurer: TextMeasurer,
     style: TextStyle,

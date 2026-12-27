@@ -21,6 +21,7 @@ import dev.quire.core.EditorState
 import dev.quire.core.EditorText
 import dev.quire.core.Feature
 import dev.quire.core.Field
+import dev.quire.core.GeometryTool
 import dev.quire.core.GraphView
 import dev.quire.core.Located
 import dev.quire.core.MAX_ROWS
@@ -29,6 +30,7 @@ import dev.quire.core.Model
 import dev.quire.core.Outcome
 import dev.quire.core.Statistics
 import dev.quire.core.SurfacePoint
+import dev.quire.core.Touch
 import dev.quire.core.View3
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,7 +39,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 
-enum class Screen { Calculator, Graphs, Data }
+enum class Screen { Calculator, Graphs, Geometry, Data }
 
 enum class FeatureKind(val label: String, val key: String) {
     Zeros("Zeros", "zeros"),
@@ -88,6 +90,13 @@ class AppViewModel @JvmOverloads constructor(
     var view3 by mutableStateOf(core.view3())
         private set
     var surfacePoint by mutableStateOf<SurfacePoint?>(null)
+        private set
+
+    var geometry by mutableStateOf(core.geometry())
+        private set
+    var geometryTool by mutableStateOf(GeometryTool.Move)
+        private set
+    var geometryError by mutableStateOf<String?>(null)
         private set
 
     // Data
@@ -321,6 +330,54 @@ class AppViewModel @JvmOverloads constructor(
         submit("solve($expr=0,x)")
     }
 
+    // Geometry
+
+    private fun geometryChanged() {
+        geometry = core.geometry()
+        saveSoon()
+    }
+
+    fun chooseTool(tool: GeometryTool) {
+        geometryTool = tool
+        geometryError = null
+        core.geometryTool(tool)
+        geometry = core.geometry()
+    }
+
+    fun tapGeometry(touch: Touch) {
+        geometryError = null
+        try {
+            core.geometryTap(touch)
+        } catch (e: CoreException) {
+            geometryError = e.message
+        }
+        geometryChanged()
+    }
+
+    fun grabGeometry(touch: Touch): Long? = core.geometryGrab(touch)
+
+    fun dragGeometry(id: Long, touch: Touch, dx: Double, dy: Double) {
+        core.geometryDrag(id, touch, dx, dy)
+        geometryChanged()
+    }
+
+    fun undoGeometry() {
+        geometryError = null
+        core.geometryUndo()
+        geometryChanged()
+    }
+
+    fun clearGeometry() {
+        geometryError = null
+        core.geometryClear()
+        geometryChanged()
+    }
+
+    fun changeGeometryView(view: GraphView) {
+        core.geometryView(view)
+        geometryChanged()
+    }
+
     // Data
 
     fun editColumn(column: Int?) {
@@ -541,6 +598,7 @@ class AppViewModel @JvmOverloads constructor(
         cellText = typed(selected)
         view = core.view()
         view3 = core.view3()
+        geometry = core.geometry()
     }
 
     private companion object {

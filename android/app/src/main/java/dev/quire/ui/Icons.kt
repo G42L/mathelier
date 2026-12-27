@@ -54,6 +54,27 @@ object QuireIcons {
     val Stop = icon("Stop", "M7 7H17V17H7Z", filled = true)
     val Plot = icon("Plot", "M4 4V20H20M7.5 15.5C10.5 15.5 10.5 8.5 13.5 8.5C16 8.5 15.5 12 19.5 6")
     val Cube = icon("Cube", "M12 3L20 7.5V16.5L12 21L4 16.5V7.5ZM4 7.5L12 12L20 7.5M12 12V21")
+    val Move = icon(
+        "Move",
+        "M12 3V21M3 12H21M9.5 5.5L12 3L14.5 5.5M9.5 18.5L12 21L14.5 18.5M5.5 9.5L3 12L5.5 14.5M18.5 9.5L21 12L18.5 14.5",
+    )
+    val Point = icon("Point", "M12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9Z", filled = true)
+    val Segment = icon(
+        "Segment",
+        "M5 17A2 2 0 1 0 5 21A2 2 0 1 0 5 17ZM19 3A2 2 0 1 0 19 7A2 2 0 1 0 19 3ZM6.5 17.5L17.5 6.5",
+    )
+    val Line = icon(
+        "Line",
+        "M3 21L21 3M8.5 13.5A2 2 0 1 0 8.5 17.5A2 2 0 1 0 8.5 13.5ZM15.5 6.5A2 2 0 1 0 15.5 10.5A2 2 0 1 0 15.5 6.5Z",
+    )
+    val Circle = icon("Circle", "M12 3.5A8.5 8.5 0 1 0 12 20.5A8.5 8.5 0 1 0 12 3.5ZM12 12H12.01")
+    val Polygon = icon("Polygon", "M12 3.5L20.5 10L17 20H7L3.5 10Z")
+    val Midpoint = icon("Midpoint", "M3 12H8.5M15.5 12H21M3 8.5V15.5M21 8.5V15.5M12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9Z")
+    val Perpendicular = icon("Perpendicular", "M12 3.5V19.5M3.5 19.5H20.5M12 15H16.5V19.5")
+    val Parallel = icon("Parallel", "M4 19.5L12 4.5M12 19.5L20 4.5")
+    val Bisector = icon("Bisector", "M4 12H20M12 3V6M12 9V15M12 18V21M7.5 10V14M16.5 10V14")
+    val Measure = icon("Measure", "M3 15.5L15.5 3L21 8.5L8.5 21ZM6.5 12L8.5 14M9.8 8.8L12.6 11.6M13 5.5L15 7.5")
+    val Angle = icon("Angle", "M20.5 19.5H3.5L14.5 4.5M11 19.5A7.5 7.5 0 0 0 8 13.5")
     val Bars = icon("Bars", "M4 20H20M7.5 16V12M12 16V5M16.5 16V9")
     val FitHeight = icon("FitHeight", "M5 3.5H19M5 20.5H19M12 7V17M9 10L12 7L15 10M9 14L12 17L15 14")
     val Recenter = icon(

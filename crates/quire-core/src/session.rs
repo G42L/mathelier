@@ -2,6 +2,7 @@
 //! request gets `{"ok": ...}` or `{"error": "..."}`.
 
 use crate::editor::{Action, Editor};
+use crate::geometry::{Tool, Touch, Workshop, P};
 use crate::math::to_json;
 use crate::pretty::pretty;
 use crate::sheet::{letter, Sheet, Value as Cell};
@@ -45,6 +46,15 @@ enum Request {
     SetView { view: View },
     FitView,
     Trace { id: u64, x: f64 },
+    Geometry,
+    GeometryTool { tool: Tool },
+    GeometryTap { touch: Touch },
+    /// Starts a drag; answers with what it moves, if anything.
+    GeometryGrab { touch: Touch },
+    GeometryDrag { id: u64, touch: Touch, by: P },
+    GeometryUndo,
+    GeometryClear,
+    GeometryView { view: View },
     Features { kind: FeatureSet },
     /// Formula for a line of text.
     Render { text: String },
@@ -83,6 +93,7 @@ pub struct Session {
     pub document: Document,
     editors: [Editor; 3],
     table_undo: Vec<Sheet>,
+    workshop: Workshop,
 }
 
 const MAX_UNDO: usize = 50;
@@ -161,6 +172,41 @@ impl Session {
                 }
                 return Ok(Value::Null);
             }
+            Request::Geometry => {
+                let g = &self.document.geometry;
+                return Ok(json!({
+                    "objects": self.workshop.drawn(g), "hint": self.workshop.hint(g), "view": g.view,
+                }));
+            }
+            Request::GeometryTool { tool } => {
+                self.workshop.choose(tool);
+                return Ok(Value::Null);
+            }
+            Request::GeometryTap { touch } => {
+                self.workshop.tap(&mut self.document.geometry, touch)?;
+                return Ok(Value::Null);
+            }
+            Request::GeometryGrab { touch } => {
+                return Ok(json!(self.workshop.grab(&self.document.geometry, touch)));
+            }
+            Request::GeometryDrag { id, touch, by } => {
+                self.workshop.drag(&mut self.document.geometry, id, touch, by);
+                return Ok(Value::Null);
+            }
+            Request::GeometryUndo => {
+                self.workshop.undo(&mut self.document.geometry);
+                return Ok(Value::Null);
+            }
+            Request::GeometryClear => {
+                self.workshop.clear(&mut self.document.geometry);
+                return Ok(Value::Null);
+            }
+            Request::GeometryView { view } => {
+                if view.is_valid() {
+                    self.document.geometry.view = view;
+                }
+                return Ok(json!(self.document.geometry.view));
+            }
             other => other,
         };
         let d = &mut self.document;
@@ -172,7 +218,15 @@ impl Session {
             | Request::ClearColumn { .. }
             | Request::ClearTable
             | Request::NameColumn { .. }
-            | Request::UndoTable => unreachable!("handled above"),
+            | Request::UndoTable
+            | Request::Geometry
+            | Request::GeometryTool { .. }
+            | Request::GeometryTap { .. }
+            | Request::GeometryGrab { .. }
+            | Request::GeometryDrag { .. }
+            | Request::GeometryUndo
+            | Request::GeometryClear
+            | Request::GeometryView { .. } => unreachable!("handled above"),
             Request::Table => table(d),
             Request::Copy => json!(copy(d)),
             Request::PrepareName { column, name } => json!(d.prepare_name(column, &name)?),

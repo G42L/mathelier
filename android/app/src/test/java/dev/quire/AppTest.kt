@@ -26,8 +26,10 @@ import dev.quire.cas.Cas
 import dev.quire.cas.NativeCas
 import dev.quire.core.At
 import dev.quire.core.Field
+import dev.quire.core.GeometryTool
 import dev.quire.core.GraphView
 import dev.quire.core.Outcome
+import dev.quire.core.Touch
 import dev.quire.ui.App
 import dev.quire.ui.AppViewModel
 import dev.quire.ui.FeatureKind
@@ -384,17 +386,85 @@ class AppTest {
         compose.onNodeWithContentDescription("Empty graph").assertExists()
     }
 
+    /** Taps points of the plane on the drawing. */
+    private fun tapPlane(model: AppViewModel, vararg at: Pair<Double, Double>) {
+        for ((x, y) in at) {
+            val v = model.geometry.view
+            compose.onNodeWithContentDescription("rawing", substring = true).performTouchInput {
+                click(
+                    Offset(
+                        ((x - v.xmin) / v.width * width).toFloat(),
+                        ((v.ymax - y) / v.height * height).toFloat(),
+                    ),
+                )
+            }
+            compose.waitForIdle()
+        }
+    }
+
+    private fun tool(name: String) = compose.onNodeWithContentDescription(name).performClick()
+
+    @Test
+    fun geometry() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Geometry) }
+        compose.onNodeWithContentDescription("Empty drawing").assertExists()
+        // A right angle in a semicircle.
+        tool("Segment")
+        compose.onNodeWithText("Segment: Tap the first point").assertExists()
+        tapPlane(model, -6.0 to 0.0, 6.0 to 0.0)
+        tool("Midpoint")
+        tapPlane(model, 3.0 to 0.0)
+        tool("Circle")
+        tapPlane(model, 0.0 to 0.0, 6.0 to 0.0)
+        tool("Polygon")
+        tapPlane(model, -6.0 to 0.0, 6.0 to 0.0, 2.0 to 5.6569, -6.0 to 0.0)
+        tool("Angle")
+        tapPlane(model, -6.0 to 0.0, 2.0 to 5.6569, 6.0 to 0.0)
+        tool("Measure")
+        tapPlane(model, 1.0 to 2.0, 0.0 to -6.0)
+        val texts = { model.geometry.objects.map { it.text } }
+        assertTrue("${texts()}", "90°" in texts())
+        assertTrue("${texts()}", "r = 6\narea = 113.1" in texts())
+
+        // The corner slides on the circle, and the angle stays right.
+        val corner = { model.geometry.objects.first { it.name == "D" }.points[0] }
+        val before = corner()
+        val v = model.geometry.view
+        compose.onNodeWithContentDescription("Drawing", substring = true).performTouchInput {
+            val from = Offset(
+                ((before.first - v.xmin) / v.width * width).toFloat(),
+                ((v.ymax - before.second) / v.height * height).toFloat(),
+            )
+            swipe(from, from - Offset(width * 0.25f, 0f), 300)
+        }
+        compose.waitForIdle()
+        assertTrue("${corner()}", corner().first < before.first - 3)
+        assertEquals(6.0, kotlin.math.hypot(corner().first, corner().second), 1e-9)
+        assertTrue("${texts()}", "90°" in texts())
+        screenshot("geometry")
+
+        compose.onNodeWithContentDescription("Clear all").performClick()
+        assertTrue(model.geometry.objects.isEmpty())
+        compose.onNodeWithContentDescription("Undo").performClick()
+        assertTrue("90°" in texts())
+    }
+
     @Test
     fun workIsSavedAndRestored() {
         val model = start()
         model.enter("a:=7")
         compose.runOnUiThread {
             model.addPlot("a*x")
+            model.chooseTool(GeometryTool.Point)
+            model.tapGeometry(Touch(1.0, 2.0, 0.5, 0.0))
             model.save()
         }
         val again = AppViewModel(ApplicationProvider.getApplicationContext<Application>(), DirectCas())
         assertEquals(model.document, again.document)
         assertEquals(model.view, again.view)
         assertEquals(model.view3, again.view3)
+        assertEquals(1, model.geometry.objects.size)
+        assertEquals(model.geometry.copy(hint = ""), again.geometry.copy(hint = ""))
     }
 }
