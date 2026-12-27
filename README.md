@@ -53,6 +53,7 @@ These are real screens, drawn by the app's own tests.
 - **Statistics:** histogram, box plot, quartiles and deviations.
 - **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
   with R². On the graph, the curve follows the table.
+- Hold an icon to see its name.
 - Everything is saved automatically.
 
 Angles are in radians. In formulas, neighbouring letters form one name, so write
