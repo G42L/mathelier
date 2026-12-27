@@ -128,11 +128,16 @@ jobs:
             android/app/build/reports/androidTests
             android/device.log
           if-no-files-found: ignore
+      - name: Repeat the screen tests
+        if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
+        working-directory: android
+        run: |
+          for i in $(seq 1 10); do ./gradlew testDebugUnitTest --rerun -q > r.log 2>&1 && echo "ROUND $i ok" || { echo "ROUND $i bad"; grep -v "^w:" r.log | head -30; ls app/hs_err* && break; }; done; true
       - name: Crash report for review
-        if: ${{ failure() && github.ref == 'refs/heads/geometry' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
         run: |
           find android -name 'hs_err*' | head -1 | xargs -r sed -n '1,140p'
-          find android/app/build/test-results -type f | head; find android/app/build/test-results -name '*.xml' -exec tail -c 3000 {} +
+          find android/app/build/test-results -type f | head
       - name: Screenshots for review
         if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
         run: |

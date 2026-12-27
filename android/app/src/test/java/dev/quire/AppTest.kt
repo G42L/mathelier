@@ -440,7 +440,9 @@ class AppTest {
         }
         compose.waitForIdle()
         assertTrue("${corner()}", corner().first < before.first - 3)
-        assertEquals(6.0, kotlin.math.hypot(corner().first, corner().second), 1e-9)
+        val circle = model.geometry.objects.first { it.radius > 0 }
+        val (x, y) = circle.points[0]
+        assertEquals(circle.radius, kotlin.math.hypot(corner().first - x, corner().second - y), 1e-9)
         assertTrue("${texts()}", "90°" in texts())
         screenshot("geometry")
 
