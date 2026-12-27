@@ -1,18 +1,61 @@
+<img src="assets/logo.svg" width="96" alt="Quire icon">
+
 # Quire (working title)
 
-An open-source CAS calculator for Android. This is milestone 1: type an
-expression, get Giac's answer through Rust, with Giac isolated in its own
-process.
+An open-source CAS graphing calculator for Android. Symbolic answers come from
+[Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
+analysis are written in Rust.
 
-    Compose UI -> CasClient -> [process :cas] CasService -> JNI -> Rust -> Giac
+![Calculator, graphs and dark mode](docs/images/overview.png)
 
-## Build the APK
+These are real screens, drawn by the app's own tests.
 
-**On GitHub:** push this folder to a repository. The `build` workflow runs the
-tests and attaches `quire-debug-apk` to the run (Actions tab).
+## What it does
+
+| Calculate | Graph | Analyse |
+|---|---|---|
+| ![Calculator](docs/images/calculator.png) | ![Graphs with a slider and a trace point](docs/images/graphs.png) | ![Turning points in dark mode](docs/images/dark.png) |
+
+- **Exact results** with a decimal value where there is one.
+- **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
+- **Live results:** mark a calculation *Live* and it follows its variables.
+- **Graphs** of anything in `x`, including calculus such as `diff(f(x),x)`.
+  Drag to move, pinch to zoom, tap a curve to trace it.
+- **Sliders** for the variables a graph uses.
+- **Zeros, minimums, maximums and intersections** of what's on screen, plus
+  *Solve exactly* to hand an equation to Giac.
+- Everything is saved automatically.
+
+Input uses Xcas syntax. Angles are in radians.
+
+## How it works
+
+    Compose UI -> document, plotter, analysis (Rust, in the app)
+               -> CasService (process :cas) -> JNI -> Rust -> Giac
+
+The document owns every definition and sends Giac the ones a calculation needs.
+Giac keeps nothing, so its process can be killed at any time without losing
+work. It is asked to stop after 10 seconds and killed 2 seconds later. Some
+inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
+
+| Path | Role |
+|---|---|
+| `crates/quire-core` | Document, evaluator, curve sampling, analysis |
+| `crates/core-jni` | `libcore_jni.so`, the above for the app |
+| `crates/cas-core` | Engine-neutral CAS interface |
+| `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
+| `crates/cas-jni` | `libcas_jni.so`, Giac for the `:cas` process |
+| `crates/cas-worker` | The same process isolation on desktop, for tests |
+| `android/` | Kotlin/Compose app |
+
+## Build
+
+**On GitHub:** every push runs the tests and attaches `quire-debug-apk` and
+`screenshots` to the run (Actions tab). Add a `DEBUG_KEYSTORE` secret, a base64
+debug keystore, so that new versions install over old ones.
 
 **On your computer:** you need Rust (via rustup), Android Studio with SDK 36
-and NDK 28.2.13676358, and JDK 17 or later.
+and NDK 28.2.13676358, and JDK 21.
 
     scripts/fetch-giac.sh
     rustup target add aarch64-linux-android
@@ -21,35 +64,22 @@ and NDK 28.2.13676358, and JDK 17 or later.
 
 Only 64-bit ARM devices are supported (Android 8 or later).
 
-## Run the tests (x86-64 Linux, no Android tools needed)
+**Tests** (x86-64 Linux). The first build compiles Giac, which takes minutes.
 
-    scripts/fetch-giac.sh
     cargo test --release --workspace
+    cargo build --release -p cas-jni -p core-jni
+    cd android && ./gradlew testDebugUnitTest
 
-The first build compiles Giac and takes several minutes.
-
-## Layout
-
-| Path | Role |
-|---|---|
-| `crates/cas-core` | Engine-neutral trait, result types, input checks |
-| `crates/cas-giac` | Compiles Giac; C bridge and safe wrapper |
-| `crates/cas-jni` | `libcas_jni.so` for the app |
-| `crates/cas-worker` | Same process isolation on desktop, used by the tests |
-| `android/` | Kotlin/Compose app |
-
-## Time limits
-
-Giac is asked to stop after 10 seconds. If it doesn't within 2 more, its
-process is killed and restarted. Some inputs need this: with `f(x):=f(x+1)`,
-`f(1)` never checks Giac's own limit.
+The screen tests run Giac in the test process, so Android's process isolation
+is only covered by its desktop counterpart. To refresh the pictures above, copy
+`android/app/build/screenshots` to `docs/images`.
 
 ## Known limits
 
-- Killing the engine clears stored variables. They will move to the Rust
-  document model in a later milestone.
-- Input uses Xcas syntax, not TI syntax.
-- On Android, Giac runs without permissions or access to the app's files. The
+- One document; no import or export yet.
+- Graphs are functions of `x`: no parametric, polar or implicit curves yet.
+- Features narrower than about a pixel can be missed.
+- On Android, Giac has no permissions and no access to the app's files. The
   desktop worker is a test tool without that sandbox: don't give it untrusted
   input.
 
