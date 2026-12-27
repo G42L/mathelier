@@ -444,6 +444,19 @@ class AppTest {
         val (x, y) = circle.points[0]
         assertEquals(circle.radius, kotlin.math.hypot(corner().first - x, corner().second - y), 1e-9)
         assertTrue("${texts()}", "90°" in texts())
+        // A label can be moved out of the way.
+        val label = { model.geometry.objects.first { it.text.startsWith("area") }.label!! }
+        val (left, top) = label()
+        compose.onNodeWithContentDescription("Drawing", substring = true).performTouchInput {
+            val from = Offset(
+                ((left - v.xmin) / v.width * width).toFloat(),
+                ((v.ymax - top) / v.height * height).toFloat(),
+            )
+            swipe(from, from + Offset(width * 0.05f, height * 0.42f), 300)
+        }
+        compose.waitForIdle()
+        assertTrue("${label()}", label().second < top - 8)
+        tool("Move")
         screenshot("geometry")
 
         compose.onNodeWithContentDescription("Clear all").performClick()

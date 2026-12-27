@@ -10,7 +10,7 @@ const MAX_OBJECTS: usize = 400;
 
 type Id = u64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct P {
     pub x: f64,
     pub y: f64,
@@ -34,6 +34,9 @@ impl P {
     }
     fn length(self) -> f64 {
         self.x.hypot(self.y)
+    }
+    fn scaled(self, k: f64) -> P {
+        P::new(self.x * k, self.y * k)
     }
     fn turned(self) -> P {
         P::new(-self.y, self.x)
@@ -95,6 +98,9 @@ pub struct Object {
     /// Points only.
     pub name: String,
     pub shape: Shape,
+    /// How far a measurement's label was dragged, in screen units (dp).
+    #[serde(default)]
+    pub shift: P,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,11 +108,18 @@ pub struct Geometry {
     next_id: Id,
     pub objects: Vec<Object>,
     pub view: View,
+    /// Of the screen, in dp: labels keep their distance when zooming.
+    #[serde(skip, default = "usual_width")]
+    pub width: f64,
+}
+
+fn usual_width() -> f64 {
+    400.0
 }
 
 impl Default for Geometry {
     fn default() -> Self {
-        Self { next_id: 1, objects: Vec::new(), view: View { xmin: -10.0, xmax: 10.0, ymin: -10.0, ymax: 10.0 } }
+        Self { next_id: 1, objects: Vec::new(), view: View { xmin: -10.0, xmax: 10.0, ymin: -10.0, ymax: 10.0 }, width: usual_width() }
     }
 }
 
@@ -118,7 +131,8 @@ enum Value {
     Straight { a: P, b: P, segment: bool },
     Circle { center: P, radius: f64 },
     Polygon(Vec<P>),
-    /// A measurement, written at a point. An angle also has its three points.
+    /// A measurement and the centre of its label. An angle also has its three
+    /// points.
     Text { text: String, at: P, angle: Option<[P; 3]> },
 }
 
@@ -151,6 +165,8 @@ pub struct Drawn {
     pub text: String,
     pub name: String,
     pub points: Vec<P>,
+    /// Where the text of a measurement goes.
+    pub label: Option<P>,
     pub radius: f64,
     /// Can be dragged.
     pub movable: bool,
@@ -284,6 +300,11 @@ impl Touch {
 }
 
 impl Geometry {
+    /// The size of one dp in the plane.
+    fn unit(&self) -> f64 {
+        (self.view.xmax - self.view.xmin) / self.width
+    }
+
     fn shape(&self, id: Id) -> Option<&Shape> {
         self.objects.iter().find(|o| o.id == id).map(|o| &o.shape)
     }
@@ -291,7 +312,21 @@ impl Geometry {
     fn values(&self) -> Values {
         let mut v = Values::new();
         for o in &self.objects {
-            if let Some(value) = Self::value(&o.shape, &v) {
+            if let Some(mut value) = Self::value(&o.shape, &v) {
+                if let Value::Text { at, angle, .. } = &mut value {
+                    let unit = self.unit();
+                    let away = match angle {
+                        // Inside the angle, along the line that halves it.
+                        Some([a, b, c]) => {
+                            let arm = |p: &P| p.minus(*b).scaled(1.0 / p.minus(*b).length());
+                            let both = arm(a).plus(arm(c), 1.0);
+                            let half = if both.length() > 1e-6 { both } else { arm(a).turned() };
+                            half.scaled(48.0 / half.length())
+                        }
+                        None => P::new(0.0, -18.0),
+                    };
+                    *at = at.plus(away, unit).plus(o.shift, unit);
+                }
                 v.insert(o.id, value);
             }
         }
@@ -373,7 +408,7 @@ impl Geometry {
         let name = if shape.is_point() { self.free_name() } else { String::new() };
         let id = self.next_id;
         self.next_id += 1;
-        self.objects.push(Object { id, name, shape });
+        self.objects.push(Object { id, name, shape, shift: P::default() });
         Ok(id)
     }
 
@@ -388,7 +423,7 @@ impl Geometry {
             .expect("endless names")
     }
 
-    fn distance(value: &Value, p: P) -> f64 {
+    fn distance(&self, value: &Value, p: P) -> f64 {
         match value {
             Value::Point(q) => q.minus(p).length(),
             Value::Straight { .. } => {
@@ -404,7 +439,13 @@ impl Geometry {
                 });
                 if inside { 0.0 } else { f64::INFINITY }
             }
-            Value::Text { at, .. } => at.minus(p).length(),
+            Value::Text { at, text, .. } => {
+                // To the label's box, going by a usual letter's size.
+                let letters = text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
+                let half = P::new(4.0 * letters, 10.0 * text.lines().count() as f64).scaled(self.unit());
+                let d = p.minus(*at);
+                P::new((d.x.abs() - half.x).max(0.0), (d.y.abs() - half.y).max(0.0)).length()
+            }
         }
     }
 
@@ -420,7 +461,7 @@ impl Geometry {
             .iter()
             .filter_map(|o| v.get(&o.id).map(|value| (o.id, value)))
             .filter(|(_, value)| accept(value))
-            .map(|(id, value)| (rank(value), Self::distance(value, touch.at()), id))
+            .map(|(id, value)| (rank(value), self.distance(value, touch.at()), id))
             .filter(|(_, d, _)| *d <= touch.reach)
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
             .map(|(_, _, id)| id)
@@ -438,7 +479,7 @@ impl Geometry {
             .objects
             .iter()
             .filter_map(|o| match v.get(&o.id)? {
-                value @ (Value::Straight { .. } | Value::Circle { .. }) => Some((Self::distance(value, p), o.id)),
+                value @ (Value::Straight { .. } | Value::Circle { .. }) => Some((self.distance(value, p), o.id)),
                 _ => None,
             })
             .filter(|(d, _)| *d <= touch.reach)
@@ -488,6 +529,7 @@ impl Geometry {
                 let free = |p: &Id| matches!(self.shape(*p), Some(Shape::Free { .. }));
                 if points.iter().all(free) { points } else { vec![] }
             }
+            Shape::Distance { .. } | Shape::Size { .. } | Shape::Angle { .. } => vec![id],
             _ => vec![],
         }
     }
@@ -534,8 +576,12 @@ impl Geometry {
                     }
                     Value::Circle { center, radius } => ("circle", vec![*center], *radius),
                     Value::Polygon(p) => ("polygon", p.clone(), 0.0),
-                    Value::Text { at, angle: None, .. } => ("text", vec![*at], 0.0),
+                    Value::Text { angle: None, .. } => ("text", vec![], 0.0),
                     Value::Text { angle: Some(p), .. } => ("angle", p.to_vec(), 0.0),
+                };
+                let label = match value {
+                    Value::Text { at, .. } => Some(*at),
+                    _ => None,
                 };
                 Some(Drawn {
                     id: o.id,
@@ -543,19 +589,20 @@ impl Geometry {
                     text: self.text(o, value),
                     name: o.name.clone(),
                     points,
+                    label,
                     radius,
                     movable: o.shape.is_point() && !self.handles(o.id).is_empty(),
                     chosen: chosen.contains(&o.id),
                 })
             })
             .collect();
-        // Areas at the back, points and texts in front.
+        // Areas at the back, points in front.
         all.sort_by_key(|d| match d.kind {
             "polygon" => 0,
             "angle" => 1,
             "line" | "circle" => 2,
-            "point" => 3,
-            _ => 4,
+            "point" => 4,
+            _ => 3,
         });
         all
     }
@@ -604,7 +651,7 @@ impl Workshop {
             (Tool::Perpendicular | Tool::Parallel, 0) => "Tap a line and a point",
             (Tool::Perpendicular | Tool::Parallel, _) if first_is_point => "Now tap a line",
             (Tool::Perpendicular | Tool::Parallel, _) => "Now tap a point",
-            (Tool::Measure, 0) => "Tap a segment, circle or polygon, or two points",
+            (Tool::Measure, 0) => "Tap a shape, or two points",
             (Tool::Measure, _) => "Tap the second point",
             (Tool::Angle, 0) => "Tap a point on the first side",
             (Tool::Angle, 1) => "Tap the corner of the angle",
@@ -734,7 +781,7 @@ impl Workshop {
     /// What a drag that starts here would move.
     pub fn grab(&mut self, g: &Geometry, touch: Touch) -> Option<Id> {
         let v = g.values();
-        let id = g.find(&v, &touch, |v| !matches!(v, Value::Text { .. }))?;
+        let id = g.find(&v, &touch, |_| true)?;
         if g.handles(id).is_empty() {
             return None;
         }
@@ -748,6 +795,7 @@ impl Workshop {
         let v = g.values();
         let handles = g.handles(id);
         let single = handles == [id];
+        let unit = g.unit();
         for o in g.objects.iter_mut().filter(|o| handles.contains(&o.id)) {
             match &mut o.shape {
                 Shape::Free { at } => *at = if single { touch.snapped(touch.at()) } else { at.plus(by, 1.0) },
@@ -756,7 +804,7 @@ impl Workshop {
                         *t = new;
                     }
                 }
-                _ => {}
+                _ => o.shift = o.shift.plus(by, 1.0 / unit),
             }
         }
     }
@@ -984,6 +1032,31 @@ mod tests {
         }
         close(b.point("A"), 2.0, 3.0);
         close(b.point("B"), 5.4, 5.4);
+    }
+
+    /// A label can be moved out of the way. It stays with its object, and
+    /// tapping it removes the measurement.
+    #[test]
+    fn labels_can_be_dragged_and_deleted() {
+        let mut b = Board::new();
+        b.tap(Tool::Polygon, &[(0.0, 0.0), (6.0, 0.0), (0.0, 6.0), (0.0, 0.0)]);
+        b.tap(Tool::Angle, &[(6.0, 0.0), (0.0, 0.0), (0.0, 6.0)]);
+        let label = |b: &Board| b.w.drawn(&b.g).into_iter().find_map(|d| d.label).unwrap();
+        let first = label(&b);
+        assert!(first.x > 0.5 && (first.x - first.y).abs() < 1e-12, "{first:?}");
+        assert!(b.drag((first.x, first.y), (first.x - 4.0, first.y)));
+        let moved = label(&b);
+        assert!((moved.x - first.x + 4.0).abs() < 1e-12 && moved.y == first.y);
+        close(b.point("A"), 0.0, 0.0);
+        assert!(b.drag((2.5, 2.5), (3.5, 2.5)), "the polygon");
+        assert!((label(&b).x - moved.x - 1.0).abs() < 1e-12, "the label comes along");
+        let at = label(&b);
+        b.tap(Tool::Delete, &[(at.x, at.y)]);
+        assert_eq!((b.count("angle"), b.count("polygon")), (0, 1));
+        // A straight angle has no inside; its label still has a place.
+        b.tap(Tool::Angle, &[(-8.0, -8.0), (0.0, -8.0), (8.0, -8.0)]);
+        assert_eq!(b.texts(), ["180°"]);
+        assert!(label(&b).x.abs() < 1e-9 && label(&b).y.is_finite());
     }
 
     #[test]

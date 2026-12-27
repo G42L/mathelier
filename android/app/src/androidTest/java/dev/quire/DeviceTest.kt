@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -244,6 +245,18 @@ class DeviceTest {
         tapPlane(model, 0.5 to -0.25, 1.0 to 5.0)
         assertEquals(before + 2, onMain { model.geometry.objects.size })
         tool("Move")
+        // Move the label with the area out of the way.
+        val v = onMain { model.geometry.view }
+        val (left, top) = onMain { model.geometry.objects.first { it.text.startsWith("area") }.label!! }
+        compose.onNodeWithContentDescription("Drawing", substring = true).performTouchInput {
+            val from = Offset(
+                ((left - v.xmin) / v.width * width).toFloat(),
+                ((v.ymax - top) / v.height * height).toFloat(),
+            )
+            swipe(from, from + Offset(width * 0.2f, height * 0.25f), 300)
+        }
+        compose.waitForIdle()
+        assertTrue(onMain { model.geometry.objects.first { it.text.startsWith("area") }.label!!.second } < top - 5)
         screenshot("device-geometry")
     }
 

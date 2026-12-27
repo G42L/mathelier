@@ -35,12 +35,12 @@ These are real screens, drawn by the app's own tests.
   </tr>
   <tr>
     <th>3D graphs</th>
-    <th>Results</th>
+    <th>Geometry</th>
     <th>Formula editor</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/surfaces.png" width="250" alt="Two surfaces that cut each other"></td>
-    <td align="center"><img src="docs/images/results.png" width="250" alt="Exact results as formulas"></td>
+    <td align="center"><img src="docs/images/geometry.png" width="250" alt="A right angle in a semicircle, with measurements"></td>
     <td align="center"><img src="docs/images/editor.png" width="250" alt="Typing an integral"></td>
   </tr>
 </table>
@@ -56,6 +56,10 @@ These are real screens, drawn by the app's own tests.
   Drag to move, pinch to zoom, tap a curve to trace it.
 - **3D graphs** of `z = f(x, y)`. Drag to turn, use two fingers to move and
   zoom, tap a surface to read a point. The height adjusts to the surfaces.
+- **Geometry:** points, segments, lines, circles and polygons, midpoints,
+  perpendiculars, parallels, perpendicular bisectors and crossings. Drag a point
+  and everything built on it follows, with live lengths, areas and angles. Drag a
+  label if it is in the way.
 - **Sliders** for the variables a graph uses.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
@@ -84,7 +88,7 @@ inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
 
 | Path | Role |
 |---|---|
-| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, 3D renderer |
+| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, 3D renderer, geometry |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
@@ -134,6 +138,8 @@ process: `cd android && ../scripts/device-test.sh`. To refresh the pictures abov
 - One document; no import or export yet.
 - Graphs are functions of `x`, or of `x` and `y`: no parametric, polar or
   implicit ones yet.
+- Geometry: at most 400 objects. Its measurements are decimal numbers and can't be
+  used in the calculator yet.
 - A jump in a surface, such as in `floor(x)`, is drawn as a steep wall.
 - Features narrower than about a pixel can be missed.
 - On Android, Giac has no permissions and no access to the app's files. The

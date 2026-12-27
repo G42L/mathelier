@@ -16,7 +16,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
       - run: scripts/fetch-giac.sh
       - name: Install Android packages
         run: >
@@ -74,8 +73,7 @@ jobs:
           else
             echo "::warning::No DEBUG_KEYSTORE secret: uninstall the old app before installing this one."
           fi
-      # Maven Central sometimes refuses GitHub's machines, so keep what was
-      # downloaded, even if a later step fails.
+      # Maven Central sometimes refuses GitHub's machines, so keep the downloads.
       - uses: actions/cache/restore@v4
         id: gradle
         with:
@@ -83,12 +81,11 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
             ~/.m2/repository
-          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}-${{ github.run_id }}
-          restore-keys: gradle-
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}
       - run: ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest -Pbuild=${{ github.run_number }}
         working-directory: android
       - uses: actions/cache/save@v4
-        if: ${{ !cancelled() && !steps.gradle.outputs.cache-hit && steps.gradle.outputs.cache-matched-key == '' }}
+        if: steps.gradle.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -147,16 +144,9 @@ jobs:
             android/app/build/reports/androidTests
             android/device.log
           if-no-files-found: ignore
-      - name: Repeat the screen tests
-        if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
-        working-directory: android
-        run: |
-          for i in $(seq 1 10); do ./gradlew testDebugUnitTest --rerun -q > r.log 2>&1 && echo "ROUND $i ok" || { echo "ROUND $i bad"; grep -v "^w:" r.log | head -30; ls app/hs_err* && break; }; done; true
-      - name: Crash report for review
-        if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
-        run: |
-          find android -name 'hs_err*' | head -1 | xargs -r sed -n '1,140p'
-          find android/app/build/test-results -type f | head
+      - name: Show the crash report if a test process died
+        if: ${{ failure() }}
+        run: find android -name 'hs_err*' | head -1 | xargs -r head -200
       - name: Screenshots for review
         if: ${{ !cancelled() && github.ref == 'refs/heads/geometry' }}
         run: |

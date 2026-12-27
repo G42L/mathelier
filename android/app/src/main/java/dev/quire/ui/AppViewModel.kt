@@ -373,8 +373,8 @@ class AppViewModel @JvmOverloads constructor(
         geometryChanged()
     }
 
-    fun changeGeometryView(view: GraphView) {
-        core.geometryView(view)
+    fun changeGeometryView(view: GraphView, width: Double? = null) {
+        core.geometryView(view, width)
         geometryChanged()
     }
 

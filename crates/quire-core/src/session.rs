@@ -54,7 +54,8 @@ enum Request {
     GeometryDrag { id: u64, touch: Touch, by: P },
     GeometryUndo,
     GeometryClear,
-    GeometryView { view: View },
+    /// `width` is that of the screen in dp, if it changed.
+    GeometryView { view: View, width: Option<f64> },
     Features { kind: FeatureSet },
     /// Formula for a line of text.
     Render { text: String },
@@ -201,7 +202,10 @@ impl Session {
                 self.workshop.clear(&mut self.document.geometry);
                 return Ok(Value::Null);
             }
-            Request::GeometryView { view } => {
+            Request::GeometryView { view, width } => {
+                if let Some(width) = width.filter(|w| *w > 0.0) {
+                    self.document.geometry.width = width;
+                }
                 if view.is_valid() {
                     self.document.geometry.view = view;
                 }

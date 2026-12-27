@@ -303,6 +303,7 @@ class Core {
                     text = it.getString("text"),
                     name = it.getString("name"),
                     points = points.map { p -> p.getDouble("x") to p.getDouble("y") },
+                    label = it.optJSONObject("label")?.let { p -> p.getDouble("x") to p.getDouble("y") },
                     radius = it.getDouble("radius"),
                     movable = it.getBoolean("movable"),
                     chosen = it.getBoolean("chosen"),
@@ -325,7 +326,10 @@ class Core {
     }
     fun geometryUndo() = run { call("geometry_undo") }
     fun geometryClear() = run { call("geometry_clear") }
-    fun geometryView(view: GraphView) = run { call("geometry_view", "view" to view.toJson()) }
+    /** [width] is that of the screen in dp, if it changed. */
+    fun geometryView(view: GraphView, width: Double?) = run {
+        call("geometry_view", "view" to view.toJson(), "width" to (width ?: JSONObject.NULL))
+    }
 
     private fun json(t: Touch) = JSONObject().put("x", t.x).put("y", t.y).put("reach", t.reach).put("grid", t.grid)
 

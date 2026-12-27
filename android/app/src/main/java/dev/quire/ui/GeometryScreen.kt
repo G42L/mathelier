@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -51,8 +52,6 @@ import dev.quire.core.GraphView
 import dev.quire.core.Touch
 import kotlin.math.PI
 import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val GeometryTool.icon: ImageVector
     get() = when (this) {
@@ -148,6 +147,7 @@ private fun GeometryCanvas(model: AppViewModel) {
         chosen = curveColor(4),
         paper = scheme.surface,
     )
+    val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val small = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurfaceVariant)
     val label = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface, fontWeight = FontWeight.Medium)
@@ -161,7 +161,8 @@ private fun GeometryCanvas(model: AppViewModel) {
                     val v = model.geometry.view
                     val half = v.width / 2 * size.height / size.width
                     val middle = (v.ymin + v.ymax) / 2
-                    model.changeGeometryView(v.copy(ymin = middle - half, ymax = middle + half))
+                    val width = size.width / density.density
+                    model.changeGeometryView(v.copy(ymin = middle - half, ymax = middle + half), width.toDouble())
                 }
             }
             .semantics {
@@ -173,7 +174,13 @@ private fun GeometryCanvas(model: AppViewModel) {
     ) {
         val map = Mapping(geometry.view, size.width, size.height)
         drawAxes(map, measurer, small, scheme.outlineVariant, scheme.outline)
-        for (o in geometry.objects) drawObject(o, map, palette, measurer, label)
+        // Points are in front, so a label never hides one.
+        val (points, others) = geometry.objects.partition { it.kind == DrawnKind.Point }
+        for (o in others) drawObject(o, map, palette, measurer, label)
+        for (o in others) o.label?.let { (x, y) ->
+            note(o.text, Offset(map.px(x), map.py(y)), palette, measurer, label)
+        }
+        for (o in points) drawObject(o, map, palette, measurer, label)
     }
 }
 
@@ -200,8 +207,8 @@ private fun DrawScope.drawObject(o: Drawn, map: Mapping, p: Palette, measurer: T
             drawCircle(if (o.movable) p.movable else p.fixed, radius, c)
             drawText(measurer.measure(o.name, label), topLeft = c + Offset(8.dp.toPx(), -24.dp.toPx()))
         }
-        DrawnKind.Text -> note(o.text, at(0) + Offset(0f, 18.dp.toPx()), p, measurer, label)
-        DrawnKind.Angle -> angle(o, at(0), at(1), at(2), p, measurer, label)
+        DrawnKind.Text -> Unit
+        DrawnKind.Angle -> angle(at(0), at(1), at(2), o.text == "90°", p.angle)
     }
 }
 
@@ -219,23 +226,10 @@ private fun DrawScope.note(text: String, center: Offset, p: Palette, measurer: T
     drawText(measured, topLeft = corner)
 }
 
-private fun DrawScope.angle(
-    o: Drawn,
-    a: Offset,
-    corner: Offset,
-    c: Offset,
-    p: Palette,
-    measurer: TextMeasurer,
-    label: TextStyle,
-) {
-    fun direction(to: Offset) = (atan2(to.y - corner.y, to.x - corner.x) * 180 / PI).toFloat()
-    val from = direction(a)
-    var sweep = direction(c) - from
-    if (sweep > 180) sweep -= 360
-    if (sweep < -180) sweep += 360
+private fun DrawScope.angle(a: Offset, corner: Offset, c: Offset, right: Boolean, color: Color) {
     val radius = 26.dp.toPx()
     val stroke = Stroke(2.dp.toPx())
-    if (o.text == "90°") {
+    if (right) {
         fun arm(to: Offset) = (to - corner) / (to - corner).getDistance() * (radius * 0.6f)
         val u = corner + arm(a)
         val v = corner + arm(c)
@@ -244,17 +238,18 @@ private fun DrawScope.angle(
             lineTo(u.x + v.x - corner.x, u.y + v.y - corner.y)
             lineTo(v.x, v.y)
         }
-        drawPath(square, p.angle, style = stroke)
-    } else {
-        val box = Size(2 * radius, 2 * radius)
-        val topLeft = corner - Offset(radius, radius)
-        drawArc(p.angle.copy(alpha = 0.2f), from, sweep, true, topLeft, box)
-        drawArc(p.angle, from, sweep, false, topLeft, box, style = stroke)
+        drawPath(square, color, style = stroke)
+        return
     }
-    val middle = (from + sweep / 2) * PI / 180
-    val away = 48.dp.toPx()
-    val at = corner + Offset((away * cos(middle)).toFloat(), (away * sin(middle)).toFloat())
-    note(o.text, at, p, measurer, label)
+    fun direction(to: Offset) = (atan2(to.y - corner.y, to.x - corner.x) * 180 / PI).toFloat()
+    val from = direction(a)
+    var sweep = direction(c) - from
+    if (sweep > 180) sweep -= 360
+    if (sweep < -180) sweep += 360
+    val box = Size(2 * radius, 2 * radius)
+    val topLeft = corner - Offset(radius, radius)
+    drawArc(color.copy(alpha = 0.2f), from, sweep, true, topLeft, box)
+    drawArc(color, from, sweep, false, topLeft, box, style = stroke)
 }
 
 /**

@@ -26,6 +26,8 @@ data class Drawn(
     val text: String,
     val name: String,
     val points: List<Pair<Double, Double>>,
+    /** Where the text of a measurement goes. */
+    val label: Pair<Double, Double>?,
     val radius: Double,
     val movable: Boolean,
     /** Part of the construction in progress. */
