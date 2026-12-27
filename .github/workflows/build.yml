@@ -128,8 +128,3 @@ jobs:
             android/app/build/reports/androidTests
             android/device.log
           if-no-files-found: ignore
-      - name: Screenshots for review
-        if: ${{ !cancelled() && github.ref == 'refs/heads/surfaces' }}
-        run: |
-          for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done
-          find android/app/build/outputs/connected_android_test_additional_output -name 'device-surfaces.png' | while read -r f; do echo "PNG x/$(basename "$f")"; base64 -w 4000 "$f"; done

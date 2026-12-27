@@ -6,7 +6,7 @@ An open-source CAS graphing calculator for Android. Symbolic answers come from
 [Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
 analysis are written in Rust.
 
-![Typing a formula, graphs and statistics](docs/images/overview.png)
+![Typing a formula, 3D graphs and statistics](docs/images/overview.png)
 
 These are real screens, drawn by the app's own tests.
 
@@ -121,7 +121,8 @@ Android 8 or later is needed, on a 64-bit ARM or Intel processor.
 The screen tests run Giac in the test process. The tests in `src/androidTest`
 run the installed app on a device or emulator, with Giac in its isolated
 process: `cd android && ../scripts/device-test.sh`. To refresh the pictures above, copy
-`android/app/build/screenshots` to `docs/images`.
+`android/app/build/screenshots` to `docs/images`. The 3D picture comes from
+`emulator-results`, because the simulator swaps red and blue there.
 
 ## Known limits
 
