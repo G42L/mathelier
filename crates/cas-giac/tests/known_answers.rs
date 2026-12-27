@@ -1,0 +1,95 @@
+use cas_core::{CasEngine, CasError, Evaluation};
+use cas_giac::GiacEngine;
+use std::time::Duration;
+
+fn eval(input: &str) -> Result<Evaluation, CasError> {
+    GiacEngine.evaluate(input, Duration::from_secs(10))
+}
+
+fn number(input: &str) -> f64 {
+    let v = eval(input).unwrap_or_else(|e| panic!("{input}: {e}"));
+    let text = v.approx.unwrap_or(v.exact);
+    text.parse().unwrap_or_else(|_| panic!("{input} gave {text}"))
+}
+
+/// Answers are compared by asking whether the difference simplifies to 0,
+/// because several forms of the same result are correct.
+#[test]
+fn symbolic_answers() {
+    for (input, expected) in [
+        ("integrate(x*sin(x),x)", "sin(x)-x*cos(x)"),
+        ("integrate(1/(x^4+1),x,0,inf)", "pi*sqrt(2)/4"),
+        ("integrate(exp(-x^2),x,-inf,inf)", "sqrt(pi)"),
+        ("diff(x^x,x)", "x^x*(ln(x)+1)"),
+        ("limit((1+1/n)^n,n,inf)", "e"),
+        ("limit(sin(x)/x,x,0)", "1"),
+        ("sum(1/k^2,k,1,inf)", "pi^2/6"),
+        ("factor(x^4-1)", "(x-1)*(x+1)*(x^2+1)"),
+        ("det([[1,2],[3,4]])", "-2"),
+        ("sqrt(8)", "2*sqrt(2)"),
+    ] {
+        let difference = format!("simplify(({input})-({expected}))");
+        assert_eq!(eval(&difference).unwrap().exact, "0", "{input}");
+    }
+}
+
+#[test]
+fn unevaluated_integrals_do_not_hide_as_answers() {
+    let v = eval("integrate(x*sin(x),x)").unwrap();
+    assert!(!v.exact.contains("integrate"), "{}", v.exact);
+}
+
+/// Checks Giac's definite integrals against Simpson's rule written in Rust,
+/// so an error in Giac cannot confirm itself.
+#[test]
+fn integrals_match_independent_quadrature() {
+    fn simpson(f: fn(f64) -> f64, a: f64, b: f64) -> f64 {
+        let n = 2000;
+        let h = (b - a) / n as f64;
+        let inner: f64 = (1..n)
+            .map(|i| f(a + i as f64 * h) * if i % 2 == 1 { 4.0 } else { 2.0 })
+            .sum();
+        (f(a) + inner + f(b)) * h / 3.0
+    }
+    let cases: [(&str, fn(f64) -> f64, f64, f64); 7] = [
+        ("x*sin(x)", |x| x * x.sin(), 0.0, 3.0),
+        ("x^2*exp(-x)", |x| x * x * (-x).exp(), 0.0, 4.0),
+        ("1/(x^3+1)", |x| 1.0 / (x.powi(3) + 1.0), 0.0, 2.0),
+        ("ln(x)^2", |x| x.ln().powi(2), 1.0, 5.0),
+        ("sin(x)^3*cos(x)^2", |x| x.sin().powi(3) * x.cos().powi(2), 0.0, 2.0),
+        ("atan(x)", |x| x.atan(), 0.0, 1.0),
+        ("sqrt(4-x^2)", |x| (4.0 - x * x).sqrt(), 0.0, 1.0),
+    ];
+    for (text, f, a, b) in cases {
+        let giac = number(&format!("integrate({text},x,{a},{b})"));
+        let ours = simpson(f, a, b);
+        assert!((giac - ours).abs() < 1e-8, "{text}: Giac {giac}, Simpson {ours}");
+    }
+}
+
+#[test]
+fn decimals_appear_only_when_useful() {
+    assert_eq!(eval("1+1").unwrap().approx, None);
+    assert_eq!(eval("x+1").unwrap().approx, None);
+    assert!((number("pi*sqrt(2)/4") - 1.110720734539).abs() < 1e-9);
+}
+
+#[test]
+fn big_integers_are_exact() {
+    assert_eq!(eval("2^100").unwrap().exact, "1267650600228229401496703205376");
+}
+
+#[test]
+fn variables_persist() {
+    eval("quire_a:=3").unwrap();
+    assert_eq!(eval("quire_a^2+1").unwrap().exact, "10");
+}
+
+#[test]
+fn errors_are_reported() {
+    for bad in ["2+", "sin(", "x*)3", "3 4"] {
+        assert!(matches!(eval(bad), Err(CasError::Syntax(_))), "{bad}");
+    }
+    assert!(matches!(eval("0/0"), Err(CasError::Evaluation(_))));
+    assert_eq!(eval("1+1").unwrap().exact, "2", "engine still usable after errors");
+}

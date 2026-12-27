@@ -1,0 +1,12 @@
+[package]
+name = "cas-giac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+links = "giacbridge"
+
+[dependencies]
+cas-core.workspace = true
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }
