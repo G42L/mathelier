@@ -49,15 +49,25 @@ fn main() {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     let android = os == "android";
     let prebuilt = match (os.as_str(), arch.as_str()) {
-        ("android", "aarch64") => "android/aarch64",
-        ("linux", "x86_64") => "linux/x86-64",
-        _ => panic!("no prebuilt GMP/MPFR for {os}/{arch}; supported: android/aarch64, linux/x86_64"),
+        ("android", "aarch64") => giac.join("src/jni/prebuilt/android/aarch64"),
+        ("android", "x86_64") => manifest.join("../../third_party/gmp-android-x86_64/lib"),
+        ("linux", "x86_64") => giac.join("src/jni/prebuilt/linux/x86-64"),
+        _ => panic!("no GMP/MPFR for {os}/{arch}; supported: Android on aarch64 and x86_64, Linux on x86_64"),
+    };
+    assert!(
+        prebuilt.join("libmpfr.a").exists(),
+        "GMP and MPFR not found in {}. Run scripts/build-gmp-x86_64.sh first.",
+        prebuilt.display()
+    );
+    let android_headers = match arch.as_str() {
+        "aarch64" => giac.join("src/giac/headers/android/arm-v8"),
+        _ => manifest.join("../../third_party/gmp-android-x86_64/include"),
     };
 
     let configure = |b: &mut cc::Build| {
         // The Android GMP/MPFR headers must win over the generic ones.
         if android {
-            b.include(giac.join("src/giac/headers/android/arm-v8")).define("NO_BSD", None);
+            b.include(&android_headers).define("NO_BSD", None);
         }
         b.include(giac.join("src/giac/headers"))
             .opt_level(2)
@@ -77,7 +87,7 @@ fn main() {
     // flags must match, because they change the layout of Giac's classes.
     let mut flags = vec!["-std=c++11".to_string(), "-fpermissive".into(), "-w".into()];
     if android {
-        flags.push(format!("-I{}", giac.join("src/giac/headers/android/arm-v8").display()));
+        flags.push(format!("-I{}", android_headers.display()));
         flags.push("-DNO_BSD".into());
     }
     flags.push(format!("-I{}", giac.join("src/giac/headers").display()));
@@ -100,7 +110,7 @@ fn main() {
     configure(&mut font);
     font.file(cpp.join("freeglut_stroke_roman.c")).compile("giacfont");
 
-    println!("cargo:rustc-link-search=native={}", giac.join("src/jni/prebuilt").join(prebuilt).display());
+    println!("cargo:rustc-link-search=native={}", prebuilt.display());
     println!("cargo:rustc-link-lib=static=mpfr");
     println!("cargo:rustc-link-lib=static=gmp");
     if android {

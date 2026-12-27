@@ -1,0 +1,206 @@
+package dev.quire
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.quire.cas.CasClient
+import dev.quire.core.Model
+import dev.quire.core.Outcome
+import dev.quire.ui.AppViewModel
+import dev.quire.ui.MainActivity
+import dev.quire.ui.Screen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * The installed app on real Android, with Giac in its isolated process. The
+ * tests in `src/test` can't cover that.
+ */
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val model get() = ViewModelProvider(compose.activity)[AppViewModel::class.java]
+
+    @Before
+    fun startEmpty() = onMain {
+        model.clearHistory()
+        model.document.definitions.forEach { model.deleteDefinition(it.name) }
+        model.document.plots.forEach { model.deletePlot(it.id) }
+        model.document.scatters.forEach { model.deleteScatter(it.id) }
+        model.clearTable()
+        model.openScreen(Screen.Calculator)
+    }
+
+    private fun <T> onMain(action: () -> T): T {
+        var result: Result<T>? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(action) }
+        return result!!.getOrThrow()
+    }
+
+    private fun press(vararg keys: String) {
+        for (key in keys) compose.onNode(hasContentDescription(key) and hasClickAction()).performClick()
+    }
+
+    /** Runs a line and returns how long it took. */
+    private fun calculate(line: String): Long {
+        val start = SystemClock.elapsedRealtime()
+        onMain { model.submit(line) }
+        compose.waitUntil(30_000) { !onMain { model.running } }
+        return (SystemClock.elapsedRealtime() - start).also { Log.i(TAG, "$line took $it ms") }
+    }
+
+    private fun last(): Outcome = onMain { model.document.history.last().outcome }
+
+    private fun assertResult(expected: String) = assertEquals(expected, (last() as? Outcome.Value)?.exact ?: last())
+
+    private fun screenshot(name: String) {
+        compose.waitForIdle()
+        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun keypadToGiacAndBack() {
+        press("1", "Plus", "1", "Enter")
+        compose.waitUntil(30_000) { onMain { model.document.history.isNotEmpty() && !model.running } }
+        assertResult("2")
+        calculate("integrate(x*sin(x),x)")
+        assertResult("-x*cos(x)+sin(x)")
+        calculate("2^100")
+        assertResult("1267650600228229401496703205376")
+        calculate("evalf(pi,30)")
+        assertTrue("${last()}", (last() as Outcome.Value).exact.startsWith("3.14159265358979323846"))
+        screenshot("device-calculator")
+    }
+
+    /** Only killing Giac's process ends this; the app must not go with it. */
+    @Test
+    fun anEndlessCalculationIsStopped() {
+        calculate("a:=5")
+        calculate("f(x):=f(x+1)")
+        val time = calculate("f(1)")
+        assertTrue("${last()}", (last() as Outcome.Error).message.contains("time limit"))
+        assertTrue("took $time ms", time in 9_000..16_000)
+        calculate("a+1")
+        assertResult("6")
+        screenshot("device-stopped")
+    }
+
+    @Test
+    fun stopWorksAtOnce() {
+        calculate("f(x):=f(x+1)")
+        onMain { model.submit("f(1)") }
+        compose.waitForIdle()
+        SystemClock.sleep(1_500)
+        assertTrue(onMain { model.running })
+        val start = SystemClock.elapsedRealtime()
+        onMain { model.stop() }
+        compose.waitUntil(5_000) { !onMain { model.running } }
+        assertTrue(SystemClock.elapsedRealtime() - start < 2_000)
+        calculate("1+1")
+        assertResult("2")
+    }
+
+    /** Several kills in a row: Android must not refuse to start the service. */
+    @Test
+    fun giacSurvivesRepeatedKills() = runBlocking {
+        withContext(Dispatchers.Main) {
+            val cas = CasClient(compose.activity)
+            repeat(5) {
+                val stuck = async { cas.evaluate(listOf("f(x):=f(x+1)"), "f(1)") }
+                delay(700)
+                cas.stop()
+                assertTrue(stuck.await().contains("Stopped"))
+                assertTrue(cas.evaluate(emptyList(), "2*3").contains("\"6\""))
+            }
+            cas.close()
+        }
+    }
+
+    /** The sandbox: Giac may not read the app's files or any others. */
+    @Test
+    fun giacCannotReadFiles() {
+        val secret = File(compose.activity.filesDir, "secret.txt").apply { writeText("12345") }
+        calculate("read(\"${secret.path}\")")
+        assertFalse("${last()}", last().toString().contains("12345"))
+        secret.delete()
+    }
+
+    @Test
+    fun graphsAndData() {
+        calculate("a:=2")
+        calculate("f(x):=a*sin(x)")
+        onMain {
+            model.plotFromCalculator("f(x)")
+            model.addPlot("diff(f(x),x)")
+        }
+        compose.waitUntil(30_000) { onMain { model.document.plots.none { it.needsCas } } }
+        assertTrue(onMain { model.document.plots.all { it.error == null } })
+        screenshot("device-graphs")
+
+        onMain {
+            model.openScreen(Screen.Data)
+            model.paste("1\t2.1\n2\t3.9\n3\t6.2\n4\t8.1")
+            model.setUpColumn(1, "weight", "")
+        }
+        compose.waitUntil(30_000) { onMain { model.table[1].name == "weight" } }
+        screenshot("device-table")
+        calculate("mean(weight)")
+        assertResult("5.075")
+        onMain { model.showData(0, 1, Model.Linear) }
+        screenshot("device-fit")
+    }
+
+    @Test
+    fun workSurvivesARestart() {
+        calculate("k:=42")
+        val before = onMain { model.document }
+        compose.activityRule.scenario.recreate()
+        assertEquals(before, onMain { model.document })
+        onMain { model.save() }
+        val again = onMain { AppViewModel(compose.activity.application) }
+        assertEquals(before, again.document)
+    }
+
+    /** Emulators are slower than phones, so this only catches big mistakes. */
+    @Test
+    fun curvesAreQuick() {
+        onMain {
+            model.addPlot("sin(x)")
+            model.addPlot("tan(x)")
+            model.addPlot("exp(-x^2)*sin(20*x)")
+        }
+        for (plot in onMain { model.document.plots }) {
+            val start = SystemClock.elapsedRealtimeNanos()
+            repeat(20) { model.curve(plot.id, 1080, 1400) }
+            val ms = (SystemClock.elapsedRealtimeNanos() - start) / 20e6
+            Log.i(TAG, "curve ${plot.expr}: $ms ms")
+            assertTrue("${plot.expr}: $ms ms", ms < 40)
+        }
+    }
+
+    private companion object {
+        const val TAG = "QuireTest"
+    }
+}

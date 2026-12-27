@@ -6,3 +6,5 @@ local.properties
 .idea/
 /android/app/src/main/jniLibs/
 /.rustc-version
+/third_party/gmp-android-x86_64
+/android/device.log

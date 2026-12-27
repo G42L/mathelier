@@ -13,8 +13,17 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1
-        versionName = "0.4.1"
-        ndk { abiFilters += "arm64-v8a" }
+        versionName = "0.4.2"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    // One APK for phones and one for emulators on Intel computers.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
     }
     buildFeatures { compose = true }
     testOptions {
@@ -43,6 +52,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.04.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
 
 // Builds libcas_jni.so (Rust + Giac) and libcore_jni.so before the app is packaged.
@@ -50,7 +65,7 @@ val buildRust by tasks.registering(Exec::class) {
     val ndk = androidComponents.sdkComponents.ndkDirectory
     workingDir = rootDir.parentFile
     commandLine(
-        "cargo", "ndk", "-t", "arm64-v8a", "--platform", "26",
+        "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "26",
         "-o", file("src/main/jniLibs").path,
         "build", "--release", "-p", "cas-jni", "-p", "core-jni",
     )

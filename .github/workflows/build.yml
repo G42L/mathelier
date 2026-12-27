@@ -23,7 +23,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
       - run: echo "NDK=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - run: rustup target add aarch64-linux-android
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: rustc --version > .rustc-version
 
       # Compiling Giac takes minutes and it rarely changes. The key covers
@@ -34,16 +34,21 @@ jobs:
         with:
           path: |
             target
+            third_party/gmp-android-x86_64
             ~/.cargo/registry
             ~/.cargo/bin/cargo-ndk
-          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**') }}
+          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/*.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**') }}
       - run: find crates/giac-sys crates/cas-giac crates/cas-core -exec touch -d 2020-01-01 {} +
       - run: command -v cargo-ndk || cargo install cargo-ndk --locked
+
+      - run: scripts/build-gmp-x86_64.sh
+        env:
+          ANDROID_NDK_HOME: ${{ env.NDK }}
 
       - run: cargo test --release --workspace --locked
       - run: cargo build --release -p cas-jni -p core-jni --locked
       - run: >
-          cargo ndk -t arm64-v8a --platform 26
+          cargo ndk -t arm64-v8a -t x86_64 --platform 26
           build --release -p cas-jni -p core-jni --locked
         env:
           ANDROID_NDK_HOME: ${{ env.NDK }}
@@ -52,6 +57,7 @@ jobs:
         with:
           path: |
             target
+            third_party/gmp-android-x86_64
             ~/.cargo/registry
             ~/.cargo/bin/cargo-ndk
           key: ${{ steps.cache.outputs.cache-primary-key }}
@@ -68,7 +74,7 @@ jobs:
           else
             echo "::warning::No DEBUG_KEYSTORE secret: uninstall the old app before installing this one."
           fi
-      - run: ./gradlew testDebugUnitTest assembleDebug -Pbuild=${{ github.run_number }}
+      - run: ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest -Pbuild=${{ github.run_number }}
         working-directory: android
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
@@ -79,5 +85,40 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: quire-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: quire-emulator-apk
+          path: android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+          if-no-files-found: error
+
+      # The installed app on real Android, with Giac in its isolated process.
+      - name: Allow hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          working-directory: android
+          script: ../scripts/device-test.sh ${{ github.run_number }}
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: emulator-results
+          path: |
+            android/app/build/outputs/connected_android_test_additional_output
+            android/app/build/reports/androidTests
+            android/device.log
+          if-no-files-found: ignore
+      - name: Screenshots for review
+        if: ${{ !cancelled() && github.ref == 'refs/heads/emulator' }}
+        run: |
+          find android/app/build/outputs/connected_android_test_additional_output -name '*.png' | while read -r f; do echo "PNG $f"; base64 -w 4000 "$f"; done
