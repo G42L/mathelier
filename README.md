@@ -43,6 +43,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/geometry.png" width="250" alt="A right angle in a semicircle, with measurements"></td>
     <td align="center"><img src="docs/images/editor.png" width="250" alt="Typing an integral"></td>
   </tr>
+  <tr>
+    <th>Python</th>
+    <th>Mistakes in scripts</th>
+    <th></th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/python.png" width="250" alt="A Python script with printed lines and a curve"></td>
+    <td align="center"><img src="docs/images/python-error.png" width="250" alt="An error message and the marked line"></td>
+    <td></td>
+  </tr>
 </table>
 
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
@@ -69,6 +79,19 @@ These are real screens, drawn by the app's own tests.
 - **Statistics:** histogram, box plot, quartiles and deviations.
 - **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
   with R². On the graph, the curve follows the table.
+- **Python:** write, run and stop scripts. They can ask questions with
+  `input()`, import each other, and use modules such as `math`, `random`,
+  `statistics`, `fractions` and `decimal`. Afterwards, type lines at `>>>` to
+  look into their variables. `from quire import *` adds:
+
+  | | |
+  |---|---|
+  | `get("a")` | a variable, or a column of the table by name or letter, as a list |
+  | `put("a", 5)` | stores a number or a list of numbers in the calculator |
+  | `plot(y)`, `plot(x, y)`, `scatter(x, y)` | a line through points, or points |
+  | `graph(f, -5, 5)` | the curve of a function |
+  | `show()` | finishes a picture and starts the next one |
+
 - Hold an icon to see its name.
 - Everything is saved automatically.
 
@@ -80,11 +103,16 @@ multiplies: `2(x+1)`.
 
     Compose UI -> document, plotter, analysis (Rust, in the app)
                -> CasService (process :cas) -> JNI -> Rust -> Giac
+               -> PythonService (process :python) -> JNI -> RustPython
 
 The document owns every definition and sends Giac the ones a calculation needs.
 Giac keeps nothing, so its process can be killed at any time without losing
 work. It is asked to stop after 10 seconds and killed 2 seconds later. Some
 inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
+
+Scripts have no time limit. **Stop** kills their process, which always works.
+They run without permissions, and the interpreter is built without access to
+files, network or processes.
 
 | Path | Role |
 |---|---|
@@ -93,6 +121,7 @@ inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
 | `crates/cas-jni` | `libcas_jni.so`, Giac for the `:cas` process |
+| `crates/quire-python`, `crates/python-jni` | Python for the `:python` process, on [RustPython](https://rustpython.github.io) |
 | `crates/cas-worker` | The same process isolation on desktop, for tests |
 | `android/` | Kotlin/Compose app |
 
@@ -119,7 +148,7 @@ Android 8 or later is needed, on a 64-bit ARM or Intel processor.
 **Tests** (x86-64 Linux). The first build compiles Giac, which takes minutes.
 
     cargo test --release --workspace
-    cargo build --release -p cas-jni -p core-jni
+    cargo build --release -p cas-jni -p core-jni -p python-jni
     cd android && ./gradlew testDebugUnitTest
 
 The screen tests run Giac in the test process. The tests in `src/androidTest`
@@ -140,6 +169,9 @@ process: `cd android && ../scripts/device-test.sh`. To refresh the pictures abov
   implicit ones yet.
 - Geometry: at most 400 objects. Its measurements are decimal numbers and can't be
   used in the calculator yet.
+- Python: scripts can't use files, the network, threads or packages such as
+  NumPy. RustPython is about 3 to 4 times slower than standard Python. Functions
+  defined in the calculator can't be called from a script yet.
 - A jump in a surface, such as in `floor(x)`, is drawn as a steep wall.
 - Features narrower than about a pixel can be missed.
 - On Android, Giac has no permissions and no access to the app's files. The
@@ -150,4 +182,5 @@ process: `cd android && ../scripts/device-test.sh`. To refresh the pictures abov
 
 GPL-3.0-or-later. Giac is by Bernard Parisse and contributors, built from
 GeoGebra's repository at the revision pinned in `scripts/fetch-giac.sh`. It is
-linked with GMP and MPFR (LGPL). Not affiliated with Texas Instruments.
+linked with GMP and MPFR (LGPL). Scripts run on RustPython (MIT) with parts of
+Python's standard library (PSF licence). Not affiliated with Texas Instruments.

@@ -36,7 +36,7 @@ jobs:
             third_party/gmp-android-x86_64
             ~/.cargo/registry
             ~/.cargo/bin/cargo-ndk
-          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'scripts/build-gmp-x86_64.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**') }}
+          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'scripts/build-gmp-x86_64.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**', 'crates/quire-python/Cargo.toml') }}
       - run: find crates/giac-sys crates/cas-giac crates/cas-core -exec touch -d 2020-01-01 {} +
       - run: command -v cargo-ndk || cargo install cargo-ndk --locked
 
@@ -83,7 +83,7 @@ jobs:
             ~/.m2/repository
           key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/*') }}
           restore-keys: gradle-
-      - run: ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest -Pbuild=${{ github.run_number }}
+      - run: ../scripts/screen-tests.sh -Pbuild=${{ github.run_number }}
         working-directory: android
       - uses: actions/cache/save@v4
         if: steps.gradle.outputs.cache-hit != 'true'
