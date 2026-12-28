@@ -1,0 +1,46 @@
+# The scripts for people who build on a Mac. Slow, so only when they change.
+name: Mac
+on:
+  push:
+    paths: ["scripts/**", ".github/workflows/mac.yml", "android/**.gradle.kts", "crates/giac-sys/build.rs", "crates/cas-giac/build.rs"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  # Apple's processors. GitHub can't run an emulator on these.
+  bundle:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: >
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null || true
+      - run: /bin/bash scripts/bundle_signing.sh
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.keystore
+          RELEASE_KEYSTORE_PASSWORD: throwaway
+      - name: What the script for emulators builds here
+        run: cd android && ./gradlew assembleDebug -Pabis=arm64-v8a && ls app/build/outputs/apk/debug
+
+  # With an emulator that isn't running yet.
+  emulator:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: |
+          TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$TOOLS/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" \
+            platform-tools emulator "system-images;android-30;default;x86_64" > /dev/null || true
+          echo no | "$TOOLS/avdmanager" create avd -n Test_phone -k "system-images;android-30;default;x86_64" -d pixel
+      - run: /bin/bash scripts/build_apk_emu_install.sh
+        env:
+          EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
+      - name: A second time, with the emulator running
+        run: /bin/bash scripts/build_apk_emu_install.sh Test_phone

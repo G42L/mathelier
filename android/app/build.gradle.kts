@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The processors to build for; -Pabis=arm64-v8a saves the time for the other.
+// Google's libraries support more, which have to be left out.
+val abis = (providers.gradleProperty("abis").orNull ?: "arm64-v8a,x86_64").split(",")
+
 android {
     namespace = "io.github.g42l.mathelier"
     compileSdk = 36
@@ -16,9 +20,6 @@ android {
         versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    // The processors that the Rust libraries are built for. Others have to be
-    // left out, although some of Google's libraries support them.
-    val abis = listOf("arm64-v8a", "x86_64")
     if (providers.gradleProperty("bundle").isPresent) {
         // One file with both, for Google Play.
         defaultConfig.ndk.abiFilters += abis
@@ -96,7 +97,7 @@ val buildRust by tasks.registering(Exec::class) {
     val ndk = androidComponents.sdkComponents.ndkDirectory
     workingDir = rootDir.parentFile
     commandLine(
-        "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "26",
+        "cargo", "ndk", *abis.flatMap { listOf("-t", it) }.toTypedArray(), "--platform", "26",
         "-o", file("src/main/jniLibs").path,
         "build", "--release", "-p", "cas-jni", "-p", "core-jni", "-p", "python-jni",
     )

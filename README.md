@@ -147,37 +147,33 @@ attaches these to the run (Actions tab): `mathelier-debug-apk` for phones,
 `emulator-results`. Add a `DEBUG_KEYSTORE` secret, a base64
 debug keystore, so that new versions install over old ones.
 
-**For Google Play:** on a Linux computer with the tools listed below,
+**On your computer,** with Linux or macOS: install [Rust](https://rustup.rs) and
+Android Studio. In its SDK Manager, add SDK platform 36, build tools 36 and NDK
+28.2.13676358. On a Mac, also run `xcode-select --install`.
 
-    scripts/bundle_signing.sh
+| Script | What it does |
+|---|---|
+| `scripts/build_apk_emu_install.sh` | Builds the debug version for your emulator, installs it and starts it. If no emulator is running, it starts one. |
+| `scripts/bundle_signing.sh` | Makes a signing key the first time, then builds, signs and checks the bundle (`.aab`) for the Play Console and the APKs, in `dist/` |
 
-makes a signing key the first time, builds, signs and checks everything, and
-puts the bundle (`.aab`) for the Play Console and the APKs into `dist/`.
+On a Mac you can also double-click the `.command` files with the same names.
+The scripts download what else they need. The first build compiles Giac, which
+takes long.
 
 **Releases on GitHub:** pushing a tag such as `v1.0.0` publishes the APKs, once all tests
 have passed. This needs the signing key, which the script above makes, as the
 secrets `RELEASE_KEYSTORE` (the file in base64) and `RELEASE_KEYSTORE_PASSWORD`:
 
-    base64 -w 0 ~/.mathelier/release.keystore
+    base64 < ~/.mathelier/release.keystore
 
 Keep the file and its password safe and private: without them, nobody can
 publish an update that installs over an earlier version.
 
 After changing dependencies, run `scripts/licences.py`.
 
-**On your computer:** you need Rust (via rustup), Android Studio with SDK 36
-and NDK 28.2.13676358, and JDK 21.
-
-    scripts/fetch-giac.sh
-    export ANDROID_NDK_HOME=.../ndk/28.2.13676358
-    scripts/build-gmp-x86_64.sh    # on Linux
-    rustup target add aarch64-linux-android x86_64-linux-android
-    cargo install cargo-ndk --locked
-    cd android && ./gradlew assembleDebug
-
 Android 8 or later is needed, on a 64-bit ARM or Intel processor.
 
-**Tests** (x86-64 Linux). The first build compiles Giac, which takes minutes.
+**Tests** (x86-64 Linux, JDK 21), after `scripts/fetch-giac.sh`:
 
     cargo test --release --workspace
     cargo build --release -p cas-jni -p core-jni -p python-jni

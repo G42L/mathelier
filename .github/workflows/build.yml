@@ -149,7 +149,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           working-directory: android
-          script: ../scripts/device-test.sh ${{ github.run_number }}
+          script: ../scripts/device-test.sh ${{ github.run_number }} && ../scripts/build_apk_emu_install.sh
       - name: Test on Android 8, the oldest supported
         uses: reactivecircus/android-emulator-runner@v2
         with:

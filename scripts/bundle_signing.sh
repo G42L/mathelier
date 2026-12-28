@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and signs what a release needs, on Linux:
+# Builds and signs what a release needs, on Linux or macOS:
 #
 #   dist/mathelier-<version>-<code>.aab            for the Google Play Console
 #   dist/mathelier-<version>-<code>-phone.apk      to install directly
@@ -13,47 +13,32 @@
 # The signing key is made the first time and kept outside the project. Settings:
 #   RELEASE_KEYSTORE_FILE      where it is (~/.mathelier/release.keystore)
 #   RELEASE_KEYSTORE_PASSWORD  its password (otherwise the script asks)
-#   ANDROID_HOME               the Android SDK (~/Android/Sdk)
+#   ANDROID_HOME               the Android SDK (where Android Studio puts it)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-NDK_VERSION=28.2.13676358
+# shellcheck source=scripts/tools.sh
+. scripts/tools.sh
+
 KEYSTORE=${RELEASE_KEYSTORE_FILE:-$HOME/.mathelier/release.keystore}
 ALIAS=release
 
-fail() { echo "Error: $*" >&2; exit 1; }
-need() { command -v "$1" > /dev/null || fail "$1 is missing. $2"; }
-
 # --- Tools ---
 
-need java "Install JDK 21."
-need keytool "Install JDK 21, not only the runtime."
-need jarsigner "Install JDK 21, not only the runtime."
-need cargo "Install Rust from https://rustup.rs."
-need rustup "Install Rust from https://rustup.rs."
+find_tools arm64-v8a x86_64
+for tool in keytool jarsigner; do
+    need $tool "Install JDK 21, not only the runtime."
+done
 need unzip "Install it with your package manager."
-
-export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
-[ -d "$ANDROID_HOME" ] || fail "no Android SDK in $ANDROID_HOME. Install Android Studio, or set ANDROID_HOME."
-export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION
-[ -d "$ANDROID_NDK_HOME" ] ||
-    fail "NDK $NDK_VERSION is missing. In Android Studio: SDK Manager, SDK Tools, Show Package Details, NDK."
 APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2> /dev/null | sort -V | tail -1)
-[ -n "$APKSIGNER" ] || fail "no Android build tools. Install version 36 in the SDK Manager."
-
-rustup target add aarch64-linux-android x86_64-linux-android
-command -v cargo-ndk > /dev/null || cargo install cargo-ndk --locked
-scripts/fetch-giac.sh
-[ -d third_party/gmp-android-x86_64 ] || scripts/build-gmp-x86_64.sh
+[ -n "$APKSIGNER" ] || fail "no Android build tools. Install version 36 in Android Studio's SDK Manager."
 
 # --- Version ---
 
 if [ $# -gt 0 ]; then
     CODE=$1
 else
-    [ "$(git rev-parse --is-shallow-repository)" = false ] ||
-        fail "this copy of the project has no history. Give a version code: $0 42"
-    CODE=$(git rev-list --count HEAD)
+    CODE=$(commit_count) || fail "this copy of the project has no history. Give a version code: $0 42"
 fi
 [[ $CODE =~ ^[1-9][0-9]{0,8}$ ]] || fail "the version code must be a whole number, not '$CODE'"
 VERSION=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
@@ -62,8 +47,10 @@ VERSION=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kt
 
 # --- Key ---
 
-case "$(realpath -m "$KEYSTORE")" in
-    "$PWD"/*) fail "keep the key outside the project, which is public" ;;
+mkdir -p "$(dirname "$KEYSTORE")"
+KEYSTORE=$(cd "$(dirname "$KEYSTORE")" && pwd -P)/$(basename "$KEYSTORE")
+case $KEYSTORE in
+    "$(pwd -P)"/*) fail "keep the key outside the project, which is public" ;;
 esac
 
 password_from_user() {
@@ -82,7 +69,6 @@ if [ ! -f "$KEYSTORE" ]; then
     fi
     [ ${#RELEASE_KEYSTORE_PASSWORD} -ge 6 ] || fail "the password is too short"
     export RELEASE_KEYSTORE_PASSWORD
-    mkdir -p "$(dirname "$KEYSTORE")"
     (umask 077 && keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -alias "$ALIAS" \
         -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Mathelier" \
         -storepass:env RELEASE_KEYSTORE_PASSWORD)
@@ -95,7 +81,7 @@ elif [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
     RELEASE_KEYSTORE_PASSWORD=$REPLY
 fi
 export RELEASE_KEYSTORE_PASSWORD
-export RELEASE_KEYSTORE_FILE=$(realpath "$KEYSTORE")
+export RELEASE_KEYSTORE_FILE=$KEYSTORE
 export RELEASE_KEY_ALIAS=$ALIAS
 FINGERPRINT=$(keytool -list -v -keystore "$KEYSTORE" -alias "$ALIAS" -storepass:env RELEASE_KEYSTORE_PASSWORD 2> /dev/null |
     sed -n 's/^.*SHA256: *//p' | head -1)
