@@ -148,10 +148,3 @@ jobs:
       - name: Show the crash report if a test process died
         if: ${{ failure() }}
         run: find android -name 'hs_err*' | head -1 | xargs -r head -200
-      - name: Screenshots for review
-        if: ${{ !cancelled() && github.ref == 'refs/heads/python' }}
-        run: |
-          ls -l android/app/build/outputs/apk/debug
-          grep -a "took" android/device.log || true
-          for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done
-          find android/app/build/outputs/connected_android_test_additional_output -name 'device-*.png' | while read -r f; do echo "PNG x/$(basename "$f")"; base64 -w 4000 "$f"; done

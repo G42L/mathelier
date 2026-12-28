@@ -6,7 +6,7 @@ An open-source CAS graphing calculator for Android. Symbolic answers come from
 [Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
 analysis are written in Rust.
 
-![Typing a formula, 3D graphs and statistics](docs/images/overview.png)
+![Typing a formula, 3D graphs and Python](docs/images/overview.png)
 
 These are real screens, drawn by the app's own tests.
 
