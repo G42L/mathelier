@@ -52,6 +52,10 @@ jobs:
           build --release -p cas-jni -p core-jni -p python-jni --locked
         env:
           ANDROID_NDK_HOME: ${{ env.NDK }}
+      - name: Test Giac as ARM phones run it
+        run: scripts/arm-test.sh
+        env:
+          ANDROID_NDK_HOME: ${{ env.NDK }}
       - uses: actions/cache/save@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:

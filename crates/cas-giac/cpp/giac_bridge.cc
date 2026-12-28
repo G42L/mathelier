@@ -12,6 +12,18 @@
 
 #include "giac.h"
 
+#if defined(__ANDROID__) && defined(__aarch64__)
+#include <malloc.h>
+
+// On 64-bit ARM, Android 11 and later marks the top byte of heap addresses and
+// ends processes that lose the mark. Giac keeps addresses in 48 bits, so it
+// always does. This runs before Giac's own constructors. The manifest asks for
+// the same; this also covers the tests, which have no manifest.
+__attribute__((constructor(101))) static void turn_off_pointer_tags() {
+  mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
+}
+#endif
+
 namespace {
 
 struct NullBuffer : std::streambuf {

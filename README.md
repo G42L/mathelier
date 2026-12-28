@@ -218,6 +218,9 @@ process: `cd android && ../scripts/device-test.sh`. To refresh the pictures abov
 `android/app/build/screenshots` to `docs/images`. The 3D picture comes from
 `emulator-results`, because the simulator swaps red and blue there.
 
+`scripts/arm-test.sh` runs the Giac tests as the ARM code that phones use. The
+emulators on GitHub are Intel ones, and some problems only exist on ARM.
+
 After changing dependencies, run `scripts/licences.py`.
 
 ## Known limits
