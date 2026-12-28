@@ -103,6 +103,8 @@ fn there_is_no_way_out() {
         "__import__('_ctypes').dlopen('libc.so.6', 0)",
         "__import__('_posixsubprocess')",
         "__import__('mmap')",
+        "__import__('_thread').start_new_thread(print, (1,))",
+        "__import__('_thread').start_joinable_thread(print)",
         "__import__('os').environ['QUIRE_SECRET']",
     ] {
         let source = format!("try:\n  {attempt}\n  print('GOT OUT')\nexcept Exception as e: print('no')");

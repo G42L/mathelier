@@ -8,8 +8,10 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Without `host_env`, scripts have no files, processes or network.
-rustpython-vm = { version = "=0.6.0", default-features = false, features = ["compiler", "encodings", "freeze-stdlib", "gc", "importlib", "stdio"] }
-rustpython-stdlib = { version = "=0.6.0", default-features = false, features = ["compiler"] }
+# Without `threading`, it needs hundreds of thread-local variables, and Android
+# only has 128.
+rustpython-vm = { version = "=0.6.0", default-features = false, features = ["compiler", "encodings", "freeze-stdlib", "gc", "importlib", "stdio", "threading"] }
+rustpython-stdlib = { version = "=0.6.0", default-features = false, features = ["compiler", "threading"] }
 rustpython-compiler-core = "=0.6.0"
 rustpython-derive = "=0.6.0"
 

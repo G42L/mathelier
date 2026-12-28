@@ -5,6 +5,7 @@ import json
 import sys
 
 import _host
+import _thread
 
 
 class _Stream:
@@ -63,6 +64,14 @@ def _input(prompt="", /):
 def _open(*args, **kwargs):
     raise OSError("scripts have no access to files")
 
+
+def _no_threads(*args, **kwargs):
+    raise RuntimeError("scripts can't start threads")
+
+
+for _name in ("start_new_thread", "start_new", "start_joinable_thread"):
+    if hasattr(_thread, _name):
+        setattr(_thread, _name, _no_threads)
 
 sys.stdout = sys.__stdout__ = _Stream("text")
 sys.stderr = sys.__stderr__ = _Stream("error")
