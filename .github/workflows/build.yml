@@ -1,6 +1,7 @@
 name: build
 on:
   push:
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
   workflow_dispatch:
 
@@ -52,8 +53,10 @@ jobs:
           build --release -p cas-jni -p core-jni -p python-jni --locked
         env:
           ANDROID_NDK_HOME: ${{ env.NDK }}
+      # Only when something changed that Giac depends on: the same key as above.
       - name: Test Giac as ARM phones run it
-        run: scripts/arm-test.sh
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/arm-test.sh && rm -rf target/arm-test
         env:
           ANDROID_NDK_HOME: ${{ env.NDK }}
       - uses: actions/cache/save@v4
@@ -148,6 +151,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The machines for private repositories have little space left.
+      - name: Make space for the emulator
+        run: |
+          sudo rm -rf target/arm-test /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Test on Android 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
