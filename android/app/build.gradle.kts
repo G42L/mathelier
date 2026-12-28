@@ -4,12 +4,12 @@ plugins {
 }
 
 android {
-    namespace = "dev.quire"
+    namespace = "io.github.g42l.mathelier"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "dev.quire"
+        applicationId = "io.github.g42l.mathelier"
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1

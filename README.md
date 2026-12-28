@@ -1,8 +1,14 @@
-<img src="assets/logo.svg" width="96" alt="Quire icon">
+<img src="assets/logo.svg" width="96" alt="Mathelier icon">
 
-# Quire (working title)
+# Mathelier
 
-An open-source CAS graphing calculator for Android. Symbolic answers come from
+**A maths workshop in your pocket:** an open-source CAS graphing calculator for
+Android, with geometry, data and Python. It works offline, without ads or an
+account.
+
+*Mathelier* comes from *math* and *atelier*, the French word for workshop.
+
+Symbolic answers come from
 [Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
 analysis are written in Rust.
 
@@ -82,7 +88,7 @@ These are real screens, drawn by the app's own tests.
 - **Python:** write, run and stop scripts. They can ask questions with
   `input()`, import each other, and use modules such as `math`, `random`,
   `statistics`, `fractions` and `decimal`. Afterwards, type lines at `>>>` to
-  look into their variables. `from quire import *` adds:
+  look into their variables. `from mathelier import *` adds:
 
   | | |
   |---|---|
@@ -123,20 +129,20 @@ files, network or processes.
 
 | Path | Role |
 |---|---|
-| `crates/quire-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, 3D renderer, geometry |
+| `crates/mathelier-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, 3D renderer, geometry |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
 | `crates/cas-jni` | `libcas_jni.so`, Giac for the `:cas` process |
-| `crates/quire-python`, `crates/python-jni` | Python for the `:python` process, on [RustPython](https://rustpython.github.io) |
+| `crates/mathelier-python`, `crates/python-jni` | Python for the `:python` process, on [RustPython](https://rustpython.github.io) |
 | `crates/cas-worker` | The same process isolation on desktop, for tests |
 | `android/` | Kotlin/Compose app |
 
 ## Build
 
 **On GitHub:** every push runs all tests, also in Android emulators, and
-attaches these to the run (Actions tab): `quire-debug-apk` for phones,
-`quire-emulator-apk` for emulators on Intel or AMD computers, `screenshots` and
+attaches these to the run (Actions tab): `mathelier-debug-apk` for phones,
+`mathelier-emulator-apk` for emulators on Intel or AMD computers, `screenshots` and
 `emulator-results`. Add a `DEBUG_KEYSTORE` secret, a base64
 debug keystore, so that new versions install over old ones.
 

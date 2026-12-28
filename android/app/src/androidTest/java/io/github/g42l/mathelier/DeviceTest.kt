@@ -1,0 +1,401 @@
+package io.github.g42l.mathelier
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.g42l.mathelier.cas.CasClient
+import io.github.g42l.mathelier.core.Model
+import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.ui.AppViewModel
+import io.github.g42l.mathelier.ui.MainActivity
+import io.github.g42l.mathelier.ui.Output
+import io.github.g42l.mathelier.ui.Screen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * The installed app on real Android, with Giac in its isolated process. The
+ * tests in `src/test` can't cover that.
+ */
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val model get() = ViewModelProvider(compose.activity)[AppViewModel::class.java]
+
+    @Before
+    fun startEmpty() = onMain {
+        model.clearHistory()
+        model.document.definitions.forEach { model.deleteDefinition(it.name) }
+        model.document.plots.forEach { model.deletePlot(it.id) }
+        model.document.scatters.forEach { model.deleteScatter(it.id) }
+        model.clearTable()
+        model.openScreen(Screen.Calculator)
+    }
+
+    private fun <T> onMain(action: () -> T): T {
+        var result: Result<T>? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(action) }
+        return result!!.getOrThrow()
+    }
+
+    private fun press(vararg keys: String) {
+        for (key in keys) compose.onNode(hasContentDescription(key) and hasClickAction()).performClick()
+    }
+
+    /** Runs a line and returns how long it took. */
+    private fun calculate(line: String): Long {
+        val start = SystemClock.elapsedRealtime()
+        onMain { model.submit(line) }
+        compose.waitUntil(30_000) { !onMain { model.running } }
+        return (SystemClock.elapsedRealtime() - start).also { Log.i(TAG, "$line took $it ms") }
+    }
+
+    private fun last(): Outcome = onMain { model.document.history.last().outcome }
+
+    private fun assertResult(expected: String) = assertEquals(expected, (last() as? Outcome.Value)?.exact ?: last())
+
+    private fun screenshot(name: String) {
+        compose.waitForIdle()
+        // The screen shows a frame a little after the app has drawn it.
+        SystemClock.sleep(1_000)
+        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun keypadToGiacAndBack() {
+        press("1", "Plus", "1", "Enter")
+        compose.waitUntil(30_000) { onMain { model.document.history.isNotEmpty() && !model.running } }
+        assertResult("2")
+        calculate("integrate(x*sin(x),x)")
+        assertResult("-x*cos(x)+sin(x)")
+        calculate("2^100")
+        assertResult("1267650600228229401496703205376")
+        calculate("evalf(pi,30)")
+        assertTrue("${last()}", (last() as Outcome.Value).exact.startsWith("3.14159265358979323846"))
+        screenshot("device-calculator")
+    }
+
+    /** Only killing Giac's process ends this; the app must not go with it. */
+    @Test
+    fun anEndlessCalculationIsStopped() {
+        calculate("a:=5")
+        calculate("f(x):=f(x+1)")
+        val time = calculate("f(1)")
+        assertTrue("${last()}", (last() as Outcome.Error).message.contains("time limit"))
+        assertTrue("took $time ms", time in 9_000..16_000)
+        calculate("a+1")
+        assertResult("6")
+        screenshot("device-stopped")
+    }
+
+    @Test
+    fun stopWorksAtOnce() {
+        calculate("f(x):=f(x+1)")
+        onMain { model.submit("f(1)") }
+        compose.waitForIdle()
+        SystemClock.sleep(1_500)
+        assertTrue(onMain { model.running })
+        val start = SystemClock.elapsedRealtime()
+        onMain { model.stop() }
+        compose.waitUntil(5_000) { !onMain { model.running } }
+        assertTrue(SystemClock.elapsedRealtime() - start < 2_000)
+        calculate("1+1")
+        assertResult("2")
+    }
+
+    /** Several kills in a row: Android must not refuse to start the service. */
+    @Test
+    fun giacSurvivesRepeatedKills() = runBlocking {
+        withContext(Dispatchers.Main) {
+            val cas = CasClient(compose.activity)
+            repeat(5) {
+                val stuck = async { cas.evaluate(listOf("f(x):=f(x+1)"), "f(1)") }
+                delay(700)
+                cas.stop()
+                assertTrue(stuck.await().contains("Stopped"))
+                assertTrue(cas.evaluate(emptyList(), "2*3").contains("\"6\""))
+            }
+            cas.close()
+        }
+    }
+
+    /** The sandbox: Giac may not read the app's files or any others. */
+    @Test
+    fun giacCannotReadFiles() {
+        val secret = File(compose.activity.filesDir, "secret.txt").apply { writeText("12345") }
+        calculate("read(\"${secret.path}\")")
+        assertFalse("${last()}", last().toString().contains("12345"))
+        secret.delete()
+    }
+
+    @Test
+    fun graphsAndData() {
+        calculate("a:=2")
+        calculate("f(x):=a*sin(x)")
+        onMain {
+            model.plotFromCalculator("f(x)")
+            model.addPlot("diff(f(x),x)")
+        }
+        compose.waitUntil(30_000) { onMain { model.document.plots.none { it.needsCas } } }
+        assertTrue(onMain { model.document.plots.all { it.error == null } })
+        screenshot("device-graphs")
+
+        onMain {
+            model.openScreen(Screen.Data)
+            model.paste("1\t2.1\n2\t3.9\n3\t6.2\n4\t8.1")
+            model.setUpColumn(1, "weight", "")
+        }
+        compose.waitUntil(30_000) { onMain { model.table[1].name == "weight" } }
+        screenshot("device-table")
+        calculate("mean(weight)")
+        assertResult("5.075")
+        onMain { model.showData(0, 1, Model.Linear) }
+        screenshot("device-fit")
+    }
+
+    @Test
+    fun surfacesAreDrawn() {
+        onMain {
+            model.openScreen(Screen.Graphs)
+            model.addPlot("x^2/5-y^2/5", surface = true)
+            model.addPlot("1-x/3", surface = true)
+        }
+        // Tests run on their own clock, which has to pass the pause before the
+        // full quality.
+        repeat(5) {
+            SystemClock.sleep(300)
+            compose.mainClock.advanceTimeBy(200)
+        }
+        screenshot("device-surfaces")
+        onMain { model.showSolid(false) }
+
+        val colors = IntArray(9) { -0x1000000 or it * 0x1c1c1c }
+        for ((width, height, smooth) in listOf(Triple(540, 700, 1), Triple(1080, 1400, 2))) {
+            val buffer = java.nio.ByteBuffer.allocateDirect(width * height * 4)
+            val start = SystemClock.elapsedRealtimeNanos()
+            repeat(5) { assertTrue(model.drawSurfaces(colors, width, height, smooth, 2f, buffer) != null) }
+            Log.i(TAG, "surfaces $width x $height, quality $smooth: ${(SystemClock.elapsedRealtimeNanos() - start) / 5e6} ms")
+        }
+    }
+
+    /** Taps points of the plane on the drawing. */
+    private fun tapPlane(model: AppViewModel, vararg at: Pair<Double, Double>) {
+        for ((x, y) in at) {
+            val v = onMain { model.geometry.view }
+            compose.onNodeWithContentDescription("rawing", substring = true).performTouchInput {
+                click(
+                    Offset(
+                        ((x - v.xmin) / v.width * width).toFloat(),
+                        ((v.ymax - y) / v.height * height).toFloat(),
+                    ),
+                )
+            }
+            compose.waitForIdle()
+        }
+    }
+
+    private fun tool(name: String) = compose.onNodeWithContentDescription(name).performClick()
+
+    @Test
+    fun geometryByTouch() {
+        onMain {
+            model.clearGeometry()
+            model.openScreen(Screen.Geometry)
+        }
+        compose.waitForIdle()
+        tool("Polygon")
+        tapPlane(model, -4.0 to -3.0, 5.0 to -3.0, 1.0 to 5.0, -4.0 to -3.0)
+        tool("Perpendicular bisector")
+        tapPlane(model, -4.0 to -3.0, 5.0 to -3.0, 5.0 to -3.0, 1.0 to 5.0)
+        tool("Angle")
+        tapPlane(model, 5.0 to -3.0, -4.0 to -3.0, 1.0 to 5.0)
+        tool("Measure")
+        tapPlane(model, 2.0 to -1.5)
+        val texts = onMain { model.geometry.objects.map { it.text } }
+        assertTrue("$texts", texts.any { it.startsWith("area = 36") } && texts.any { it.startsWith("57.99") })
+        // Where the bisectors cross is the centre of the circle.
+        val before = onMain { model.geometry.objects.size }
+        tool("Circle")
+        tapPlane(model, 0.5 to -0.25, 1.0 to 5.0)
+        assertEquals(before + 2, onMain { model.geometry.objects.size })
+        tool("Move")
+        // Move the label with the area out of the way.
+        val v = onMain { model.geometry.view }
+        val (left, top) = onMain { model.geometry.objects.first { it.text.startsWith("area") }.label!! }
+        compose.onNodeWithContentDescription("Drawing", substring = true).performTouchInput {
+            val from = Offset(
+                ((left - v.xmin) / v.width * width).toFloat(),
+                ((v.ymax - top) / v.height * height).toFloat(),
+            )
+            swipe(from, from + Offset(width * 0.2f, height * 0.25f), 300)
+        }
+        compose.waitForIdle()
+        assertTrue(onMain { model.geometry.objects.first { it.text.startsWith("area") }.label!!.second } < top - 5)
+        screenshot("device-geometry")
+    }
+
+    private fun printed(): String = onMain {
+        model.console.output.joinToString("\n") { if (it is Output.Line) it.text else "[picture]" }
+    }
+
+    /** Runs a script to its end and returns what it printed. */
+    private fun python(source: String): String {
+        onMain {
+            model.openScreen(Screen.Python)
+            model.changeCode(TextFieldValue(source))
+            model.runScript()
+        }
+        val start = SystemClock.elapsedRealtime()
+        compose.waitUntil(60_000) { !onMain { model.scriptRunning } }
+        Log.i(TAG, "script took ${SystemClock.elapsedRealtime() - start} ms: ${source.take(40)}")
+        return printed()
+    }
+
+    @Test
+    fun pythonRunsScripts() {
+        assertEquals("1.4142135623730951", python("import math\nprint(math.sqrt(2))"))
+        python("print(1)")
+        val timed = python(
+            """
+            import time
+            def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+            start = time.time()
+            fib(22)
+            print(round((time.time() - start) * 1000))
+            """.trimIndent(),
+        )
+        Log.i(TAG, "fib(22) took $timed ms")
+        assertEquals("deep enough", python("def f(n): return n and f(n - 1)\nf(900)\nprint('deep enough')"))
+        assertTrue(python("def f(): return f()\nf()").startsWith("RecursionError"))
+        python("from math import sin\nfrom mathelier import *\n\nfor n in range(1, 4):\n    print(n, n ** 2)\n\ngraph(sin, -6, 6)")
+        screenshot("device-python")
+    }
+
+    @Test
+    fun pythonIsLockedIn() {
+        val files = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
+        for (attempt in listOf(
+            "open('$files/document.json')",
+            "__import__('_io').FileIO('$files/document.json')",
+            "__import__('os').listdir('$files')",
+            "__import__('socket').socket()",
+            "__import__('subprocess').run('ls')",
+        )) {
+            val result = python("try:\n    $attempt\n    print('GOT OUT')\nexcept Exception:\n    print('no')")
+            assertEquals(attempt, "no", result)
+        }
+    }
+
+    @Test
+    fun pythonCanAlwaysBeStopped() {
+        // Loops, floods of output, sleep, and one huge calculation.
+        for (source in listOf(
+            "while True: pass",
+            "i = 0\nwhile True:\n    print(i)\n    i += 1",
+            "import time\ntime.sleep(1000)",
+            "print('go')\nx = 3 ** (3 ** 19)\nprint(len(str(x)))",
+        )) {
+            onMain {
+                model.openScreen(Screen.Python)
+                model.changeCode(TextFieldValue(source))
+                model.runScript()
+            }
+            SystemClock.sleep(3_000)
+            assertTrue(source, onMain { model.scriptRunning })
+            val start = SystemClock.elapsedRealtime()
+            compose.onNodeWithContentDescription("Stop").performClick()
+            assertFalse(onMain { model.scriptRunning })
+            Log.i(TAG, "stopping took ${SystemClock.elapsedRealtime() - start} ms")
+            assertTrue(printed().endsWith("Stopped"))
+            assertEquals("fine", python("print('fine')"))
+        }
+    }
+
+    @Test
+    fun pythonRunsOutOfMemory() {
+        val result = python("x = []\nwhile True: x.append('a' * 1000000)")
+        assertTrue(result, "memory" in result.lowercase())
+        assertEquals("fine", python("print('fine')"))
+        // The app itself and the calculator are not affected.
+        calculate("2+2")
+        assertResult("4")
+    }
+
+    @Test
+    fun pythonAsksAndStores() {
+        onMain {
+            model.openScreen(Screen.Python)
+            model.changeCode(TextFieldValue("from mathelier import *\nput('answer', [int(input('? ')), 1])\nprint(get('answer'))"))
+            model.runScript()
+        }
+        compose.waitUntil(30_000) { onMain { model.scriptWaits } }
+        onMain {
+            model.consoleLine = "42"
+            model.sendLine()
+        }
+        compose.waitUntil(30_000) { !onMain { model.scriptRunning } }
+        assertEquals("? 42\n[42, 1]", printed())
+        calculate("sum(answer)")
+        assertResult("43")
+    }
+
+    @Test
+    fun workSurvivesARestart() {
+        calculate("k:=42")
+        val before = onMain { model.document }
+        compose.activityRule.scenario.recreate()
+        assertEquals(before, onMain { model.document })
+        onMain { model.save() }
+        val again = onMain { AppViewModel(compose.activity.application) }
+        assertEquals(before, again.document)
+    }
+
+    /** Emulators are slower than phones, so this only catches big mistakes. */
+    @Test
+    fun curvesAreQuick() {
+        onMain {
+            model.addPlot("sin(x)")
+            model.addPlot("tan(x)")
+            model.addPlot("exp(-x^2)*sin(20*x)")
+        }
+        for (plot in onMain { model.document.plots }) {
+            val start = SystemClock.elapsedRealtimeNanos()
+            repeat(20) { model.curve(plot.id, 1080, 1400) }
+            val ms = (SystemClock.elapsedRealtimeNanos() - start) / 20e6
+            Log.i(TAG, "curve ${plot.expr}: $ms ms")
+            assertTrue("${plot.expr}: $ms ms", ms < 40)
+        }
+    }
+
+    private companion object {
+        const val TAG = "MathelierTest"
+    }
+}

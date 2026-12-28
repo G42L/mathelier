@@ -24,7 +24,7 @@ const DEFINES: &[(&str, Option<&str>)] = &[
     ("TIMEOUT", None),
     ("SIZEOF_VOID_P", Some("8")),
     ("HAVE_LIBMPFR", None),
-    ("VERSION", Some("\"quire\"")),
+    ("VERSION", Some("\"mathelier\"")),
     ("HAVE_SYS_TIMES_H", None),
     ("HAVE_UNISTD_H", None),
     ("HAVE_SYS_TIME_H", None),

@@ -10,8 +10,8 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 cas-core = { path = "crates/cas-core" }
 giac-sys = { path = "crates/giac-sys" }
-quire-python = { path = "crates/quire-python" }
-quire-core = { path = "crates/quire-core" }
+mathelier-python = { path = "crates/mathelier-python" }
+mathelier-core = { path = "crates/mathelier-core" }
 cas-giac = { path = "crates/cas-giac" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

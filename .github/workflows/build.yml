@@ -36,7 +36,7 @@ jobs:
             third_party/gmp-android-x86_64
             ~/.cargo/registry
             ~/.cargo/bin/cargo-ndk
-          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'scripts/build-gmp-x86_64.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**', 'crates/quire-python/Cargo.toml') }}
+          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'scripts/build-gmp-x86_64.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**', 'crates/mathelier-python/Cargo.toml') }}
       - run: find crates/giac-sys crates/cas-giac crates/cas-core -exec touch -d 2020-01-01 {} +
       - run: command -v cargo-ndk || cargo install cargo-ndk --locked
 
@@ -120,17 +120,17 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v5
         with:
-          name: quire-debug-apk
+          name: mathelier-debug-apk
           path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         with:
-          name: quire-emulator-apk
+          name: mathelier-emulator-apk
           path: android/app/build/outputs/apk/debug/app-x86_64-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         with:
-          name: quire-release-apks
+          name: mathelier-release-apks
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
@@ -172,6 +172,11 @@ jobs:
       - name: Show the crash report if a test process died
         if: ${{ failure() }}
         run: find android -name 'hs_err*' | head -1 | xargs -r head -200
+      - name: Screenshots for review
+        if: ${{ !cancelled() && github.ref == 'refs/heads/mathelier' }}
+        run: |
+          for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done
+          find android/app/build/outputs/connected_android_test_additional_output -name 'device-*.png' | while read -r f; do echo "PNG x/$(basename "$f")"; base64 -w 4000 "$f"; done
 
   # Pushing a tag such as v1.0.0 publishes a release, once all tests passed.
   release:
@@ -183,12 +188,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: quire-release-apks
+          name: mathelier-release-apks
       - run: |
-          mv app-arm64-v8a-release.apk "quire-$TAG-phone.apk"
-          mv app-x86_64-release.apk "quire-$TAG-emulator.apk"
-          sha256sum quire-*.apk > checksums.txt
-          gh release create "$TAG" quire-*.apk checksums.txt --title "$TAG" --generate-notes
+          mv app-arm64-v8a-release.apk "mathelier-$TAG-phone.apk"
+          mv app-x86_64-release.apk "mathelier-$TAG-emulator.apk"
+          sha256sum mathelier-*.apk > checksums.txt
+          gh release create "$TAG" mathelier-*.apk checksums.txt --title "$TAG" --generate-notes
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}

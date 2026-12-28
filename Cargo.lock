@@ -361,7 +361,7 @@ name = "core-jni"
 version = "0.1.0"
 dependencies = [
  "jni",
- "quire-core",
+ "mathelier-core",
  "serde_json",
 ]
 
@@ -1221,6 +1221,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "mathelier-core"
+version = "0.1.0"
+dependencies = [
+ "cas-core",
+ "cas-giac",
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mathelier-python"
+version = "0.1.0"
+dependencies = [
+ "rustpython-compiler-core",
+ "rustpython-derive",
+ "rustpython-pylib",
+ "rustpython-ruff_python_ast",
+ "rustpython-ruff_python_parser",
+ "rustpython-ruff_python_trivia",
+ "rustpython-ruff_source_file",
+ "rustpython-ruff_text_size",
+ "rustpython-stdlib",
+ "rustpython-vm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "md-5"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1601,36 +1630,7 @@ name = "python-jni"
 version = "0.1.0"
 dependencies = [
  "jni",
- "quire-python",
- "serde_json",
-]
-
-[[package]]
-name = "quire-core"
-version = "0.1.0"
-dependencies = [
- "cas-core",
- "cas-giac",
- "libm",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "quire-python"
-version = "0.1.0"
-dependencies = [
- "rustpython-compiler-core",
- "rustpython-derive",
- "rustpython-pylib",
- "rustpython-ruff_python_ast",
- "rustpython-ruff_python_parser",
- "rustpython-ruff_python_trivia",
- "rustpython-ruff_source_file",
- "rustpython-ruff_text_size",
- "rustpython-stdlib",
- "rustpython-vm",
- "serde",
+ "mathelier-python",
  "serde_json",
 ]
 

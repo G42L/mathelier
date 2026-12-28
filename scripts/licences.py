@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = os.path.join(ROOT, "android/app/src/main/assets/licences.txt")
 LINE = "=" * 40
 
-INTRO = """This app is free software under the GNU General Public License, version 3 or later. Its source code is at https://github.com/G42L/quire. The full text of the GPL is at the end.
+INTRO = """This app is free software under the GNU General Public License, version 3 or later. Its source code is at https://github.com/G42L/mathelier. The full text of the GPL is at the end.
 
 It contains:
 

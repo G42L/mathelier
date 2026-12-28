@@ -1,26 +1,26 @@
-//! JNI entry points for `dev.quire.core.NativeCore`: the document and the
+//! JNI entry points for `io.github.g42l.mathelier.core.NativeCore`: the document and the
 //! plotter, without the CAS. This library runs in the app's own process, so
 //! panics are caught and never reach the JVM.
 
 use jni::objects::{JByteBuffer, JIntArray, JObject, JString};
 use jni::sys::{jfloat, jfloatArray, jint, jlong, jstring};
 use jni::JNIEnv;
-use quire_core::session::Session;
-use quire_core::surface::{render, Rgb, Theme};
+use mathelier_core::session::Session;
+use mathelier_core::surface::{render, Rgb, Theme};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
 
 type Shared = Mutex<Session>;
 
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_core_NativeCore_create(_env: JNIEnv, _this: JObject) -> jlong {
+pub extern "system" fn Java_io_github_g42l_mathelier_core_NativeCore_create(_env: JNIEnv, _this: JObject) -> jlong {
     Box::into_raw(Box::<Shared>::default()) as jlong
 }
 
 /// # Safety
 /// `handle` must come from `create` and not be used afterwards.
 #[no_mangle]
-pub unsafe extern "system" fn Java_dev_quire_core_NativeCore_destroy(_env: JNIEnv, _this: JObject, handle: jlong) {
+pub unsafe extern "system" fn Java_io_github_g42l_mathelier_core_NativeCore_destroy(_env: JNIEnv, _this: JObject, handle: jlong) {
     if handle != 0 {
         drop(Box::from_raw(handle as *mut Shared));
     }
@@ -35,7 +35,7 @@ fn with_session<T>(handle: jlong, f: impl FnOnce(&mut Session) -> T) -> Option<T
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_core_NativeCore_call(
+pub extern "system" fn Java_io_github_g42l_mathelier_core_NativeCore_call(
     mut env: JNIEnv,
     _this: JObject,
     handle: jlong,
@@ -51,7 +51,7 @@ pub extern "system" fn Java_dev_quire_core_NativeCore_call(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_core_NativeCore_curve(
+pub extern "system" fn Java_io_github_g42l_mathelier_core_NativeCore_curve(
     env: JNIEnv,
     _this: JObject,
     handle: jlong,
@@ -72,7 +72,7 @@ pub extern "system" fn Java_dev_quire_core_NativeCore_curve(
 /// pixels. `colors` holds paper, ink and grid, then the surfaces' colours.
 /// Returns the labels as JSON, or null if the arguments make no sense.
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_core_NativeCore_surfaces(
+pub extern "system" fn Java_io_github_g42l_mathelier_core_NativeCore_surfaces(
     env: JNIEnv,
     _this: JObject,
     handle: jlong,

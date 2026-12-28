@@ -1,4 +1,4 @@
-//! JNI entry point for `dev.quire.cas.NativeCas`. A Rust panic must never
+//! JNI entry point for `io.github.g42l.mathelier.cas.NativeCas`. A Rust panic must never
 //! unwind into the JVM, so every failure becomes a JSON error instead.
 
 use cas_core::{CasEngine, CasError, Evaluation};
@@ -10,7 +10,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_cas_NativeCas_evaluate(
+pub extern "system" fn Java_io_github_g42l_mathelier_cas_NativeCas_evaluate(
     mut env: JNIEnv,
     _this: JObject,
     setup: JObjectArray,

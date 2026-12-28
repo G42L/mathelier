@@ -1,9 +1,9 @@
-//! JNI entry points for `dev.quire.python.NativePython`. Call them from one
+//! JNI entry points for `io.github.g42l.mathelier.python.NativePython`. Call them from one
 //! thread with a large stack; it owns the interpreter.
 
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
-use quire_python::{Host, Program, Python};
+use mathelier_python::{Host, Program, Python};
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
@@ -73,7 +73,7 @@ fn log_panics() {
         std::panic::set_hook(Box::new(|info| {
             let text = CString::new(info.to_string().replace('\0', " ")).expect("no zeros are left");
             // SAFETY: both strings end with a zero and outlive the call.
-            unsafe { __android_log_write(ERROR, c"QuirePython".as_ptr(), text.as_ptr()) };
+            unsafe { __android_log_write(ERROR, c"MathelierPython".as_ptr(), text.as_ptr()) };
         }));
     });
 }
@@ -96,7 +96,7 @@ fn with_host(mut env: JNIEnv, text: JString, host: JObject, run: impl FnOnce(Str
 
 /// `program` is a [`Program`] as JSON.
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_python_NativePython_run(
+pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_run(
     env: JNIEnv,
     _this: JObject,
     program: JString,
@@ -113,7 +113,7 @@ pub extern "system" fn Java_dev_quire_python_NativePython_run(
 
 /// Runs a line with the variables of the last script.
 #[no_mangle]
-pub extern "system" fn Java_dev_quire_python_NativePython_line(env: JNIEnv, _this: JObject, line: JString, host: JObject) {
+pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_line(env: JNIEnv, _this: JObject, line: JString, host: JObject) {
     with_host(env, line, host, |line, host| {
         PYTHON.with_borrow_mut(|python| match python {
             Some(python) => python.line(&line, host),

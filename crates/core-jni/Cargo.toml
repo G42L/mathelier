@@ -8,6 +8,6 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-quire-core.workspace = true
+mathelier-core.workspace = true
 jni = "0.21"
 serde_json.workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "mathelier-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Document model, real-valued evaluator, curve sampling and graph analysis. Knows nothing about Giac."
+
+[dependencies]
+cas-core.workspace = true
+libm = "0.2"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+cas-giac.workspace = true
