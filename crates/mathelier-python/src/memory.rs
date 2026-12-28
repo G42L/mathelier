@@ -2,7 +2,10 @@
 //! can use up the phone's memory, and Android may then close the app itself.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+
+/// Whether memory was ever refused.
+pub static REFUSED: AtomicBool = AtomicBool::new(false);
 
 /// The system's allocator, which refuses to give out more than `limit` bytes.
 /// Rust ends the process when an allocation it can't do without is refused.
@@ -21,6 +24,7 @@ impl Limited {
         let ok = before.checked_add(size).is_some_and(|total| total <= self.limit);
         if !ok {
             self.used.fetch_sub(size, Relaxed);
+            REFUSED.store(true, Relaxed);
         }
         ok
     }

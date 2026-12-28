@@ -1630,6 +1630,7 @@ name = "python-jni"
 version = "0.1.0"
 dependencies = [
  "jni",
+ "libc",
  "mathelier-python",
  "serde_json",
 ]

@@ -321,7 +321,7 @@ class DeviceTest {
             "while True: pass",
             "i = 0\nwhile True:\n    print(i)\n    i += 1",
             "import time\ntime.sleep(1000)",
-            "print('go')\nx = 3 ** (3 ** 19)\nprint(len(str(x)))",
+            "print('go')\nwhile True: str(3 ** (3 ** 16))",
         )) {
             onMain {
                 model.openScreen(Screen.Python)
@@ -341,7 +341,7 @@ class DeviceTest {
 
     @Test
     fun pythonRunsOutOfMemory() {
-        for (greedy in listOf("x = []\nwhile True: x.append('a' * 1000000)", "x = [1]\nwhile True: x += x", "x = {}\nwhile True: x[len(x)] = str(len(x))")) {
+        for (greedy in listOf("x = []\nwhile True: x.append('a' * 1000000)", "x = [1]\nwhile True: x += x", "x = 'ab'\nwhile True: x += x", "x = {}\nwhile True: x[len(x)] = str(len(x))")) {
             val result = python(greedy)
             assertTrue(result, "memory" in result.lowercase())
             assertEquals("fine", python("print('fine')"))

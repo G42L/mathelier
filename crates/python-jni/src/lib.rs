@@ -65,6 +65,48 @@ impl Host for JavaHost {
     }
 }
 
+/// Rust aborts when it runs out of memory. To Android that is a crash of the
+/// app: it may tell the user so, and after a few it stops restarting Python.
+/// This process only exists for the script, so it can just end instead.
+#[cfg(target_os = "android")]
+fn end_quietly_without_memory() {
+    use mathelier_python::memory::REFUSED;
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::sync::OnceLock;
+
+    static PREVIOUS: OnceLock<libc::sigaction> = OnceLock::new();
+
+    extern "C" fn aborted(_signal: libc::c_int) {
+        // SAFETY: all of this is allowed in a signal handler.
+        unsafe {
+            if REFUSED.load(Relaxed) {
+                libc::_exit(1);
+            }
+            // A real crash: let Android report it.
+            if let Some(previous) = PREVIOUS.get() {
+                libc::sigaction(libc::SIGABRT, previous, std::ptr::null_mut());
+                libc::raise(libc::SIGABRT);
+            }
+        }
+    }
+
+    PREVIOUS.get_or_init(|| {
+        // SAFETY: zeros are a valid `sigaction`, and the handler lives forever.
+        unsafe {
+            let mut previous: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(libc::SIGABRT, std::ptr::null(), &mut previous);
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = aborted as *const () as libc::sighandler_t;
+            action.sa_flags = libc::SA_ONSTACK;
+            libc::sigaction(libc::SIGABRT, &action, std::ptr::null_mut());
+            previous
+        }
+    });
+}
+
+#[cfg(not(target_os = "android"))]
+fn end_quietly_without_memory() {}
+
 /// Rust prints panics to a place where Android shows them to nobody.
 #[cfg(target_os = "android")]
 fn log_panics() {
@@ -94,6 +136,7 @@ fn with_host(mut env: JNIEnv, text: JString, host: JObject, run: impl FnOnce(Str
     };
     let Ok((text, host)) = connect(&mut env) else { return };
     log_panics();
+    end_quietly_without_memory();
     // A panic must never unwind into the JVM.
     if catch_unwind(AssertUnwindSafe(|| run(text, host.clone()))).is_err() {
         host.write("The Python interpreter failed. Run the script again.\n", true);
