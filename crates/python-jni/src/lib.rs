@@ -59,12 +59,35 @@ impl Host for JavaHost {
     }
 }
 
+/// Rust prints panics to a place where Android shows them to nobody.
+#[cfg(target_os = "android")]
+fn log_panics() {
+    use std::ffi::{c_char, c_int, CString};
+    #[link(name = "log")]
+    extern "C" {
+        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    const ERROR: c_int = 6;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let text = CString::new(info.to_string().replace('\0', " ")).expect("no zeros are left");
+            // SAFETY: both strings end with a zero and outlive the call.
+            unsafe { __android_log_write(ERROR, c"QuirePython".as_ptr(), text.as_ptr()) };
+        }));
+    });
+}
+
+#[cfg(not(target_os = "android"))]
+fn log_panics() {}
+
 fn with_host(mut env: JNIEnv, text: JString, host: JObject, run: impl FnOnce(String, Rc<dyn Host>)) {
     let connect = |env: &mut JNIEnv| -> jni::errors::Result<(String, Rc<JavaHost>)> {
         let text = env.get_string(&text)?.into();
         Ok((text, Rc::new(JavaHost { vm: env.get_java_vm()?, host: env.new_global_ref(host)? })))
     };
     let Ok((text, host)) = connect(&mut env) else { return };
+    log_panics();
     // A panic must never unwind into the JVM.
     if catch_unwind(AssertUnwindSafe(|| run(text, host.clone()))).is_err() {
         host.write("The Python interpreter failed. Run the script again.\n", true);

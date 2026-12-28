@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    packaging.jniLibs.keepDebugSymbols += "**/*.so" // TEMPORARY
     namespace = "dev.quire"
     compileSdk = 36
     ndkVersion = "28.2.13676358"

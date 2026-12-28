@@ -8,6 +8,6 @@ adb logcat -d > device.log
 grep -E "QuireTest" device.log | sed 's/^.*QuireTest *: */timing: /'
 if [ $status -ne 0 ]; then
     # Crashes first: everything else is less telling.
-    grep -E " (E|F) (AndroidRuntime|linker|libc|DEBUG) |FATAL| DEBUG +:|has died|died at" device.log | grep -v "Force stopping" | head -120
+    grep -E " (E|F) (AndroidRuntime|linker|libc|DEBUG|QuirePython) |FATAL| DEBUG +:|has died|died at" device.log | grep -v "Force stopping" | head -120
 fi
 exit $status

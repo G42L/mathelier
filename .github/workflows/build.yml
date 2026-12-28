@@ -10,6 +10,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: none # TEMPORARY
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -36,7 +38,7 @@ jobs:
             third_party/gmp-android-x86_64
             ~/.cargo/registry
             ~/.cargo/bin/cargo-ndk
-          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/*.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**') }}
+          key: rust-${{ hashFiles('.rustc-version', 'Cargo.lock', '.cargo/config.toml', 'scripts/fetch-giac.sh', 'scripts/build-gmp-x86_64.sh', 'crates/giac-sys/**', 'crates/cas-giac/**', 'crates/cas-core/**') }}
       - run: find crates/giac-sys crates/cas-giac crates/cas-core -exec touch -d 2020-01-01 {} +
       - run: command -v cargo-ndk || cargo install cargo-ndk --locked
 
