@@ -6,6 +6,7 @@ use jni::{JNIEnv, JavaVM};
 use mathelier_python::memory::Limited;
 use mathelier_python::{Host, Program, Python};
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
@@ -15,7 +16,9 @@ use std::rc::Rc;
 static MEMORY: Limited = Limited::new(400_000_000);
 
 thread_local! {
-    static PYTHON: RefCell<Option<Python>> = const { RefCell::new(None) };
+    /// Not dropped when the thread ends: by then, the thread's data that
+    /// RustPython needs for that may be gone, and Rust would abort.
+    static PYTHON: RefCell<Option<ManuallyDrop<Python>>> = const { RefCell::new(None) };
 }
 
 struct JavaHost {
@@ -152,9 +155,9 @@ pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_run(
     host: JObject,
 ) {
     with_host(env, program, host, |program, host| {
-        PYTHON.set(None);
+        drop(PYTHON.take().map(ManuallyDrop::into_inner));
         match serde_json::from_str::<Program>(&program) {
-            Ok(program) => PYTHON.set(Some(Python::run(program, host))),
+            Ok(program) => PYTHON.set(Some(ManuallyDrop::new(Python::run(program, host)))),
             Err(e) => host.write(&format!("{e}\n"), true),
         }
     });
@@ -172,7 +175,7 @@ pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_line(en
     with_host(env, line, host, |line, host| {
         PYTHON.with_borrow_mut(|python| match python {
             Some(python) => python.line(&line, host),
-            None => *python = Some(Python::run(Program { source: line, ..Default::default() }, host)),
+            None => *python = Some(ManuallyDrop::new(Python::run(Program { source: line, ..Default::default() }, host))),
         });
     });
 }
