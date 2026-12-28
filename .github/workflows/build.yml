@@ -172,11 +172,6 @@ jobs:
       - name: Show the crash report if a test process died
         if: ${{ failure() }}
         run: find android -name 'hs_err*' | head -1 | xargs -r head -200
-      - name: Screenshots for review
-        if: ${{ !cancelled() && github.ref == 'refs/heads/release' }}
-        run: |
-          ls -l android/app/build/outputs/apk/*
-          for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done
 
   # Pushing a tag such as v1.0.0 publishes a release, once all tests passed.
   release:

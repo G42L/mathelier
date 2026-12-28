@@ -46,12 +46,12 @@ These are real screens, drawn by the app's own tests.
   <tr>
     <th>Python</th>
     <th>Mistakes in scripts</th>
-    <th></th>
+    <th>Settings</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/python.png" width="250" alt="A Python script with printed lines and a curve"></td>
     <td align="center"><img src="docs/images/python-error.png" width="250" alt="An error message and the marked line"></td>
-    <td></td>
+    <td align="center"><img src="docs/images/settings.png" width="250" alt="Angles, colours and files"></td>
   </tr>
 </table>
 
@@ -93,9 +93,12 @@ These are real screens, drawn by the app's own tests.
   | `show()` | finishes a picture and starts the next one |
 
 - Hold an icon to see its name.
-- Everything is saved automatically.
+- **Radians or degrees**, with one tap on `rad` above the keypad. Variables keep
+  their values; formulas, graphs and the table follow the unit.
+- Everything is saved automatically. In the settings, save a copy as a file, open
+  one, or start afresh. You can go back once.
 
-Angles are in radians. In formulas, neighbouring letters form one name, so write
+In formulas, neighbouring letters form one name, so write
 `a·x` rather than `ax`. `sin⁻¹(x)` means arcsine, and a number before a bracket
 multiplies: `2(x+1)`.
 
@@ -109,6 +112,10 @@ The document owns every definition and sends Giac the ones a calculation needs.
 Giac keeps nothing, so its process can be killed at any time without losing
 work. It is asked to stop after 10 seconds and killed 2 seconds later. Some
 inputs need that: with `f(x):=f(x+1)`, `f(1)` never checks Giac's own limit.
+
+Giac always calculates in radians, because its own mode for degrees gets many
+integrals wrong, such as that of `1/(1+x²)`. With degrees chosen, the bridge
+converts the angles in the input, and back in the result.
 
 Scripts have no time limit. **Stop** kills their process, which always works.
 They run without permissions, and the interpreter is built without access to
@@ -132,6 +139,19 @@ attaches these to the run (Actions tab): `quire-debug-apk` for phones,
 `quire-emulator-apk` for emulators on Intel or AMD computers, `screenshots` and
 `emulator-results`. Add a `DEBUG_KEYSTORE` secret, a base64
 debug keystore, so that new versions install over old ones.
+
+**Releases:** pushing a tag such as `v1.0.0` publishes the APKs, once all tests
+have passed. This needs a signing key as the secrets `RELEASE_KEYSTORE` (the
+file in base64) and `RELEASE_KEYSTORE_PASSWORD`:
+
+    keytool -genkeypair -keystore release.keystore -alias release \
+      -keyalg RSA -keysize 4096 -validity 10000
+    base64 -w 0 release.keystore
+
+Keep the file and its password safe and private: without them, nobody can
+publish an update that installs over an earlier version.
+
+After changing dependencies, run `scripts/licences.py`.
 
 **On your computer:** you need Rust (via rustup), Android Studio with SDK 36
 and NDK 28.2.13676358, and JDK 21.
@@ -164,7 +184,9 @@ process: `cd android && ../scripts/device-test.sh`. To refresh the pictures abov
   than exactly.
 - Quartiles leave out the middle value, as TI calculators do; some programs use
   other methods. As in Giac, `stddev` divides by n and `stddevp` by n-1.
-- One document; no import or export yet.
+- One document at a time.
+- In degrees, a few functions that mix angles with other numbers, such as
+  `polar_coordinates`, are refused.
 - Graphs are functions of `x`, or of `x` and `y`: no parametric, polar or
   implicit ones yet.
 - Geometry: at most 400 objects. Its measurements are decimal numbers and can't be

@@ -53,6 +53,9 @@ def tap(name):
 
 def main():
     print(adb("install", "-r", sys.argv[1]).strip())
+    # The app says so in its settings.
+    if "android.permission.INTERNET" in adb("shell", "dumpsys", "package", PACKAGE):
+        sys.exit("the app asks for the internet")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.ui.MainActivity")
     for key in ("7", "Times", "8", "Enter"):
