@@ -1,9 +1,7 @@
-# The scripts for people who build on a Mac. Slow, so only when they change.
+# The scripts for people who build on a Mac. By hand only (Actions tab, Mac, Run
+# workflow): in a private repository, Mac minutes cost about ten times as much.
 name: Mac
-on:
-  push:
-    paths: ["scripts/**", ".github/workflows/mac.yml", "android/**.gradle.kts", "crates/giac-sys/build.rs", "crates/cas-giac/build.rs"]
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: read
 
