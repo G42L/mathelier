@@ -3,10 +3,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <initializer_list>
 #include <ostream>
 #include <stdexcept>
 #include <streambuf>
 #include <string>
+#include <vector>
 
 #include "giac.h"
 
@@ -41,6 +43,109 @@ void start_clock(double limit) {
   giac::caseval_mod = 10;  // look at the clock every 10 checkpoints
 }
 
+// Degrees. Giac has a mode for them, but many of its integrals and other
+// results are wrong there. So Giac always works in radians, and only what goes
+// in and what comes out is converted.
+
+bool one_of(const giac::unary_function_ptr &f, std::initializer_list<const giac::unary_function_ptr *> all) {
+  for (const giac::unary_function_ptr *g : all)
+    if (f == *g) return true;
+  return false;
+}
+
+bool takes_angle(const giac::unary_function_ptr &f) {
+  using namespace giac;
+  return one_of(f, {at_sin, at_cos, at_tan, at_cot, at_sec, at_csc});
+}
+
+bool gives_angle(const giac::unary_function_ptr &f) {
+  using namespace giac;
+  return one_of(f, {at_asin, at_acos, at_atan, at_acot, at_asec, at_acsc, at_arg, at_angle});
+}
+
+// These mix angles with other numbers.
+const char *const RADIANS_ONLY[] = {"polar_coordinates", "rectangular_coordinates", "polar_point", "rotation",
+                                    "similarity", "plotpolar", "angle_radian", "polarplot", "atan2", nullptr};
+
+giac::gen degree() { return giac::cst_pi / giac::gen(180); }
+
+giac::gen product(const giac::gen &a, const giac::gen &b) {
+  return giac::symbolic(giac::at_prod, giac::makesequence(a, b));
+}
+
+giac::gen convert(const giac::gen &g, bool in, const giac::context *ctx);
+
+giac::gen convert_all(const giac::gen &g, bool in, const giac::context *ctx) {
+  giac::vecteur v;
+  for (const giac::gen &item : *g._VECTptr) v.push_back(convert(item, in, ctx));
+  return giac::gen(v, g.subtype);
+}
+
+bool contains(const giac::gen &g, bool (*wanted)(const giac::unary_function_ptr &)) {
+  if (g.type == giac::_VECT) {
+    for (const giac::gen &item : *g._VECTptr)
+      if (contains(item, wanted)) return true;
+    return false;
+  }
+  if (g.type != giac::_SYMB) return false;
+  return wanted(g._SYMBptr->sommet) || contains(g._SYMBptr->feuille, wanted);
+}
+
+bool about_angles(const giac::unary_function_ptr &f) { return takes_angle(f) || gives_angle(f); }
+
+bool is_number(const giac::gen &g, const giac::context *ctx) {
+  if (contains(g, about_angles)) return false;
+  giac::gen d = giac::evalf_double(g, 1, ctx);
+  return d.type == giac::_DOUBLE_ || d.type == giac::_CPLX;
+}
+
+// `g` times `number`, combined with the numbers that `g` contains as factors:
+// 180*asin(1/3)/pi times pi/180 becomes asin(1/3).
+giac::gen times(const giac::gen &g, giac::gen number, const giac::context *ctx) {
+  giac::vecteur rest;
+  std::vector<giac::gen> todo(1, g);
+  while (!todo.empty()) {
+    giac::gen f = todo.back();
+    todo.pop_back();
+    if (f.is_symb_of_sommet(giac::at_prod) && f._SYMBptr->feuille.type == giac::_VECT) {
+      const giac::vecteur &factors = *f._SYMBptr->feuille._VECTptr;
+      for (size_t i = factors.size(); i-- > 0;) todo.push_back(factors[i]);
+    } else if (f.is_symb_of_sommet(giac::at_neg)) {
+      number = -number;
+      todo.push_back(f._SYMBptr->feuille);
+    } else if (is_number(f, ctx)) {
+      number = number * f;
+    } else {
+      rest.push_back(f);
+    }
+  }
+  number = giac::normal(number, ctx);
+  if (rest.empty()) return number;
+  if (!giac::is_one(number)) rest.insert(rest.begin(), number);
+  return rest.size() == 1 ? rest[0] : giac::symbolic(giac::at_prod, giac::gen(rest, giac::_SEQ__VECT));
+}
+
+// `in`: from what the user means to radians; otherwise back.
+giac::gen convert(const giac::gen &g, bool in, const giac::context *ctx) {
+  if (g.type == giac::_VECT) return convert_all(g, in, ctx);
+  if (g.type != giac::_SYMB) return g;
+  const giac::unary_function_ptr &f = g._SYMBptr->sommet;
+  const giac::gen &arg = g._SYMBptr->feuille;
+  if (in) {
+    for (const char *const *name = RADIANS_ONLY; *name; ++name)
+      if (std::strcmp(f.ptr()->s, *name) == 0)
+        throw std::runtime_error(std::string(*name) + " works in radians only. Change the angle unit in the settings.");
+  }
+  giac::gen inner = convert(arg, in, ctx);
+  if (takes_angle(f)) {
+    if (!in) return giac::symbolic(f, giac::normal(inner / degree(), ctx));
+    return giac::symbolic(f, contains(inner, gives_angle) ? times(inner, degree(), ctx) : product(inner, degree()));
+  }
+  giac::gen same = giac::symbolic(f, inner);
+  if (!gives_angle(f)) return !in && f == giac::at_prod && contains(same, gives_angle) ? times(same, 1, ctx) : same;
+  return product(in ? giac::inv(degree(), ctx) : degree(), same);
+}
+
 }  // namespace
 
 extern "C" gb_result gb_eval(const char *const *setup, int count,
@@ -51,13 +156,23 @@ extern "C" gb_result gb_eval(const char *const *setup, int count,
   giac::logptr(&silent(), ctx);
   giac::os_shell = false;  // no shell commands from expressions
   start_clock(limit);
+  bool degrees = false;
   try {
-    for (int i = 0; i < count; ++i)
-      giac::eval(giac::gen(std::string(setup[i]), ctx), 1, ctx);
+    for (int i = 0; i < count; ++i) {
+      if (std::strcmp(setup[i], GB_DEGREES) == 0) {
+        degrees = true;
+        continue;
+      }
+      giac::gen definition(std::string(setup[i]), ctx);
+      if (degrees) definition = convert(definition, true, ctx);
+      giac::eval(definition, 1, ctx);
+    }
     giac::first_error_line(0, ctx);
     giac::gen parsed(std::string(input), ctx);
     if (giac::first_error_line(ctx) > 0)
       return fail(GB_SYNTAX, "near '" + giac::error_token_name(ctx) + "'");
+
+    if (degrees) parsed = convert(parsed, true, ctx);
 
     // Full depth, as in Xcas: a variable may hold an expression that uses
     // other variables.
@@ -76,13 +191,18 @@ extern "C" gb_result gb_eval(const char *const *setup, int count,
       // question was how to factor them.
       if (numeric && compound && !std::strstr(input, "factor")) {
         giac::gen tidy = giac::_simplify(value, ctx);
-        if (!giac::interrupted && !giac::ctrl_c && !giac::is_undef(tidy)) value = tidy;
+        bool usable = !giac::interrupted && !giac::ctrl_c && !giac::is_undef(tidy);
+        if (usable && tidy.print(ctx).size() <= value.print(ctx).size()) value = tidy;
       }
     } catch (...) {
       // The exact result is still valid.
     }
     giac::ctrl_c = giac::interrupted = false;
 
+    if (degrees) {
+      value = convert(value, false, ctx);
+      if (!numeric) decimal = value;
+    }
     std::string exact = value.print(ctx);
     gb_result r = {GB_OK, copy(exact), nullptr};
     if (numeric && value.type != giac::_INT_ && value.type != giac::_ZINT) {

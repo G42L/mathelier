@@ -34,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,6 +116,18 @@ private fun Definitions(model: AppViewModel) {
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // What sin(30) means depends on this, so it is always in sight.
+        item {
+            val degrees = model.document.degrees
+            FilterChip(
+                selected = degrees,
+                onClick = { model.changeDegrees(!degrees) },
+                label = { Text(if (degrees) "deg" else "rad") },
+                modifier = Modifier.semantics {
+                    contentDescription = if (degrees) "Angles in degrees" else "Angles in radians"
+                },
+            )
+        }
         items(model.document.definitions, key = { it.name }) { definition ->
             InputChip(
                 selected = false,
@@ -156,7 +170,16 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             when (val outcome = entry.outcome) {
-                is Outcome.Value -> Result(outcome, model)
+                is Outcome.Value -> {
+                    Result(outcome, model)
+                    if (entry.degrees) {
+                        Text(
+                            "in degrees",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 is Outcome.Defined -> Text("Defined")
                 is Outcome.Error -> Text(outcome.message, color = MaterialTheme.colorScheme.error)
             }

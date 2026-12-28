@@ -32,6 +32,7 @@ enum Request {
     DeleteEntry { id: u64 },
     ClearHistory,
     SetVariable { name: String, value: f64 },
+    SetDegrees { degrees: bool },
     DeleteDefinition { name: String },
     AddPlot { expr: String, #[serde(default)] surface: bool },
     SetView3 { view: View3 },
@@ -317,8 +318,14 @@ impl Session {
             }
             Request::Snapshot => snapshot(d),
             Request::Save => json!(d.save()),
+            Request::SetDegrees { degrees } => {
+                d.set_degrees(degrees);
+                done
+            }
             Request::Load { document } => {
                 *d = Document::load(&document)?;
+                self.table_undo.clear();
+                self.workshop = Workshop::default();
                 done
             }
             Request::Prepare { input } => json!(d.prepare(&input)?),
@@ -419,7 +426,7 @@ fn snapshot(d: &Document) -> Value {
         .map(|e| {
             json!({
                 "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
-                "linked": d.is_linked(e), "stale": d.is_stale(e),
+                "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
             })
         })
         .collect();
@@ -467,7 +474,7 @@ fn snapshot(d: &Document) -> Value {
         })
         .collect();
     json!({
-        "scatters": scatters,
+        "scatters": scatters, "degrees": d.degrees(), "wide": d.has_wide_curves(),
         "history": history, "plots": plots, "definitions": definitions,
         "sliders": sliders(false), "sliders3": sliders(true), "view": d.view, "view3": d.view3,
     })

@@ -10,4 +10,7 @@ if [ $status -ne 0 ]; then
     # Crashes first: everything else is less telling.
     grep -E " (E|F) (AndroidRuntime|linker|libc|DEBUG|QuirePython) |FATAL| DEBUG +:|has died|died at" device.log | grep -v "Force stopping" | head -120
 fi
-exit $status
+[ $status -eq 0 ] || exit $status
+
+abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
+exec ../scripts/release-smoke.py "app/build/outputs/apk/release/app-$abi-release.apk"

@@ -373,3 +373,42 @@ fn surfaces_live_beside_curves() {
     assert!(d.features(FeatureSet::Zeros).len() == 1, "curves only");
     assert_eq!(Document::load(&d.save()).unwrap(), *d);
 }
+
+/// The same in degrees: the curve, Giac, and what happens to a document.
+#[test]
+fn degrees_agree_with_giac() {
+    let mut degrees = Definitions::new();
+    degrees.degrees = true;
+    let setup = |x: &str| [cas_core::DEGREES.to_string(), format!("q(x):={x}")];
+    for text in ["sin(x)", "cos(3x)", "tan(x)", "cot(x)", "sec(x)", "csc(x)", "asin(x/100)", "acos(x/100)", "atan(x)", "x*sin(x)^2", "sinh(x/50)"] {
+        let ours = compile(text, &degrees).unwrap();
+        for x in ["0.5", "30", "72.5"] {
+            let theirs: f64 = giac(&setup(text), &format!("evalf(q({x}))")).unwrap().exact.parse().unwrap();
+            let y = ours.value(x.parse().unwrap());
+            assert!((theirs - y).abs() < 1e-9 * (1.0 + y.abs()), "{text} at {x}: {theirs}, ours {y}");
+        }
+    }
+
+    let mut s = Session::default();
+    assert_eq!(exact(&mut s, "a:=sin(1)"), "sin(1)");
+    run(&mut s, "f(x):=sin(x)");
+    s.document.set_degrees(true);
+    assert_eq!(exact(&mut s, "f(30)"), "1/2");
+    assert_eq!(exact(&mut s, "asin(1/2)"), "30");
+    // The variable is still the number it was.
+    match run(&mut s, "a") {
+        Outcome::Value { approx: Some(v), .. } => assert!((v.parse::<f64>().unwrap() - 1f64.sin()).abs() < 1e-10, "{v}"),
+        other => panic!("{other:?}"),
+    }
+    s.document.set_degrees(false);
+    assert_eq!(exact(&mut s, "a"), "sin(1)");
+    assert_eq!(exact(&mut s, "f(pi/6)"), "1/2");
+
+    // Curves that need Giac first.
+    s.document.set_degrees(true);
+    let id = s.document.add_plot("diff(sin(x),x)", false).unwrap();
+    let request = s.document.prepare_plot(id).unwrap();
+    let result = giac(&request.setup, &request.input);
+    s.document.reduce_plot(id, request.setup, result).unwrap();
+    assert!((s.document.trace(id, 60.0).unwrap() - std::f64::consts::PI / 360.0).abs() < 1e-12);
+}

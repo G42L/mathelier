@@ -3,6 +3,7 @@ package dev.quire
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -40,6 +41,7 @@ import dev.quire.python.events
 import dev.quire.ui.App
 import dev.quire.ui.AppViewModel
 import dev.quire.ui.FeatureKind
+import dev.quire.ui.Look
 import dev.quire.ui.Output
 import dev.quire.ui.Screen
 import dev.quire.ui.Token
@@ -593,6 +595,62 @@ class AppTest {
         assertEquals("x = 1$first", model.code.text)
         repeat(8) { compose.runOnUiThread { model.undoCode() } }
         assertEquals(first, model.code.text)
+    }
+
+    @Test
+    fun degreesAndFiles() {
+        val model = start()
+        compose.onNodeWithContentDescription("Angles in radians").performClick()
+        model.enter("sin(30)")
+        assertEquals("1/2", model.lastValue())
+        compose.onNodeWithText("in degrees").assertExists()
+        // The view becomes wide enough for angles in degrees, and usual again.
+        compose.runOnUiThread { model.addPlot("sin(x)") }
+        assertEquals(360.0, model.view.xmax, 0.0)
+        assertTrue("${model.view}", model.view.ymax in 1.0..1.5)
+        compose.runOnUiThread { model.changeDegrees(false) }
+        assertEquals(10.0, model.view.xmax, 0.0)
+        model.enter("k:=5")
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Degrees").performClick()
+        screenshot("settings")
+        val file = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "copy.json")
+        compose.runOnUiThread { model.saveCopy(Uri.fromFile(file)) }
+        waitFor { model.fileMessage?.text == "Saved." }
+
+        // A new document, and everything back from the file.
+        val before = model.document
+        compose.runOnUiThread { model.newDocument() }
+        assertTrue(model.document.history.isEmpty() && model.document.definitions.isEmpty())
+        assertTrue(!model.document.degrees)
+        compose.runOnUiThread { model.openFile(Uri.fromFile(file)) }
+        waitFor { model.fileMessage?.text == "Opened." }
+        assertEquals(before, model.document)
+
+        // Something else is refused and changes nothing.
+        file.writeText("{\"version\":1,\"oops\":true}")
+        compose.runOnUiThread { model.openFile(Uri.fromFile(file)) }
+        waitFor { model.fileMessage?.failed == true }
+        assertEquals(before, model.document)
+        file.delete()
+        compose.runOnUiThread { model.openFile(Uri.fromFile(file)) }
+        waitFor { model.fileMessage?.text == "The file could not be read." }
+
+        // Back to what was open before, and forth again.
+        compose.runOnUiThread { model.openPrevious() }
+        assertTrue(model.document.definitions.isEmpty())
+        compose.runOnUiThread { model.openPrevious() }
+        assertEquals(before, model.document)
+
+        compose.runOnUiThread { model.changeLook(Look.Dark) }
+        screenshot("settings-dark")
+        compose.runOnUiThread { model.changeLook(Look.System) }
+        compose.onNodeWithText("Licences").performScrollTo().performClick()
+        waitFor { compose.onAllNodesWithText("Giac", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Angles in degrees").assertExists()
     }
 
     @Test

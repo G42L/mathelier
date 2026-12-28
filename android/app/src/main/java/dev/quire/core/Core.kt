@@ -65,6 +65,8 @@ data class Entry(
     /** Uses definitions, so it can be made live. */
     val linked: Boolean,
     val stale: Boolean,
+    /** The result depends on angles being in degrees. */
+    val degrees: Boolean,
 )
 
 data class Plot(
@@ -109,6 +111,9 @@ data class Snapshot(
     val sliders: List<Variable>,
     val surfaceSliders: List<Variable>,
     val scatters: List<Scatter>,
+    val degrees: Boolean,
+    /** Curves of angles in degrees need a wide view. */
+    val wide: Boolean,
 )
 
 class CoreException(message: String) : Exception(message)
@@ -132,7 +137,11 @@ class Core {
     }
 
     fun save(): String = call("save") as String
+
+    /** Replaces everything. If the text isn't a document, nothing changes. */
+    @Throws(CoreException::class)
     fun load(document: String) = run { call("load", "document" to document) }
+    fun setDegrees(degrees: Boolean) = run { call("set_degrees", "degrees" to degrees) }
 
     @Throws(CoreException::class)
     fun prepare(input: String): CasRequest = casRequest(call("prepare", "input" to input))
@@ -244,6 +253,8 @@ class Core {
             scatters = o.getJSONArray("scatters").objects().map {
                 Scatter(it.getLong("id"), it.getString("title"), it.getInt("color"), it.getBoolean("visible"), points(it))
             },
+            degrees = o.getBoolean("degrees"),
+            wide = o.getBoolean("wide"),
         )
     }
 
@@ -263,6 +274,7 @@ class Core {
             live = o.getBoolean("live"),
             linked = o.getBoolean("linked"),
             stale = o.getBoolean("stale"),
+            degrees = o.getBoolean("degrees"),
         )
     }
 

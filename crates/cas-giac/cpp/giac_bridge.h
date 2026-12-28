@@ -12,6 +12,9 @@ typedef struct gb_result {
   char *approx;  // may be null
 } gb_result;
 
+// As the first of the setup lines: angles are in degrees.
+#define GB_DEGREES "angle_radian:=0"
+
 // Not thread-safe: always call from the same thread.
 gb_result gb_eval(const char *const *setup, int count, const char *input,
                   double limit_seconds);

@@ -84,6 +84,10 @@ object QuireIcons {
     val Add = icon("Add", "M12 5V19M5 12H19")
     val Edit = icon("Edit", "M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM13.5 7L17 10.5")
     val Check = icon("Check", "M5 12.5L10 17.5L19.5 7")
+    val Settings = icon("Settings", "M3 7H12M17 7H21M3 17H7M12 17H21M14.5 4.5A2.5 2.5 0 1 0 14.5 9.5A2.5 2.5 0 1 0 14.5 4.5M9.5 14.5A2.5 2.5 0 1 0 9.5 19.5A2.5 2.5 0 1 0 9.5 14.5")
+    val Save = icon("Save", "M12 4V15M7.5 10.5L12 15L16.5 10.5M4 16V20H20V16")
+    val Open = icon("Open", "M3 19.5V5H9.5L11.5 7.5H20V11M3 19.5L6 11H22L19 19.5Z")
+    val Text = icon("Text", "M6 3.5H18V20.5H6ZM9 8H15M9 12H15M9 16H13")
     val Bars = icon("Bars", "M4 20H20M7.5 16V12M12 16V5M16.5 16V9")
     val FitHeight = icon("FitHeight", "M5 3.5H19M5 20.5H19M12 7V17M9 10L12 7L15 10M9 14L12 17L15 14")
     val Recenter = icon(

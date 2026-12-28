@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1
-        versionName = "0.7.0"
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // One APK for phones and one for emulators on Intel computers.
@@ -25,6 +25,29 @@ android {
             isUniversalApk = false
         }
     }
+    // The key for releases comes from the environment; see README.
+    val releaseKey = System.getenv("RELEASE_KEYSTORE_FILE")
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = file(releaseKey)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Without the key it can be tested, but not published.
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
+        }
+    }
+    // Half the download, at the price of unpacking when it is installed.
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true

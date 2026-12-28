@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Uses the installed release build like a person would, by looking at the
+screen and tapping. The other tests need the debug build; this one shows that
+nothing is missing after the release build has removed what looks unused."""
+
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ElementTree
+
+PACKAGE = "dev.quire"
+
+
+def adb(*arguments):
+    return subprocess.run(["adb", *arguments], capture_output=True, text=True, timeout=120).stdout
+
+
+def screen():
+    """What is on the screen: names or texts, and where they are."""
+    for _ in range(10):
+        adb("shell", "rm", "-f", "/sdcard/screen.xml")
+        adb("shell", "uiautomator", "dump", "/sdcard/screen.xml")
+        text = adb("shell", "cat", "/sdcard/screen.xml")
+        if text.startswith("<?xml"):
+            found = []
+            for node in ElementTree.fromstring(text.encode()).iter("node"):
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+                for name in (node.get("content-desc"), node.get("text")):
+                    if name:
+                        found.append((name, ((left + right) // 2, (top + bottom) // 2)))
+            return found
+        time.sleep(1)
+    sys.exit("the screen can't be read")
+
+
+def wait_for(name, seconds=60):
+    end = time.time() + seconds
+    while True:
+        found = screen()
+        for n, at in found:
+            if n == name:
+                return at
+        if time.time() > end:
+            print(adb("logcat", "-d", "-t", "300", "*:E"))
+            sys.exit(f"{name!r} doesn't appear, only {[n for n, _ in found]}")
+
+
+def tap(name):
+    x, y = wait_for(name)
+    adb("shell", "input", "tap", str(x), str(y))
+
+
+def main():
+    print(adb("install", "-r", sys.argv[1]).strip())
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.ui.MainActivity")
+    for key in ("7", "Times", "8", "Enter"):
+        tap(key)
+    wait_for("56")  # Giac, in its process
+    print("the calculator works")
+    tap("Python")
+    tap("Run")
+    wait_for("3 squared is 9")  # Python, in its process, and back
+    print("Python works")
+    tap("Settings")
+    tap("Degrees")
+    tap("Back")
+    tap("Calculator")
+    wait_for("Angles in degrees")
+    print("the settings work")
+    crashes = [line for line in adb("logcat", "-d").splitlines() if "FATAL" in line]
+    if crashes:
+        sys.exit("\n".join(crashes))
+
+
+main()

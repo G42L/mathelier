@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -78,7 +77,7 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
     var frame by remember { mutableStateOf<Frame?>(null) }
     val density = LocalDensity.current.density
     val scheme = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDark.current
     val curves = List(6) { curveColor(it) }
     val colors = remember(dark) {
         (listOf(scheme.surface, scheme.onSurfaceVariant, scheme.outlineVariant) + curves)

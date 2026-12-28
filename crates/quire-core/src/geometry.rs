@@ -300,6 +300,20 @@ impl Touch {
 }
 
 impl Geometry {
+    /// For files from elsewhere: every object may only use earlier ones.
+    pub fn repair(&mut self) {
+        if !self.view.is_valid() {
+            self.view = Self::default().view;
+        }
+        self.objects.truncate(MAX_OBJECTS);
+        let mut known = std::collections::BTreeSet::new();
+        self.objects.retain(|o| {
+            let corners = !matches!(&o.shape, Shape::Polygon { corners } if corners.len() < 3);
+            corners && o.id < u64::MAX / 2 && o.shape.uses().iter().all(|u| known.contains(u)) && known.insert(o.id)
+        });
+        self.next_id = self.next_id.max(known.last().map_or(1, |id| id + 1)).min(u64::MAX / 2 + 1);
+    }
+
     /// The size of one dp in the plane.
     fn unit(&self) -> f64 {
         (self.view.xmax - self.view.xmin) / self.width

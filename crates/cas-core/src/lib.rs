@@ -4,6 +4,10 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+/// As the first line of `setup`: angles are in degrees, in the definitions, the
+/// input and the result.
+pub const DEGREES: &str = "angle_radian:=0";
+
 /// Longest accepted expression, in bytes.
 pub const MAX_INPUT_BYTES: usize = 16 * 1024;
 

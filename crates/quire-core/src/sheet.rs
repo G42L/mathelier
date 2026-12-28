@@ -85,6 +85,19 @@ impl Sheet {
         }
     }
 
+    /// For files from elsewhere.
+    pub fn repair(&mut self) {
+        self.columns.truncate(MAX_COLUMNS);
+        let mut names = std::collections::BTreeSet::new();
+        for c in &mut self.columns {
+            c.cells.truncate(MAX_ROWS);
+            let word = c.name.chars().all(|x| x.is_alphanumeric() || x == '_');
+            if !word || !names.insert(c.name.clone()) {
+                c.name.clear();
+            }
+        }
+    }
+
     pub fn set_cell(&mut self, (column, row): At, text: &str) -> Result<(), String> {
         if row >= MAX_ROWS {
             return Err(format!("The table has at most {MAX_ROWS} rows"));

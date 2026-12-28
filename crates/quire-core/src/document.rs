@@ -2,14 +2,14 @@
 //! graphs. The CAS keeps nothing between requests; this is the only copy.
 
 use crate::analysis::{self, Feature};
-use crate::eval::{compile, compile2, constant, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
+use crate::eval::{compile, compile2, about_angles, change_unit, constant, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
 use crate::geometry::Geometry;
 use crate::parse::{names, parse};
 use crate::plot::{sample, View};
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
 use crate::surface::{Rgb, Scene, View3};
-use cas_core::{validate, CasError, Evaluation};
+use cas_core::{validate, CasError, Evaluation, DEGREES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -136,6 +136,9 @@ pub struct Document {
     version: u32,
     next_id: u64,
     pub definitions: Definitions,
+    /// Copy of `definitions.degrees` for the file; see `set_degrees`.
+    #[serde(default)]
+    degrees: bool,
     pub history: Vec<Entry>,
     pub plots: Vec<Plot>,
     pub view: View,
@@ -176,6 +179,7 @@ impl Default for Document {
             version: 1,
             next_id: 1,
             definitions: Definitions::new(),
+            degrees: false,
             history: Vec::new(),
             plots: Vec::new(),
             view: DEFAULT_VIEW,
@@ -257,12 +261,38 @@ pub fn format_number(v: f64, digits: usize) -> String {
     }
 }
 
+const NOT_A_DOCUMENT: &str = "This file isn't a document of this app, or it is damaged";
+
 impl Document {
-    pub fn load(json: &str) -> Result<Self, String> {
-        let mut document: Self = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        if document.version != 1 {
-            return Err(format!("unknown document version {}", document.version));
+    /// Makes the most of unusual values that a file may contain.
+    fn repair(&mut self) {
+        if !self.view.is_valid() {
+            self.view = DEFAULT_VIEW;
         }
+        self.view3 = self.view3.checked().unwrap_or_default();
+        self.geometry.repair();
+        self.sheet.repair();
+        self.definitions.retain(|n, d| is_name(n) && !is_reserved(n) && d.params.iter().all(|p| is_name(p)));
+        self.plots.truncate(MAX_PLOTS);
+        self.scatters.truncate(MAX_PLOTS);
+        self.scripts.retain(|s| check_script_name(&s.name).is_ok() && s.source.len() <= MAX_SCRIPT);
+        self.scripts.truncate(MAX_SCRIPTS);
+        let known = self.history.iter().map(|e| e.id).chain(self.plots.iter().map(|p| p.id));
+        let last = known.chain(self.scatters.iter().map(|s| s.id)).max().unwrap_or(0);
+        self.next_id = self.next_id.max(last.saturating_add(1)).min(u64::MAX / 2);
+    }
+
+    pub fn load(json: &str) -> Result<Self, String> {
+        let file: serde_json::Value = serde_json::from_str(json).map_err(|_| NOT_A_DOCUMENT)?;
+        match file.get("version").and_then(|v| v.as_u64()) {
+            Some(1) => {}
+            Some(_) => return Err("This document needs a newer version of the app".into()),
+            None => return Err(NOT_A_DOCUMENT.into()),
+        }
+        let mut document: Self = serde_json::from_value(file).map_err(|_| NOT_A_DOCUMENT)?;
+        // Files can come from anywhere, so nothing is assumed about them.
+        document.repair();
+        document.definitions.degrees = document.degrees;
         document.sheet_changed();
         Ok(document)
     }
@@ -295,7 +325,11 @@ impl Document {
         let mut all = names(text);
         all.extend(used.iter().flat_map(|n| names(&self.definitions[*n].body)));
         let columns: BTreeSet<String> = all.into_iter().filter(|n| self.sheet.named(n).is_some()).collect();
-        let mut setup: Vec<String> = columns.iter().map(|n| format!("{n}:={}", self.list_text(n))).collect();
+        let mut setup: Vec<String> = Vec::new();
+        if self.degrees {
+            setup.push(DEGREES.into());
+        }
+        setup.extend(columns.iter().map(|n| format!("{n}:={}", self.list_text(n))));
         setup.extend(used
             .into_iter()
             .map(|name| (name, &self.definitions[name]))
@@ -584,6 +618,44 @@ impl Document {
         Ok(())
     }
 
+    /// Angles in degrees or radians. Variables keep their values; formulas,
+    /// functions and graphs follow the unit, as on a pocket calculator.
+    pub fn set_degrees(&mut self, degrees: bool) {
+        if degrees == self.degrees {
+            return;
+        }
+        self.degrees = degrees;
+        self.definitions.degrees = degrees;
+        for d in self.definitions.values_mut().filter(|d| d.params.is_empty()) {
+            d.body = change_unit(&d.body, degrees);
+        }
+        if self.sheet.has_formulas() {
+            self.sheet_changed();
+        }
+    }
+
+    pub fn degrees(&self) -> bool {
+        self.degrees
+    }
+
+    /// Whether an entry was calculated in degrees and that made a difference.
+    pub fn in_degrees(&self, entry: &Entry) -> bool {
+        entry.setup.first().is_some_and(|s| s == DEGREES)
+            && (names(&entry.input).iter().chain(entry.setup.iter().flat_map(|s| names(s)).collect::<Vec<_>>().iter()))
+                .any(|n| about_angles(n))
+    }
+
+    /// Whether a visible curve is one of angles in degrees, which needs a view
+    /// that is wider than usual.
+    pub fn has_wide_curves(&self) -> bool {
+        self.degrees
+            && self.plots.iter().filter(|p| p.visible && !p.surface).any(|p| {
+                let used = self.dependencies(&p.expr);
+                names(&p.expr).into_iter().chain(used.iter().flat_map(|n| names(&self.definitions[*n].body)))
+                    .any(|n| about_angles(&n))
+            })
+    }
+
     pub fn set_variable(&mut self, name: &str, value: f64) -> Result<(), String> {
         if !value.is_finite() {
             return Err("invalid variable".into());
@@ -756,7 +828,7 @@ impl Document {
         };
         if plot.fit.is_some() {
             return match self.plot_expr(plot) {
-                Ok(expr) => state(compile(&expr, &Definitions::new()).map(PlotState::Ready)),
+                Ok(expr) => state(compile(&expr, &self.definitions.none()).map(PlotState::Ready)),
                 Err(m) => PlotState::Error(m),
             };
         }
@@ -851,7 +923,7 @@ impl Document {
             .into_iter()
             .filter(|n| *n != "x" && !(surface && *n == "y") && self.definitions[*n].params.is_empty())
             .filter_map(|n| {
-                let value = compile(&self.definitions[n].body, &Definitions::new()).ok()?.value(f64::NAN);
+                let value = compile(&self.definitions[n].body, &self.definitions.none()).ok()?.value(f64::NAN);
                 value.is_finite().then(|| (n.to_string(), value))
             })
             .collect()

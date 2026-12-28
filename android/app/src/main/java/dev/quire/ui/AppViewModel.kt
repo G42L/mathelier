@@ -2,6 +2,7 @@ package dev.quire.ui
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.util.AtomicFile
 import android.util.LruCache
 import androidx.compose.runtime.getValue
@@ -35,11 +36,15 @@ import dev.quire.core.Touch
 import dev.quire.core.View3
 import dev.quire.python.PythonClient
 import dev.quire.python.ScriptRunner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import org.json.JSONObject
 import java.nio.ByteBuffer
 
@@ -74,6 +79,21 @@ class AppViewModel @JvmOverloads constructor(
     var textMode by mutableStateOf(settings.getBoolean(TEXT_MODE, false))
         private set
     var keypadOpen by mutableStateOf(true)
+
+    // Settings
+    var showSettings by mutableStateOf(false)
+    var look by mutableStateOf(Look.entries.find { it.name == settings.getString(LOOK, null) } ?: Look.System)
+        private set
+    private val previousFile = AtomicFile(File(app.filesDir, "previous.json"))
+    var hasPrevious by mutableStateOf(previousFile.baseFile.exists())
+        private set
+
+    data class FileMessage(val text: String, val failed: Boolean = false)
+    var fileMessage by mutableStateOf<FileMessage?>(null)
+        private set
+
+    /** Counts opened documents, so no result ends up in the wrong one. */
+    private var generation = 0
     private val editors = mutableStateMapOf<Field, EditorState>()
     private val plain = mutableStateMapOf<Field, String>()
     /** What is missing in the calculator's formula. */
@@ -239,9 +259,12 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     private suspend fun calculate(input: String) {
+        val opened = generation
         try {
             val request = core.prepare(input)
-            core.commit(input, cas.evaluate(request.setup, request.input))
+            val result = cas.evaluate(request.setup, request.input)
+            if (opened != generation) return
+            core.commit(input, result)
         } catch (e: CoreException) {
             core.commitError(input, e.message.orEmpty())
         }
@@ -328,6 +351,16 @@ class AppViewModel @JvmOverloads constructor(
     fun changeView(new: GraphView) {
         view = core.setView(new)
         viewChanged()
+    }
+
+    fun resetView() {
+        if (document.wide) {
+            view = core.setView(view.copy(xmin = -360.0, xmax = 360.0))
+            fitView()
+        } else {
+            val half = 10 * view.height / view.width
+            changeView(GraphView(-10.0, 10.0, -half, half))
+        }
     }
 
     fun fitView() {
@@ -627,6 +660,7 @@ class AppViewModel @JvmOverloads constructor(
     fun setUpColumn(column: Int, name: String, formula: String) {
         tableError = null
         val old = table.getOrNull(column)
+        val opened = generation
         viewModelScope.launch {
             try {
                 if (name.trim() != old?.name.orEmpty()) {
@@ -634,6 +668,7 @@ class AppViewModel @JvmOverloads constructor(
                         val request = core.prepareName(column, name)
                         cas.evaluate(request.setup, request.input)
                     }
+                    if (opened != generation) return@launch
                     core.nameColumn(column, name, check)
                 }
                 if (formula.trim() != old?.formula.orEmpty()) core.setFormula(column, formula)
@@ -673,7 +708,12 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     private fun changed() {
+        val wasWide = document.wide
         document = core.snapshot()
+        // Without this, a sine in degrees looks like a flat line. Leaves a view
+        // alone that the user has chosen.
+        val usual = view.xmin == -10.0 && view.xmax == 10.0
+        if (document.wide && !wasWide && usual || !document.wide && wasWide && view.xmax == 360.0) resetView()
         table = core.table()
         refreshFeatures()
         trace?.let { old ->
@@ -707,17 +747,20 @@ class AppViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 while (true) {
+                    val opened = generation
                     val entry = document.history.firstOrNull { it.stale }
                     val plot = document.plots.firstOrNull { it.needsCas && it.visible }
                     when {
                         entry != null -> {
                             val request = core.prepareEntry(entry.id)
                             val result = cas.evaluate(request.setup, request.input)
+                            if (opened != generation) continue
                             core.updateEntry(entry.id, request.setup, result)
                         }
                         plot != null -> {
                             val request = core.preparePlot(plot.id)
                             val result = cas.evaluate(request.setup, request.input)
+                            if (opened != generation) continue
                             core.reducePlot(plot.id, request.setup, result)
                         }
                         else -> break
@@ -748,16 +791,22 @@ class AppViewModel @JvmOverloads constructor(
 
     fun save() {
         if (tab == Screen.Data) storeCell()
+        write(file, core.save())
+    }
+
+    private fun write(file: AtomicFile, text: String): Boolean {
         val out = try {
             file.startWrite()
         } catch (_: IOException) {
-            return // Storage full: the previous version stays in place.
+            return false // Storage full: the previous version stays in place.
         }
-        try {
-            out.write(core.save().toByteArray())
+        return try {
+            out.write(text.toByteArray())
             file.finishWrite(out)
+            true
         } catch (_: IOException) {
             file.failWrite(out)
+            false
         }
     }
 
@@ -773,6 +822,10 @@ class AppViewModel @JvmOverloads constructor(
             // Keep the unreadable file for inspection and start afresh.
             file.baseFile.renameTo(File(file.baseFile.path + ".unreadable"))
         }
+        readAll()
+    }
+
+    private fun readAll() {
         document = core.snapshot()
         table = core.table()
         cellText = typed(selected)
@@ -781,8 +834,114 @@ class AppViewModel @JvmOverloads constructor(
         geometry = core.geometry()
     }
 
+    // Settings and files
+
+    fun changeLook(new: Look) {
+        look = new
+        settings.edit().putString(LOOK, new.name).apply()
+    }
+
+    fun changeDegrees(degrees: Boolean) = change { core.setDegrees(degrees) }
+
+    fun saveCopy(uri: Uri) {
+        if (tab == Screen.Data) storeCell()
+        val text = core.save()
+        viewModelScope.launch {
+            fileMessage = try {
+                withContext(Dispatchers.IO) {
+                    // "t": a file that is overwritten may have been longer.
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                    (out ?: throw IOException()).use { it.write(text.toByteArray()) }
+                }
+                FileMessage("Saved.")
+            } catch (_: Exception) { // Other apps provide the file, so anything can happen.
+                FileMessage("The file could not be written.", failed = true)
+            }
+        }
+    }
+
+    fun openFile(uri: Uri) {
+        viewModelScope.launch {
+            val text = try {
+                withContext(Dispatchers.IO) {
+                    val input = getApplication<Application>().contentResolver.openInputStream(uri)
+                    (input ?: throw IOException()).use { readText(it) }
+                }
+            } catch (_: Exception) {
+                fileMessage = FileMessage("The file could not be read.", failed = true)
+                return@launch
+            }
+            if (text == null) fileMessage = FileMessage("This file is too large to be a document.", failed = true)
+            else replace(text, "Opened.")
+        }
+    }
+
+    private fun readText(input: InputStream): String? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) return out.toString("UTF-8")
+            out.write(buffer, 0, n)
+            if (out.size() > MAX_FILE) return null
+        }
+    }
+
+    fun newDocument() {
+        val blank = Core()
+        try {
+            replace(blank.save(), "Started a new document.")
+        } finally {
+            blank.close()
+        }
+    }
+
+    fun openPrevious() {
+        try {
+            replace(previousFile.readFully().decodeToString(), "Went back.")
+        } catch (_: IOException) {
+            hasPrevious = false
+        }
+    }
+
+    /** Opens [text] and keeps what was open as the previous document. */
+    private fun replace(text: String, done: String) {
+        if (running) cas.stop()
+        if (scriptRunning) stopScript()
+        val old = core.save()
+        try {
+            core.load(text)
+        } catch (e: CoreException) {
+            fileMessage = FileMessage("${e.message}.", failed = true)
+            return
+        }
+        generation++
+        hasPrevious = write(previousFile, old)
+        inputError = null
+        graphError = null
+        tableError = null
+        geometryError = null
+        editedColumn = null
+        showStatistics = false
+        surfacePoint = null
+        selected = At(0, 0)
+        for (field in Field.entries) core.edit(field, Edit.Clear)
+        editors.clear()
+        plain.clear()
+        console.clear()
+        chooseTool(GeometryTool.Move)
+        readAll()
+        loadScripts()
+        clearTrace()
+        changed()
+        save()
+        fileMessage = FileMessage(done)
+    }
+
     private companion object {
         const val TEXT_MODE = "text_mode"
+        const val LOOK = "look"
+        const val MAX_FILE = 20_000_000
         const val SCRIPT = "script"
         const val MAX_CODE_UNDO = 200
 

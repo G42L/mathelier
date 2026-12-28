@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 // Ink, paper and amber, from the app icon.
@@ -45,13 +47,26 @@ private val Dark = darkColorScheme(
 private val LightCurves = listOf(0xFF1F5FAE, 0xFFC8372D, 0xFF1E8449, 0xFF8E44AD, 0xFFA8650A, 0xFF117A8B).map(::Color)
 private val DarkCurves = listOf(0xFF7DB3F5, 0xFFFF8A7E, 0xFF6FD394, 0xFFD29BEA, 0xFFF2B22E, 0xFF63CFE0).map(::Color)
 
+enum class Look(val label: String) { System("Like the phone"), Light("Light"), Dark("Dark") }
+
+@Composable
+fun Look.isDark() = when (this) {
+    Look.System -> isSystemInDarkTheme()
+    Look.Light -> false
+    Look.Dark -> true
+}
+
+val LocalDark = staticCompositionLocalOf { false }
+
 @Composable
 fun curveColor(index: Int): Color {
-    val colors = if (isSystemInDarkTheme()) DarkCurves else LightCurves
+    val colors = if (LocalDark.current) DarkCurves else LightCurves
     return colors[index % colors.size]
 }
 
 @Composable
-fun QuireTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+fun QuireTheme(dark: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDark provides dark) {
+        MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    }
 }

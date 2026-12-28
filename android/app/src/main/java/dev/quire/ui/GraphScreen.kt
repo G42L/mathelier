@@ -97,13 +97,7 @@ private fun ViewActions(model: AppViewModel, modifier: Modifier) {
             QuireIcons.Recenter,
             "Reset view",
             onClick = {
-                if (model.solid) {
-                    model.changeView3(View3.Default)
-                } else {
-                    val v = model.view
-                    val half = 10 * v.height / v.width
-                    model.changeView(v.copy(xmin = -10.0, xmax = 10.0, ymin = -half, ymax = half))
-                }
+                if (model.solid) model.changeView3(View3.Default) else model.resetView()
             },
         )
     }

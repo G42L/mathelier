@@ -19,7 +19,51 @@ pub struct Definition {
     pub approx: Option<String>,
 }
 
-pub type Definitions = BTreeMap<String, Definition>;
+/// Variables and functions by name, and what an angle means in them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Definitions {
+    all: BTreeMap<String, Definition>,
+    /// Angles are in degrees rather than radians. Saved with the document.
+    #[serde(skip)]
+    pub degrees: bool,
+}
+
+impl Definitions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// No definitions, but the same angles.
+    pub fn none(&self) -> Self {
+        Self { all: BTreeMap::new(), degrees: self.degrees }
+    }
+}
+
+impl std::ops::Deref for Definitions {
+    type Target = BTreeMap<String, Definition>;
+    fn deref(&self) -> &Self::Target {
+        &self.all
+    }
+}
+
+impl std::ops::DerefMut for Definitions {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.all
+    }
+}
+
+impl FromIterator<(String, Definition)> for Definitions {
+    fn from_iter<T: IntoIterator<Item = (String, Definition)>>(items: T) -> Self {
+        Self { all: items.into_iter().collect(), degrees: false }
+    }
+}
+
+impl<const N: usize> From<[(String, Definition); N]> for Definitions {
+    fn from(items: [(String, Definition); N]) -> Self {
+        items.into_iter().collect()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CompileError {
@@ -44,6 +88,8 @@ impl std::fmt::Display for CompileError {
 enum Fun {
     Sin, Cos, Tan, Cot, Sec, Csc, Asin, Acos, Atan, Sinh, Cosh, Tanh, Asinh, Acosh, Atanh,
     Exp, Ln, Log10, Sqrt, Abs, Sign, Floor, Ceil, Round, Gamma,
+    /// With angles in degrees.
+    SinD, CosD, TanD, CotD, SecD, CscD, AsinD, AcosD, AtanD,
 }
 
 /// Every name that means a built-in function here, in Giac's spelling.
@@ -61,6 +107,72 @@ const FUNCTIONS: &[(&str, Fun)] = &[
 ];
 const OTHER_BUILT_INS: &[&str] =
     &["min", "max", "surd", "when", "ifte", "piecewise", "factorial", "pi", "e", "i", "and", "or", "not"];
+
+const TAKE_ANGLES: &[&str] = &["sin", "cos", "tan", "cot", "sec", "csc"];
+const GIVE_ANGLES: &[&str] = &["asin", "arcsin", "acos", "arccos", "atan", "arctan"];
+
+/// Whether the angle unit matters for one of these names.
+pub fn about_angles(name: &str) -> bool {
+    TAKE_ANGLES.contains(&name) || GIVE_ANGLES.contains(&name)
+}
+
+/// Rewrites an expression so that it keeps its value when angles change to
+/// degrees, or back to radians.
+pub fn change_unit(text: &str, to_degrees: bool) -> String {
+    let (more, less) = if to_degrees { ("*180/pi", "*pi/180") } else { ("*pi/180", "*180/pi") };
+    // Undoing the last change keeps expressions from growing.
+    let scaled = |arg: &str, factor: &str, opposite: &str| match arg.strip_suffix(opposite) {
+        Some(inner) if balanced(inner) => inner.strip_prefix('(').and_then(|i| i.strip_suffix(')'))
+            .filter(|i| balanced(i)).unwrap_or(inner).to_string(),
+        _ => format!("({arg}){factor}"),
+    };
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(|c: char| c.is_alphabetic() || c == '_') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        rest = after;
+        let close = after.starts_with('(').then(|| closing(after)).flatten();
+        let Some(close) = close.filter(|_| about_angles(name)) else {
+            out.push_str(name);
+            continue;
+        };
+        let arg = change_unit(&after[1..close], to_degrees);
+        rest = &after[close + 1..];
+        if TAKE_ANGLES.contains(&name) {
+            out.push_str(&format!("{name}({})", scaled(&arg, more, less)));
+        } else {
+            out.push_str(&format!("({name}({arg}){less})"));
+        }
+    }
+    out + rest
+}
+
+/// Where the bracket that `text` starts with ends.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn balanced(text: &str) -> bool {
+    let mut depth = 0;
+    text.chars().all(|c| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        depth >= 0
+    }) && depth == 0
+}
 
 /// Names that a definition may not take over.
 pub fn is_reserved(name: &str) -> bool {
@@ -266,7 +378,10 @@ impl Compiler<'_> {
         let mut args = nodes.into_iter().map(Box::new);
         let mut next = || args.next().expect("count checked");
         let node = match (name, count) {
-            (_, 1) if function.is_some() => Node::Fun(function.expect("checked"), next()),
+            (_, 1) if function.is_some() => {
+                let f = function.expect("checked");
+                Node::Fun(if self.definitions.degrees { in_degrees(f) } else { f }, next())
+            }
             ("factorial", 1) => {
                 let plus_one = Node::Bin(Op::Add, next(), Box::new(Node::Const(1.0)));
                 Node::Fun(Fun::Gamma, Box::new(plus_one))
@@ -328,6 +443,42 @@ fn surd(a: f64, n: f64) -> f64 {
     } else {
         a.powf(1.0 / n)
     }
+}
+
+fn in_degrees(f: Fun) -> Fun {
+    match f {
+        Fun::Sin => Fun::SinD,
+        Fun::Cos => Fun::CosD,
+        Fun::Tan => Fun::TanD,
+        Fun::Cot => Fun::CotD,
+        Fun::Sec => Fun::SecD,
+        Fun::Csc => Fun::CscD,
+        Fun::Asin => Fun::AsinD,
+        Fun::Acos => Fun::AcosD,
+        Fun::Atan => Fun::AtanD,
+        other => other,
+    }
+}
+
+/// Exact at multiples of 30 and 90 degrees, where radians can't be.
+fn sin_degrees(a: f64) -> f64 {
+    let r = a % 360.0;
+    let (r, sign) = if r < 0.0 { (-r, -1.0) } else { (r, 1.0) };
+    let (r, sign) = if r >= 180.0 { (r - 180.0, -sign) } else { (r, sign) };
+    let r = if r > 90.0 { 180.0 - r } else { r };
+    if r == 0.0 {
+        0.0
+    } else if r == 30.0 {
+        0.5 * sign
+    } else if r <= 45.0 {
+        r.to_radians().sin() * sign
+    } else {
+        (90.0 - r).to_radians().cos() * sign
+    }
+}
+
+fn cos_degrees(a: f64) -> f64 {
+    sin_degrees(90.0 - a % 360.0)
 }
 
 /// Giac rounds halves up: `round(-2.5) = -2`.
@@ -395,6 +546,15 @@ impl Node {
                     Fun::Ceil => a.ceil(),
                     Fun::Round => round(a),
                     Fun::Gamma => libm::tgamma(a),
+                    Fun::SinD => sin_degrees(a),
+                    Fun::CosD => cos_degrees(a),
+                    Fun::TanD => sin_degrees(a) / cos_degrees(a),
+                    Fun::CotD => cos_degrees(a) / sin_degrees(a),
+                    Fun::SecD => cos_degrees(a).recip(),
+                    Fun::CscD => sin_degrees(a).recip(),
+                    Fun::AsinD => a.asin().to_degrees(),
+                    Fun::AcosD => a.acos().to_degrees(),
+                    Fun::AtanD => a.atan().to_degrees(),
                 }
             }
         }
@@ -469,6 +629,15 @@ impl Node {
                     Fun::Abs => if a.v < 0.0 { -1.0 } else { 1.0 },
                     Fun::Sign | Fun::Floor | Fun::Ceil | Fun::Round => 0.0,
                     Fun::Gamma => v * digamma(a.v),
+                    Fun::SinD => cos_degrees(a.v).to_radians(),
+                    Fun::CosD => -sin_degrees(a.v).to_radians(),
+                    Fun::TanD => (1.0 + v * v).to_radians(),
+                    Fun::CotD => -(1.0 + v * v).to_radians(),
+                    Fun::SecD => (v * v * sin_degrees(a.v)).to_radians(),
+                    Fun::CscD => -(v * v * cos_degrees(a.v)).to_radians(),
+                    Fun::AsinD => (1.0 - a.v * a.v).sqrt().recip().to_degrees(),
+                    Fun::AcosD => -(1.0 - a.v * a.v).sqrt().recip().to_degrees(),
+                    Fun::AtanD => (1.0 + a.v * a.v).recip().to_degrees(),
                 };
                 Dual { v, d: if a.d == 0.0 { 0.0 } else { slope * a.d } }
             }
@@ -504,6 +673,46 @@ mod tests {
                 (n.to_string(), Definition { params, body: b.to_string(), approx: None })
             })
             .collect()
+    }
+
+    #[test]
+    fn degrees() {
+        let d = Definitions { degrees: true, ..Definitions::new() };
+        let at = |text: &str, x: f64| compile(text, &d).unwrap().dual(x);
+        for (text, x, v) in [
+            ("sin(x)", 180.0, 0.0), ("sin(x)", 30.0, 0.5), ("sin(x)", -390.0, -0.5), ("cos(x)", 90.0, 0.0),
+            ("cos(x)", 60.0, 0.5), ("cos(x)", -720.0, 1.0), ("tan(x)", 180.0, 0.0), ("acos(x)", -1.0, 180.0),
+            ("sin(x)", 3.6e9, 0.0), ("sinh(x)", 0.0, 0.0),
+        ] {
+            assert_eq!(at(text, x).v, v, "{text} at {x}");
+        }
+        assert!(!at("tan(x)", 90.0).v.is_finite());
+        let names = ["sin(x)", "cos(x)", "tan(x)", "cot(x)", "sec(x)", "csc(x)"];
+        for text in names {
+            for x in [-1000.3, -123.4, 1e-3, 12.0, 44.9, 45.1, 100.0, 200.0, 359.0] {
+                let plain = compile(&text.replace('x', "(x*pi/180)"), &Definitions::new());
+                let (a, b) = (at(text, x), plain.unwrap_or_else(|_| panic!("{text}")).dual(x));
+                assert!((a.v - b.v).abs() < 1e-9 * (1.0 + b.v.abs()), "{text} at {x}: {a:?} {b:?}");
+                assert!((a.d - b.d).abs() < 1e-9 * (1.0 + b.d.abs()), "{text} at {x}: {a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn values_survive_a_change_of_unit() {
+        let mut degrees = Definitions::new();
+        degrees.degrees = true;
+        let value = |t: &str, d: &Definitions| compile(t, d).unwrap_or_else(|e| panic!("{t}: {e}")).value(f64::NAN);
+        for text in ["sin(20)", "2*asin(1/3)", "sin(asin(0.2)+1)", "sinh(1)+cos(sin(3))^2", "atan(1)/tan(2)", "pi/6"] {
+            let there = change_unit(text, true);
+            let back = change_unit(&there, false);
+            let v = value(text, &Definitions::new());
+            assert!((value(&there, &degrees) - v).abs() < 1e-12, "{text} -> {there}");
+            assert!((value(&back, &Definitions::new()) - v).abs() < 1e-12, "{text} -> {there} -> {back}");
+        }
+        assert_eq!(change_unit("sin(20)", true), "sin((20)*180/pi)");
+        assert_eq!(change_unit("sin((20)*180/pi)", false), "sin(20)");
+        assert_eq!(change_unit("asinh(x)+sin_a", true), "asinh(x)+sin_a");
     }
 
     #[test]
