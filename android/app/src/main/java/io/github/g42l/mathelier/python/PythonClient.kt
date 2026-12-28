@@ -55,13 +55,21 @@ class PythonClient(context: Context) : ScriptRunner {
     private inner class Incoming : Handler(Looper.getMainLooper()) {
         val messenger = Messenger(this)
 
+        private fun ready() {
+            if (incoming === this) send(Message.obtain(null, PythonService.MSG_READY))
+        }
+
         override fun handleMessage(msg: Message) {
             if (incoming !== this) return
             again = null
             if (msg.what != PythonService.MSG_EVENTS) return
             listener(events(msg.data.getString(PythonService.KEY_TEXT)!!))
             // The listener may have stopped the script.
-            if (incoming === this) send(Message.obtain(null, PythonService.MSG_READY))
+            if (incoming !== this) return
+            // A script that prints without end would otherwise keep the app so
+            // busy that taps, such as on Stop, have to wait. The second pause
+            // starts once the screen has been drawn.
+            postDelayed({ postDelayed(::ready, PAUSE_MILLIS) }, PAUSE_MILLIS)
         }
     }
 
@@ -167,6 +175,7 @@ class PythonClient(context: Context) : ScriptRunner {
     private companion object {
         const val MAX_RETRIES = 4
         const val RETRY_MILLIS = 100L
+        const val PAUSE_MILLIS = 50L
         const val DIED = "Python stopped unexpectedly. The script may have used too much memory."
     }
 }

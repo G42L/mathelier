@@ -333,7 +333,9 @@ class DeviceTest {
             val start = SystemClock.elapsedRealtime()
             compose.onNodeWithContentDescription("Stop").performClick()
             assertFalse(onMain { model.scriptRunning })
-            Log.i(TAG, "stopping took ${SystemClock.elapsedRealtime() - start} ms")
+            val took = SystemClock.elapsedRealtime() - start
+            Log.i(TAG, "stopping took $took ms")
+            assertTrue("$source took $took ms to stop", took < 3_000)
             assertTrue(printed().endsWith("Stopped"))
             assertEquals("fine", python("print('fine')"))
         }

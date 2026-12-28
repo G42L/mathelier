@@ -41,14 +41,21 @@ def wait_for(name, seconds=60):
         for n, at in found:
             if n == name:
                 return at
+        # On slow emulators, Android's home screen may hang, which isn't ours.
+        names = dict(found)
+        if "Quickstep isn't responding" in names and "Wait" in names:
+            tap_at(names["Wait"])
         if time.time() > end:
             print(adb("logcat", "-d", "-t", "300", "*:E"))
             sys.exit(f"{name!r} doesn't appear, only {[n for n, _ in found]}")
 
 
+def tap_at(position):
+    adb("shell", "input", "tap", *map(str, position))
+
+
 def tap(name):
-    x, y = wait_for(name)
-    adb("shell", "input", "tap", str(x), str(y))
+    tap_at(wait_for(name))
 
 
 def main():
