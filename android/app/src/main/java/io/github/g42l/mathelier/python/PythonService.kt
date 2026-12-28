@@ -39,6 +39,7 @@ class PythonService : Service() {
                 when (msg.what) {
                     MSG_RUN -> {
                         app = msg.replyTo
+                        confirm()
                         val program = descriptor(msg.data)
                         work {
                             val text = ParcelFileDescriptor.AutoCloseInputStream(program).use { it.reader().readText() }
@@ -47,6 +48,7 @@ class PythonService : Service() {
                     }
                     MSG_LINE -> {
                         app = msg.replyTo
+                        confirm()
                         val line = msg.data.getString(KEY_TEXT).orEmpty()
                         work { native.line(line, queue) }
                     }
@@ -63,6 +65,12 @@ class PythonService : Service() {
     )
 
     override fun onBind(intent: Intent): IBinder = incoming.binder
+
+    private fun confirm() = try {
+        app?.send(Message.obtain(null, MSG_RECEIVED))
+    } catch (_: RemoteException) {
+        // The app is gone.
+    }
 
     private fun work(task: () -> Unit) = python.execute {
         task()
@@ -111,6 +119,9 @@ class PythonService : Service() {
         /** The app can take the next events. */
         const val MSG_READY = 5
         const val MSG_EVENTS = 6
+
+        /** A program or line has arrived, and will run. */
+        const val MSG_RECEIVED = 7
         const val KEY_PROGRAM = "program"
         const val KEY_TEXT = "text"
         private const val BATCH_MILLIS = 30L

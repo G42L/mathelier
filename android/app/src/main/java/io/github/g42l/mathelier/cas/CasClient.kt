@@ -11,7 +11,9 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.os.SystemClock
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,29 +49,39 @@ class CasClient(context: Context) : Cas {
 
     override suspend fun evaluate(setup: List<String>, expression: String): String =
         oneAtATime.withLock {
-            val id = ++lastId
-            val message = Message.obtain(null, CasService.MSG_EVALUATE, id, 0)
-            message.replyTo = incoming
-            message.data = Bundle().apply {
-                putStringArray(CasService.KEY_SETUP, setup.toTypedArray())
-                putString(CasService.KEY_EXPRESSION, expression)
-                putLong(CasService.KEY_LIMIT, LIMIT_MILLIS)
-            }
-            val request = Request(id, message)
-            pending = request
-            try {
-                if (service != null) send(request) else connect()
-                // Last resort, in case the service never starts or never answers.
-                withTimeoutOrNull(LIMIT_MILLIS + CasService.GRACE_MILLIS + 5_000) {
-                    request.answer.await()
-                } ?: run {
-                    disconnect()
-                    CRASHED
-                }
-            } finally {
-                pending = null
-            }
+            val start = SystemClock.elapsedRealtime()
+            val result = evaluateOnce(setup, expression)
+            // After a process has ended, Android can hand out the connection to
+            // it for a moment. A calculation that really crashes does so twice.
+            if (result != CRASHED || SystemClock.elapsedRealtime() - start > 1_000) return@withLock result
+            delay(300)
+            evaluateOnce(setup, expression)
         }
+
+    private suspend fun evaluateOnce(setup: List<String>, expression: String): String {
+        val id = ++lastId
+        val message = Message.obtain(null, CasService.MSG_EVALUATE, id, 0)
+        message.replyTo = incoming
+        message.data = Bundle().apply {
+            putStringArray(CasService.KEY_SETUP, setup.toTypedArray())
+            putString(CasService.KEY_EXPRESSION, expression)
+            putLong(CasService.KEY_LIMIT, LIMIT_MILLIS)
+        }
+        val request = Request(id, message)
+        pending = request
+        return try {
+            if (service != null) send(request) else connect()
+            // Last resort, in case the service never starts or never answers.
+            withTimeoutOrNull(LIMIT_MILLIS + CasService.GRACE_MILLIS + 5_000) {
+                request.answer.await()
+            } ?: run {
+                disconnect()
+                CRASHED
+            }
+        } finally {
+            pending = null
+        }
+    }
 
     /** Ends the engine process: native code cannot be interrupted otherwise. */
     override fun stop() {

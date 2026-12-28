@@ -41,13 +41,24 @@ class PythonClient(context: Context) : ScriptRunner {
     private var connection: ServiceConnection? = null
     private var service: Messenger? = null
     private var waiting: Message? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Sends the script once more, until it has arrived. The app can notice the
+     * end of a process before Android does, and is then connected to the dead
+     * one when it starts the next script.
+     */
+    private var again: (() -> Unit)? = null
+    private var attempts = 0
 
     /** Belongs to one connection, so nothing arrives from an earlier process. */
     private inner class Incoming : Handler(Looper.getMainLooper()) {
         val messenger = Messenger(this)
 
         override fun handleMessage(msg: Message) {
-            if (msg.what != PythonService.MSG_EVENTS || incoming !== this) return
+            if (incoming !== this) return
+            again = null
+            if (msg.what != PythonService.MSG_EVENTS) return
             listener(events(msg.data.getString(PythonService.KEY_TEXT)!!))
             // The listener may have stopped the script.
             if (incoming === this) send(Message.obtain(null, PythonService.MSG_READY))
@@ -57,6 +68,12 @@ class PythonClient(context: Context) : ScriptRunner {
     private var incoming: Incoming? = null
 
     override fun run(program: String) {
+        attempts = 0
+        again = { sendProgram(program) }
+        sendProgram(program)
+    }
+
+    private fun sendProgram(program: String) {
         val (read, write) = ParcelFileDescriptor.createPipe()
         thread {
             try {
@@ -70,12 +87,18 @@ class PythonClient(context: Context) : ScriptRunner {
         start(message)
     }
 
-    override fun line(line: String) = start(text(PythonService.MSG_LINE, line))
+    override fun line(line: String) {
+        attempts = 0
+        // Elsewhere the line wouldn't find the variables that it is about.
+        again = if (service == null) ({ start(text(PythonService.MSG_LINE, line)) }) else null
+        start(text(PythonService.MSG_LINE, line))
+    }
 
     override fun answer(line: String) = send(text(PythonService.MSG_ANSWER, line))
 
     override fun stop() {
-        if (connection == null) return
+        if (connection == null && again == null) return
+        again = null
         try {
             service?.send(Message.obtain(null, PythonService.MSG_STOP))
         } catch (_: RemoteException) {
@@ -132,10 +155,18 @@ class PythonClient(context: Context) : ScriptRunner {
         service = null
         incoming = null
         waiting = null
+        val retry = again
+        if (retry != null && ++attempts <= MAX_RETRIES) {
+            main.postDelayed({ if (again === retry) retry() }, RETRY_MILLIS * attempts)
+            return
+        }
+        again = null
         listener(listOf(JSONObject().put("type", "lost").put("text", reason)))
     }
 
     private companion object {
+        const val MAX_RETRIES = 4
+        const val RETRY_MILLIS = 100L
         const val DIED = "Python stopped unexpectedly. The script may have used too much memory."
     }
 }
