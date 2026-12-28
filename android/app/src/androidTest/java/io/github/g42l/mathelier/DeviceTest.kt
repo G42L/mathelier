@@ -341,9 +341,11 @@ class DeviceTest {
 
     @Test
     fun pythonRunsOutOfMemory() {
-        val result = python("x = []\nwhile True: x.append('a' * 1000000)")
-        assertTrue(result, "memory" in result.lowercase())
-        assertEquals("fine", python("print('fine')"))
+        for (greedy in listOf("x = []\nwhile True: x.append('a' * 1000000)", "x = [1]\nwhile True: x += x", "x = {}\nwhile True: x[len(x)] = str(len(x))")) {
+            val result = python(greedy)
+            assertTrue(result, "memory" in result.lowercase())
+            assertEquals("fine", python("print('fine')"))
+        }
         // The app itself and the calculator are not affected.
         calculate("2+2")
         assertResult("4")

@@ -123,7 +123,7 @@ Giac always calculates in radians, because its own mode for degrees gets many
 integrals wrong, such as that of `1/(1+x²)`. With degrees chosen, the bridge
 converts the angles in the input, and back in the result.
 
-Scripts have no time limit. **Stop** kills their process, which always works.
+Scripts have no time limit, but at most 400 MB of memory. **Stop** kills their process, which always works.
 They run without permissions, and the interpreter is built without access to
 files, network or processes.
 

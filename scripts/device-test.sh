@@ -8,7 +8,7 @@ adb logcat -d > device.log
 grep -E "MathelierTest" device.log | sed 's/^.*MathelierTest *: */timing: /'
 if [ $status -ne 0 ]; then
     # Crashes first: everything else is less telling.
-    grep -E " (E|F) (AndroidRuntime|linker|libc|DEBUG|MathelierPython) |FATAL| DEBUG +:|has died|died at" device.log | grep -v "Force stopping" | head -120
+    grep -E " (E|F) (AndroidRuntime|linker|libc|DEBUG|MathelierPython) |FATAL| DEBUG +:|has died|lowmemorykiller|lmkd|died at" device.log | grep -v "Force stopping" | head -120
 fi
 [ $status -eq 0 ] || exit $status
 

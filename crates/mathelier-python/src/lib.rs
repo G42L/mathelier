@@ -4,6 +4,8 @@
 //! A script can't be interrupted from outside: run it in a process that can be
 //! killed.
 
+pub mod memory;
+
 use rustpython_vm::builtins::{PyBaseExceptionRef, PyStrRef};
 use rustpython_vm::compiler::Mode;
 use rustpython_vm::scope::Scope;

@@ -3,10 +3,16 @@
 
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
+use mathelier_python::memory::Limited;
 use mathelier_python::{Host, Program, Python};
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+
+/// Enough for lists of millions of numbers, and little enough to leave the app
+/// alone on a phone with 2 GB.
+#[global_allocator]
+static MEMORY: Limited = Limited::new(400_000_000);
 
 thread_local! {
     static PYTHON: RefCell<Option<Python>> = const { RefCell::new(None) };
