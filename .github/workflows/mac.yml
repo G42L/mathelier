@@ -50,4 +50,5 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check || true
           sysctl kern.hv_support hw.ncpu hw.memsize || true
           "$ANDROID_HOME/platform-tools/adb" shell getprop | grep -E "boot|init.svc.bootanim" || true
-          tail -60 "$TMPDIR/mathelier-emulator.log"
+          "$ANDROID_HOME/platform-tools/adb" logcat -d | grep -E "mathelier|AndroidRuntime|ActivityManager|ANR" | tail -80
+          tail -20 "$TMPDIR/mathelier-emulator.log"

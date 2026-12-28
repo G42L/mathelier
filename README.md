@@ -158,22 +158,55 @@ Android Studio. In its SDK Manager, add SDK platform 36, build tools 36 and NDK
 
 On a Mac you can also double-click the `.command` files with the same names.
 The scripts download what else they need. The first build compiles Giac, which
-takes long.
+takes 10 to 40 minutes.
 
-**Releases on GitHub:** pushing a tag such as `v1.0.0` publishes the APKs, once all tests
-have passed. This needs the signing key, which the script above makes, as the
-secrets `RELEASE_KEYSTORE` (the file in base64) and `RELEASE_KEYSTORE_PASSWORD`:
+The app needs Android 8 or later, on a 64-bit ARM or Intel processor.
 
-    base64 < ~/.mathelier/release.keystore
+### The signing key
 
-Keep the file and its password safe and private: without them, nobody can
-publish an update that installs over an earlier version.
+Android only installs an update that is signed with the same key as the version
+before it. You make this key once, for the first release.
 
-After changing dependencies, run `scripts/licences.py`.
+1. Run `scripts/bundle_signing.sh`. It finds no key, asks you to choose a
+   password, and makes the key in `~/.mathelier/release.keystore`.
+2. Back up that file and the password in two safe places, such as a password
+   manager and a USB stick. Never add them to this repository, which is public.
+3. On another computer, copy the file to the same place before you run the
+   script there. Otherwise it makes a different key.
 
-Android 8 or later is needed, on a 64-bit ARM or Intel processor.
+To make the key yourself instead, with the `keytool` that comes with Java:
 
-**Tests** (x86-64 Linux, JDK 21), after `scripts/fetch-giac.sh`:
+    mkdir -p ~/.mathelier
+    keytool -genkeypair -keystore ~/.mathelier/release.keystore -alias release \
+      -keyalg RSA -keysize 4096 -validity 10000
+
+The script uses `release` as the key's name (alias), so keep that.
+
+### Release on Google Play
+
+1. Run `scripts/bundle_signing.sh`, with the key from above.
+2. In the [Play Console](https://play.google.com/console), create the app and
+   upload `dist/mathelier-….aab` to an internal test.
+3. Keep Play App Signing on. Google then signs what people install with a key of
+   its own, and yours proves that an upload comes from you. If you lose yours,
+   you can ask Google to accept a new one.
+4. Commit before the next upload: the version code is the number of commits, and
+   Google Play wants a higher one each time.
+
+### Release on GitHub
+
+Pushing a tag such as `v1.0.0` publishes the APKs, once all tests have passed.
+In the repository's settings, under Secrets and variables, Actions, add:
+
+- `RELEASE_KEYSTORE`: the output of `base64 < ~/.mathelier/release.keystore`
+- `RELEASE_KEYSTORE_PASSWORD`: its password
+
+Nobody can replace this key if you lose it. An APK from GitHub and the app from
+Google Play have different signatures, so one can't update the other.
+
+### Tests
+
+On x86-64 Linux with JDK 21, after `scripts/fetch-giac.sh`:
 
     cargo test --release --workspace
     cargo build --release -p cas-jni -p core-jni -p python-jni
@@ -184,6 +217,8 @@ run the installed app on a device or emulator, with Giac in its isolated
 process: `cd android && ../scripts/device-test.sh`. To refresh the pictures above, copy
 `android/app/build/screenshots` to `docs/images`. The 3D picture comes from
 `emulator-results`, because the simulator swaps red and blue there.
+
+After changing dependencies, run `scripts/licences.py`.
 
 ## Known limits
 

@@ -61,6 +61,7 @@ password_from_user() {
 
 if [ ! -f "$KEYSTORE" ]; then
     echo "There is no signing key in $KEYSTORE, so a new one is made."
+    echo "If you already have one on another computer, press Ctrl+C and copy it there first."
     if [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
         password_from_user "Choose a password, at least 6 characters"
         RELEASE_KEYSTORE_PASSWORD=$REPLY
@@ -74,7 +75,7 @@ if [ ! -f "$KEYSTORE" ]; then
         -storepass:env RELEASE_KEYSTORE_PASSWORD)
     echo
     echo "IMPORTANT: back up $KEYSTORE and its password now, in two places."
-    echo "Without them you can't publish updates."
+    echo "Without them you can't publish updates. See \"The signing key\" in README.md."
     echo
 elif [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
     password_from_user "Password of $KEYSTORE"

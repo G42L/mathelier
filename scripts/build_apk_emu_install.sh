@@ -65,12 +65,12 @@ get() { "$ADB" -s "$SERIAL" shell getprop "$1" 2> /dev/null | tr -d '\r' || true
 
 echo "Waiting for $SERIAL"
 BOOTED=
-for ((i = 0; i < 300; i++)); do
+for ((i = 0; i < 900; i++)); do
     BOOTED=$(get sys.boot_completed)
     [ "$BOOTED" != 1 ] || break
     sleep 1
 done
-[ "$BOOTED" = 1 ] || fail "Android didn't finish starting within 5 minutes"
+[ "$BOOTED" = 1 ] || fail "Android didn't finish starting within 15 minutes"
 ABI=$(get ro.product.cpu.abi)
 API=$(get ro.build.version.sdk)
 [ "$API" -ge 26 ] || fail "this emulator has Android API $API; Mathelier needs 26 (Android 8) or later"
@@ -93,5 +93,15 @@ also deletes its document. If that's fine, run this and try again:
     esac
 fi
 RESULT=$("$ADB" -s "$SERIAL" shell am start -W -n "$APP/$APP.ui.MainActivity" 2>&1 || true)
-[[ $RESULT == *"Status: ok"* ]] || fail "the app was installed, but didn't start: $RESULT"
+if [[ $RESULT != *"Status: ok"* ]]; then
+    # Slow computers need longer than "am start" waits: look for the window.
+    [[ $RESULT == *"Status: timeout"* ]] || fail "the app was installed, but didn't start: $RESULT"
+    echo "The emulator is slow. Waiting for the app"
+    SHOWN=
+    for ((i = 0; i < 60 && ${#SHOWN} == 0; i++)); do
+        sleep 2
+        SHOWN=$("$ADB" -s "$SERIAL" shell dumpsys window 2> /dev/null | grep "mCurrentFocus.*$APP/$APP.ui.MainActivity" || true)
+    done
+    [ -n "$SHOWN" ] || fail "the app was installed, but didn't start within 2 minutes"
+fi
 echo "Mathelier is running on $SERIAL. The APK is $APK"
