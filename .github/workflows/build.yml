@@ -178,11 +178,6 @@ jobs:
         env:
           RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.keystore
           RELEASE_KEYSTORE_PASSWORD: throwaway
-      - name: Screenshots for review
-        if: ${{ !cancelled() && github.ref == 'refs/heads/mathelier' }}
-        run: |
-          for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done
-          find android/app/build/outputs/connected_android_test_additional_output -name 'device-*.png' | while read -r f; do echo "PNG x/$(basename "$f")"; base64 -w 4000 "$f"; done
 
   # Pushing a tag such as v1.0.0 publishes a release, once all tests passed.
   release:
