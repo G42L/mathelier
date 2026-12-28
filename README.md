@@ -123,7 +123,8 @@ Giac always calculates in radians, because its own mode for degrees gets many
 integrals wrong, such as that of `1/(1+x²)`. With degrees chosen, the bridge
 converts the angles in the input, and back in the result.
 
-Scripts have no time limit, but at most 400 MB of memory. **Stop** kills their process, which always works.
+Scripts have no time limit, but at most 400 MB of memory. **Stop** kills their
+process, which always works.
 They run without permissions, and the interpreter is built without access to
 files, network or processes.
 
@@ -146,13 +147,18 @@ attaches these to the run (Actions tab): `mathelier-debug-apk` for phones,
 `emulator-results`. Add a `DEBUG_KEYSTORE` secret, a base64
 debug keystore, so that new versions install over old ones.
 
-**Releases:** pushing a tag such as `v1.0.0` publishes the APKs, once all tests
-have passed. This needs a signing key as the secrets `RELEASE_KEYSTORE` (the
-file in base64) and `RELEASE_KEYSTORE_PASSWORD`:
+**For Google Play:** on a Linux computer with the tools listed below,
 
-    keytool -genkeypair -keystore release.keystore -alias release \
-      -keyalg RSA -keysize 4096 -validity 10000
-    base64 -w 0 release.keystore
+    scripts/bundle_signing.sh
+
+makes a signing key the first time, builds, signs and checks everything, and
+puts the bundle (`.aab`) for the Play Console and the APKs into `dist/`.
+
+**Releases on GitHub:** pushing a tag such as `v1.0.0` publishes the APKs, once all tests
+have passed. This needs the signing key, which the script above makes, as the
+secrets `RELEASE_KEYSTORE` (the file in base64) and `RELEASE_KEYSTORE_PASSWORD`:
+
+    base64 -w 0 ~/.mathelier/release.keystore
 
 Keep the file and its password safe and private: without them, nobody can
 publish an update that installs over an earlier version.

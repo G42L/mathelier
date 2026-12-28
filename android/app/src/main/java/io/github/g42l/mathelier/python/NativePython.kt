@@ -19,6 +19,9 @@ class NativePython {
     /** Runs a line with the variables that the program left. */
     external fun line(line: String, host: PythonHost)
 
+    /** The memory in use, in bytes. May be called from any thread. */
+    external fun usedMemory(): Long
+
     companion object {
         /** For the thread: a script may recurse deeply. */
         const val STACK_BYTES = 64L * 1024 * 1024

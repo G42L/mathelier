@@ -160,6 +160,12 @@ pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_run(
     });
 }
 
+/// The memory in use, in bytes.
+#[no_mangle]
+pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_usedMemory(_env: JNIEnv, _this: JObject) -> i64 {
+    MEMORY.used() as i64
+}
+
 /// Runs a line with the variables of the last script.
 #[no_mangle]
 pub extern "system" fn Java_io_github_g42l_mathelier_python_NativePython_line(env: JNIEnv, _this: JObject, line: JString, host: JObject) {

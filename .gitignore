@@ -8,3 +8,6 @@ local.properties
 /.rustc-version
 /third_party/gmp-android-x86_64
 /android/device.log
+/dist/
+*.keystore
+*.jks

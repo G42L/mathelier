@@ -38,6 +38,9 @@ class PythonService : Service() {
             override fun handleMessage(msg: Message) {
                 when (msg.what) {
                     MSG_RUN -> {
+                        // What a script leaves behind isn't always freed. The app
+                        // sends the program again, to a fresh process.
+                        if (native.usedMemory() > CROWDED_BYTES) Process.killProcess(Process.myPid())
                         app = msg.replyTo
                         confirm()
                         val program = descriptor(msg.data)
@@ -124,6 +127,7 @@ class PythonService : Service() {
         const val MSG_RECEIVED = 7
         const val KEY_PROGRAM = "program"
         const val KEY_TEXT = "text"
+        private const val CROWDED_BYTES = 100_000_000L
         private const val BATCH_MILLIS = 30L
     }
 }

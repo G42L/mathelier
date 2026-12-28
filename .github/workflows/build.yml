@@ -172,6 +172,12 @@ jobs:
       - name: Show the crash report if a test process died
         if: ${{ failure() }}
         run: find android -name 'hs_err*' | head -1 | xargs -r head -200
+      # With a key that is thrown away: this only shows that the script works.
+      - name: Try the script that signs releases
+        run: scripts/bundle_signing.sh 1
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.keystore
+          RELEASE_KEYSTORE_PASSWORD: throwaway
       - name: Screenshots for review
         if: ${{ !cancelled() && github.ref == 'refs/heads/mathelier' }}
         run: |

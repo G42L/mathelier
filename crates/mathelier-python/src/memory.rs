@@ -19,6 +19,11 @@ impl Limited {
         Self { used: AtomicUsize::new(0), limit }
     }
 
+    /// In bytes.
+    pub fn used(&self) -> usize {
+        self.used.load(Relaxed)
+    }
+
     fn take(&self, size: usize) -> bool {
         let before = self.used.fetch_add(size, Relaxed);
         let ok = before.checked_add(size).is_some_and(|total| total <= self.limit);

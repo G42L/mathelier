@@ -16,13 +16,21 @@ android {
         versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    // One APK for phones and one for emulators on Intel computers.
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "x86_64")
-            isUniversalApk = false
+    // The processors that the Rust libraries are built for. Others have to be
+    // left out, although some of Google's libraries support them.
+    val abis = listOf("arm64-v8a", "x86_64")
+    if (providers.gradleProperty("bundle").isPresent) {
+        // One file with both, for Google Play.
+        defaultConfig.ndk.abiFilters += abis
+    } else {
+        // One APK for phones and one for emulators on Intel computers.
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include(*abis.toTypedArray())
+                isUniversalApk = false
+            }
         }
     }
     // The key for releases comes from the environment; see README.
