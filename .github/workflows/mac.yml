@@ -44,3 +44,10 @@ jobs:
           EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
       - name: A second time, with the emulator running
         run: /bin/bash scripts/build_apk_emu_install.sh Test_phone
+      - name: What the emulator said
+        if: ${{ failure() }}
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true
+          sysctl kern.hv_support hw.ncpu hw.memsize || true
+          "$ANDROID_HOME/platform-tools/adb" shell getprop | grep -E "boot|init.svc.bootanim" || true
+          tail -60 "$TMPDIR/mathelier-emulator.log"
