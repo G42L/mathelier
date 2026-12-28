@@ -92,16 +92,17 @@ also deletes its document. If that's fine, run this and try again:
         *) fail "the app couldn't be installed" ;;
     esac
 fi
-RESULT=$("$ADB" -s "$SERIAL" shell am start -W -n "$APP/$APP.ui.MainActivity" 2>&1 || true)
-if [[ $RESULT != *"Status: ok"* ]]; then
-    # Slow computers need longer than "am start" waits: look for the window.
-    [[ $RESULT == *"Status: timeout"* ]] || fail "the app was installed, but didn't start: $RESULT"
-    echo "The emulator is slow. Waiting for the app"
-    SHOWN=
-    for ((i = 0; i < 60 && ${#SHOWN} == 0; i++)); do
-        sleep 2
-        SHOWN=$("$ADB" -s "$SERIAL" shell dumpsys window 2> /dev/null | grep "mCurrentFocus.*$APP/$APP.ui.MainActivity" || true)
-    done
-    [ -n "$SHOWN" ] || fail "the app was installed, but didn't start within 2 minutes"
-fi
+"$ADB" -s "$SERIAL" shell am start -n "$APP/.ui.MainActivity" > /dev/null
+opened() {
+    [ -n "$("$ADB" -s "$SERIAL" shell pidof "$APP" 2> /dev/null)" ] &&
+        "$ADB" -s "$SERIAL" shell dumpsys activity activities 2> /dev/null |
+        grep "ResumedActivity.* $APP/" > /dev/null
+}
+for ((i = 0; i < 60; i++)); do
+    ! opened || break
+    sleep 2
+done
+# Still there after a moment: it didn't crash.
+sleep 3
+opened || fail "the app was installed, but didn't start"
 echo "Mathelier is running on $SERIAL. The APK is $APK"
