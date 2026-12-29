@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
@@ -31,6 +32,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.NativeCas
 import io.github.g42l.mathelier.core.At
+import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
@@ -206,6 +208,46 @@ class AppTest {
 
         compose.runOnUiThread { model.addPlot("k*x") }
         compose.onNodeWithText("Add a slider for k").assertExists()
+    }
+
+    @Test
+    fun otherCurves() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Graphs) }
+        compose.onNodeWithContentDescription("y =").performClick()
+        compose.onNodeWithContentDescription("Curves r(t)").performClick()
+        press("4", "Page f(x)", "cos", "Page 123", "3", "t", "Enter")
+        assertEquals("r=4*cos(3*t)", model.document.plots.last().expr)
+        compose.onNodeWithContentDescription("Curves x(t), y(t)").performClick()
+        press("7", "Page f(x)", "cos", "Page 123", "t", "Right", "Comma", "6", "Page f(x)", "sin", "Page 123", "2", "t", "Enter")
+        assertEquals("(7*cos(t),6*sin(2*t))", model.document.plots.last().expr)
+        compose.onNodeWithContentDescription("Equations and inequalities").performClick()
+        press("x", "Power", "2", "Right", "Plus", "y", "Power", "2", "Right", "Less than", "9", "Enter")
+        assertEquals("x^2+y^2<9", model.document.plots.last().expr)
+        press("x", "y", "Enter")
+        assertEquals("An equation needs =, < or >", model.graphError)
+        compose.runOnUiThread { model.press(Field.Graph, Edit.Clear) }
+        screenshot("curve-kinds")
+        press("Hide keypad")
+        compose.runOnUiThread { assertTrue(model.addPlot("y>=x^2-9 and x>0")) }
+        assertTrue(model.document.plots.all { it.error == null })
+
+        // Tracing works on all of them.
+        val graph = compose.onNodeWithContentDescription("Graph of", substring = true)
+        graph.performTouchInput {
+            val unit = width / model.view.width
+            click(Offset(((4 - model.view.xmin) * unit).toFloat(), (model.view.ymax * unit).toFloat()))
+        }
+        compose.waitForIdle()
+        assertEquals(4.0, model.trace!!.x, 0.05)
+        assertTrue(model.trace!!.label, "r = " in model.trace!!.label)
+        screenshot("curves")
+
+        compose.onAllNodesWithText("0 ≤ t ≤ 2π")[0].performScrollTo().performClick()
+        compose.onNodeWithText("2*pi").performTextReplacement("3*pi")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals("0" to "3*pi", model.document.plots.first().range)
+        compose.onNodeWithText("Range of t").assertDoesNotExist()
     }
 
     @Test

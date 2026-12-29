@@ -264,10 +264,25 @@ pub fn compile2(text: &str, definitions: &Definitions) -> Result<Function2, Comp
     compile_in(text, definitions, scope).map(Function2)
 }
 
+/// The same for an expression that is already parsed.
+pub fn compile_ast2(ast: &Ast, definitions: &Definitions) -> Result<Function2, CompileError> {
+    let scope = BTreeMap::from([("x".to_string(), Node::X), ("y".to_string(), Node::Y)]);
+    compile_ast(ast, definitions, scope).map(Function2)
+}
+
+/// Compiles `text` as a function of `t`.
+pub fn compile_t(text: &str, definitions: &Definitions) -> Result<Function, CompileError> {
+    compile_in(text, definitions, BTreeMap::from([("t".to_string(), Node::X)])).map(Function)
+}
+
 fn compile_in(text: &str, definitions: &Definitions, scope: BTreeMap<String, Node>) -> Compiled {
     let ast = parse(text).map_err(|e| CompileError::Other(e.0))?;
+    compile_ast(&ast, definitions, scope)
+}
+
+fn compile_ast(ast: &Ast, definitions: &Definitions, scope: BTreeMap<String, Node>) -> Compiled {
     let mut c = Compiler { definitions, nodes: 0, calls: 0, undefined: Vec::new() };
-    let node = c.node(&ast, &scope)?;
+    let node = c.node(ast, &scope)?;
     if c.undefined.is_empty() {
         Ok(node)
     } else {

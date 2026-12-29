@@ -412,3 +412,45 @@ fn degrees_agree_with_giac() {
     s.document.reduce_plot(id, request.setup, result).unwrap();
     assert!((s.document.trace(id, 60.0).unwrap() - std::f64::consts::PI / 360.0).abs() < 1e-12);
 }
+
+#[test]
+fn curves_with_a_parameter_and_equations() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=2");
+    run(&mut s, "f(x):=a*sin(x)");
+    // A user's `t` must not get in the way of the parameter.
+    exact(&mut s, "t:=5");
+    let d = &mut s.document;
+    let ids: Vec<u64> = ["(diff(t^2,t),f(t))", "r=diff(a*t,t)", "y<=diff(a*x^2,x)", "x^2+y^2=a^2"]
+        .iter()
+        .map(|t| d.add_plot(t, false).unwrap())
+        .collect();
+    for (i, id) in ids[..3].iter().enumerate() {
+        assert!(matches!(d.plot_state(&d.plots[i]), PlotState::NeedsCas));
+        let r = d.prepare_plot(*id).unwrap();
+        d.reduce_plot(*id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
+        assert!(!d.curve(*id, 500.0, 500.0).is_empty(), "{:?}", d.plot_state(&d.plots[i]));
+    }
+    // (2t, 2 sin t) at t = 1, a circle of radius 2, and the line y = 4x.
+    let near = |d: &Document, i: usize, x, y| d.nearest(ids[i], x, y, 500.0, 500.0).unwrap();
+    let (p, label) = near(d, 0, 2.0, 2.0 * 1f64.sin());
+    assert!((p.t.unwrap() - 1.0).abs() < 1e-6, "{label}");
+    assert_eq!(label, "(2, 1.6829)  t = 1");
+    assert_eq!(near(d, 1, 0.0, 3.0).1, "(0, 2)  t = 1.5708  r = 2");
+    assert!((near(d, 2, 1.0, 4.1).0.y / near(d, 2, 1.0, 4.1).0.x - 4.0).abs() < 1e-3);
+    assert_eq!(d.sliders(false), [("a".to_string(), 2.0)], "neither t, x nor y");
+    d.set_variable("a", 3.0).unwrap();
+    assert!((near(d, 3, 0.0, 5.0).0.y - 3.0).abs() < 0.01);
+
+    d.set_range(ids[1], "0", "a").unwrap();
+    assert_eq!(d.range_text(&d.plots[1]), Some(("0".into(), "a".into())));
+    assert!(d.set_range(ids[1], "3", "1").is_err());
+    assert!(d.set_range(ids[3], "0", "1").is_err());
+    assert!(d.add_plot("(x,x^2)", false).unwrap_err().contains('t'));
+    assert_eq!(*d, Document::load(&d.save()).unwrap());
+
+    d.set_degrees(true);
+    let id = d.add_plot("r=4*sin(t)", false).unwrap();
+    let (p, label) = d.nearest(id, 0.0, 5.0, 500.0, 500.0).unwrap();
+    assert!((p.t.unwrap() - 90.0).abs() < 1e-3, "{label}");
+}

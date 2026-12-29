@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.Plot
 import io.github.g42l.mathelier.core.Scatter
@@ -74,14 +77,80 @@ fun GraphScreen(model: AppViewModel) {
         model.graphError?.let {
             Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
+        if (!model.solid && (typing || model.textMode)) CurveKinds(model)
         InputBar(
             model,
             if (model.solid) Field.Surface else Field.Graph,
-            label = if (model.solid) "z =" else "y =",
+            label = if (model.solid) "z =" else model.curveKind.label,
             action = "Plot",
             icon = if (model.solid) MathelierIcons.Cube else MathelierIcons.Plot,
         )
     }
+}
+
+private val CurveKind.label
+    get() = when (this) {
+        CurveKind.Function -> "y ="
+        CurveKind.Parametric -> "x(t), y(t)"
+        CurveKind.Polar -> "r ="
+        CurveKind.Equation -> "Equation"
+    }
+
+/** What is typed below: a function of x, or another kind of curve. */
+@Composable
+private fun CurveKinds(model: AppViewModel) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for ((kind, text) in listOf(
+            CurveKind.Function to "y = f(x)",
+            CurveKind.Parametric to "x(t), y(t)",
+            CurveKind.Polar to "r(t)",
+            CurveKind.Equation to "= < >",
+        )) {
+            val name = if (kind == CurveKind.Equation) "Equations and inequalities" else "Curves $text"
+            FilterChip(
+                selected = model.curveKind == kind,
+                onClick = { model.curveKind = kind },
+                label = { Text(text) },
+                modifier = Modifier.semantics { contentDescription = name },
+            )
+        }
+    }
+}
+
+/** `0 ≤ t ≤ 2π`; a tap changes it. */
+@Composable
+private fun Range(plot: Plot, model: AppViewModel) {
+    val (from, to) = plot.range ?: return
+    var editing by remember { mutableStateOf(false) }
+    val nice = { text: String -> text.replace("*", "").replace("pi", "π") }
+    TextButton(onClick = { editing = true }) { Text("${nice(from)} ≤ t ≤ ${nice(to)}") }
+    if (!editing) return
+    var start by remember { mutableStateOf(from) }
+    var end by remember { mutableStateOf(to) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { editing = false },
+        title = { Text("Range of t") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(start, { start = it }, label = { Text("From") }, singleLine = true)
+                OutlinedTextField(end, { end = it }, label = { Text("To") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    error = model.setRange(plot.id, start, end)
+                    if (error == null) editing = false
+                },
+            ) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -225,6 +294,7 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
                 Modifier.horizontalScroll(rememberScrollState()),
                 fontSize = 18.sp,
             )
+            Range(plot, model)
             if (plot.fit) Text("Fitted to the table", style = MaterialTheme.typography.bodySmall)
             if (plot.needsCas) Text("Calculating…", style = MaterialTheme.typography.bodySmall)
             plot.error?.let {

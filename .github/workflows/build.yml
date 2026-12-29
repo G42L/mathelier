@@ -126,6 +126,10 @@ jobs:
           name: screenshots
           path: android/app/build/screenshots
           if-no-files-found: ignore
+      # The branch for work in progress: pictures in the log, and no emulators.
+      - name: Show the screenshots
+        if: ${{ !cancelled() && github.ref == 'refs/heads/work' }}
+        run: for f in android/app/build/screenshots/*.png; do echo "PNG $f"; base64 -w 4000 "$f"; done
       - uses: actions/upload-artifact@v5
         with:
           retention-days: 3
@@ -153,10 +157,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # The machines for private repositories have little space left.
       - name: Make space for the emulator
+        if: github.ref != 'refs/heads/work'
         run: |
           sudo rm -rf target/arm-test /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
       - name: Test on Android 15
+        if: github.ref != 'refs/heads/work'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -167,6 +173,7 @@ jobs:
           working-directory: android
           script: ../scripts/device-test.sh ${{ github.run_number }} && ../scripts/build_apk_emu_install.sh
       - name: Test on Android 8, the oldest supported
+        if: github.ref != 'refs/heads/work'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 26
@@ -191,6 +198,7 @@ jobs:
         run: find android -name 'hs_err*' | head -1 | xargs -r head -200
       # With a key that is thrown away: this only shows that the script works.
       - name: Try the script that signs releases
+        if: github.ref != 'refs/heads/work'
         run: scripts/bundle_signing.sh 1
         env:
           RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.keystore

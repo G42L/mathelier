@@ -24,10 +24,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -40,6 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.GraphView
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
@@ -59,7 +63,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
     val plots = model.document.plots.filter { it.visible && !it.surface }
     // `document` changes with every definition, so sliders redraw the curves.
     val paths = remember(model.document, view, size) {
-        plots.associate { it.id to toPath(model.curve(it.id, size.width, size.height)) }
+        plots.associate { it.id to toShape(model.curve(it.id, size.width, size.height)) }
     }
     val scatters = model.document.scatters.filter { it.visible }
     val pointColors = scatters.associate { it.id to curveColor(it.color) }
@@ -78,6 +82,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                 if (new.width > 0 && new.height > 0) {
                     model.changeView(resized(model.view, size, new))
                     size = new
+                    model.graphSize = new
                 }
             }
             .semantics {
@@ -89,12 +94,14 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
         Canvas(Modifier.fillMaxSize().graphGestures(model)) {
             val map = Mapping(view, this.size.width, this.size.height)
             drawAxes(map, measurer, labelStyle, grid, axis)
+            for (plot in plots) region(paths.getValue(plot.id).stripes, colors.getValue(plot.id))
             for (plot in plots) {
-                drawPath(
-                    paths.getValue(plot.id),
-                    colors.getValue(plot.id),
-                    style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
+                val color = colors.getValue(plot.id)
+                val shape = paths.getValue(plot.id)
+                val width = 2.5.dp.toPx()
+                drawPath(shape.solid, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
+                drawPath(shape.dashed, color, style = Stroke(width, pathEffect = dashes))
             }
             for (s in scatters) {
                 for ((x, y) in s.points) {
@@ -105,7 +112,9 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             for (f in model.features) marker(map, f.x, f.y, ink, paper, 5.dp.toPx())
             model.trace?.let { t ->
                 val y = t.y ?: return@let
-                drawLine(axis, Offset(map.px(t.x), 0f), Offset(map.px(t.x), this.size.height), 1.dp.toPx())
+                if (plots.any { it.id == t.plot && it.kind == CurveKind.Function }) {
+                    drawLine(axis, Offset(map.px(t.x), 0f), Offset(map.px(t.x), this.size.height), 1.dp.toPx())
+                }
                 marker(map, t.x, y, paper, Color(0xFFD8402F), 7.dp.toPx())
             }
         }
@@ -134,10 +143,43 @@ private fun resized(view: GraphView, old: IntSize, new: IntSize): GraphView {
     return view.copy(ymin = center - half, ymax = center + half)
 }
 
-private fun toPath(points: FloatArray): Path {
+private class CurveShape(val solid: Path, val dashed: Path, /** Ends and heights of lines that fill a region. */ val stripes: FloatArray)
+
+/** How high the core makes the stripes of a region, in pixels. */
+private const val STRIPE = 4f
+
+/** Infinities separate lines, dashed lines and stripes. */
+private fun toShape(points: FloatArray): CurveShape {
+    val first = points.indexOfFirst { it.isInfinite() }
+    if (first < 0) return CurveShape(toPath(points, 0, points.size), Path(), FloatArray(0))
+    val second = (first + 2 until points.size).first { points[it].isInfinite() }
+    val count = (points.size - second - 2) / 3
+    val stripes = FloatArray(4 * count)
+    for (i in 0 until count) {
+        val at = second + 2 + 3 * i
+        stripes[4 * i] = points[at]
+        stripes[4 * i + 1] = points[at + 2]
+        stripes[4 * i + 2] = points[at + 1]
+        stripes[4 * i + 3] = points[at + 2]
+    }
+    return CurveShape(toPath(points, 0, first), toPath(points, first + 2, second), stripes)
+}
+
+private fun DrawScope.region(stripes: FloatArray, color: Color) {
+    if (stripes.isEmpty()) return
+    val paint = android.graphics.Paint().apply {
+        this.color = color.copy(alpha = 0.2f).toArgb()
+        strokeWidth = STRIPE
+        // The stripes meet at whole pixels, so nothing shows between them.
+        isAntiAlias = false
+    }
+    drawContext.canvas.nativeCanvas.drawLines(stripes, paint)
+}
+
+private fun toPath(points: FloatArray, from: Int, to: Int): Path {
     val path = Path()
     var drawing = false
-    for (i in points.indices step 2) {
+    for (i in from until to step 2) {
         val x = points[i]
         val y = points[i + 1]
         if (x.isNaN()) {
@@ -171,7 +213,7 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
             if (isSecondTap(oneFinger, down)) {
                 // The first tap was only the start of this one.
                 val old = before
-                if (old == null) model.clearTrace() else model.traceAt(old.plot, old.x)
+                if (old == null) model.clearTrace() else model.traceNear(old.plot, old.x, old.y ?: 0.0)
                 zoomAfter(oneFinger, down) { model.changeView(transformed(map(), down.position, Offset.Zero, it)) }
                 return@awaitEachGesture
             }
@@ -189,7 +231,8 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
                 if (moved && fingers > 0) {
                     val plot = tracing
                     if (plot != null) {
-                        model.traceAt(plot, map().x(event.changes.first().position.x))
+                        val finger = event.changes.first().position
+                        model.traceNear(plot, map().x(finger.x), map().y(finger.y))
                     } else {
                         // Catch up with the distance covered before it counted as a
                         // drag, so the graph stays under the finger.
@@ -240,10 +283,15 @@ private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float) {
     val x = map.x(at.x)
     val nearest = model.document.plots
         .filter { it.visible && !it.surface }
-        .mapNotNull { plot -> model.heightAt(plot.id, x)?.let { plot.id to abs(map.py(it) - at.y) } }
+        .mapNotNull { plot ->
+            val distance =
+                if (plot.kind == CurveKind.Function) model.heightAt(plot.id, x)?.let { abs(map.py(it) - at.y) }
+                else model.nearest(plot.id, x, map.y(at.y))?.distance?.toFloat()
+            distance?.let { plot.id to it }
+        }
         .filter { it.second < 2 * reach }
         .minByOrNull { it.second }
-    if (nearest == null) model.clearTrace() else model.traceAt(nearest.first, x)
+    if (nearest == null) model.clearTrace() else model.traceNear(nearest.first, x, map.y(at.y))
 }
 
 private fun DrawScope.marker(

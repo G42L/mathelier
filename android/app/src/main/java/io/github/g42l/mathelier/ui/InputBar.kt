@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.math.MathField
 
@@ -60,7 +61,15 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
                 onEnter = { model.enter(field) },
                 onText = { model.changeTextMode(true) },
                 onHide = { model.keypadOpen = false },
-                withY = field == Field.Surface,
+                replaced = when {
+                    field == Field.Surface -> mapOf("Define" to "y")
+                    field != Field.Graph -> emptyMap()
+                    else -> when (model.curveKind) {
+                        CurveKind.Function -> emptyMap()
+                        CurveKind.Polar, CurveKind.Parametric -> mapOf("x" to "t")
+                        CurveKind.Equation -> mapOf("Define" to "y", "Comma" to "<", "Euler's number" to ">")
+                    }
+                },
             )
         }
     }

@@ -10,14 +10,16 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.g42l.mathelier.cas.Cas
+import io.github.g42l.mathelier.cas.CasClient
 import io.github.g42l.mathelier.core.At
 import io.github.g42l.mathelier.core.Comparison
-import io.github.g42l.mathelier.cas.CasClient
 import io.github.g42l.mathelier.core.Core
 import io.github.g42l.mathelier.core.CoreException
+import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.EditorState
 import io.github.g42l.mathelier.core.EditorText
@@ -29,6 +31,7 @@ import io.github.g42l.mathelier.core.Located
 import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Model
+import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
@@ -36,6 +39,7 @@ import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.core.View3
 import io.github.g42l.mathelier.python.PythonClient
 import io.github.g42l.mathelier.python.ScriptRunner
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -45,7 +49,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import org.json.JSONObject
 import java.nio.ByteBuffer
 
 enum class Screen { Calculator, Graphs, Geometry, Data, Python }
@@ -107,6 +110,10 @@ class AppViewModel @JvmOverloads constructor(
         private set
     var trace by mutableStateOf<TracePoint?>(null)
         private set
+    /** What is being typed below the graph. */
+    var curveKind by mutableStateOf(CurveKind.Function)
+    /** The graph on the screen, in pixels. */
+    var graphSize = IntSize.Zero
 
     // 3D graphs
     /** The Graphs screen shows surfaces instead of curves. */
@@ -225,7 +232,7 @@ class AppViewModel @JvmOverloads constructor(
         val text = (if (textMode) plainText(field) else completeText(field)) ?: return
         when (field) {
             Field.Calculator -> submit(text)
-            Field.Graph -> if (!addPlot(text)) return
+            Field.Graph -> if (!addPlot(curveText(text) ?: return)) return
             Field.Surface -> if (!addPlot(text, surface = true)) return
         }
         if (textMode) changePlainText(field, "") else press(field, Edit.Clear)
@@ -280,6 +287,29 @@ class AppViewModel @JvmOverloads constructor(
     fun deleteDefinition(name: String) = change { core.deleteDefinition(name) }
 
     // Graphs
+
+    /** The core knows most kinds of curves by their form. */
+    private fun curveText(typed: String): String? = when {
+        ":=" in typed -> typed
+        curveKind == CurveKind.Polar && '=' !in typed -> "r=$typed"
+        curveKind == CurveKind.Equation && typed.none { it in "=<>" } -> {
+            graphError = "An equation needs =, < or >"
+            null
+        }
+        curveKind == CurveKind.Parametric && ',' !in typed -> {
+            graphError = "Write two formulas with a comma in between: x(t), y(t)"
+            null
+        }
+        else -> typed
+    }
+
+    /** Returns what is wrong, if anything. */
+    fun setRange(id: Long, from: String, to: String): String? = try {
+        change { core.setRange(id, from, to) }
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
 
     /** Returns whether the graph was added. A definition is made first. */
     fun addPlot(text: String, surface: Boolean = false): Boolean {
@@ -374,6 +404,14 @@ class AppViewModel @JvmOverloads constructor(
 
     fun traceAt(plot: Long, x: Double) {
         trace = core.trace(plot, x)?.let { TracePoint(plot, x, it.y, it.label) }
+    }
+
+    fun nearest(plot: Long, x: Double, y: Double): Near? = core.nearest(plot, x, y, graphSize.width, graphSize.height)
+
+    /** The point of any curve that is closest to a place. */
+    fun traceNear(plot: Long, x: Double, y: Double) {
+        if (document.plots.any { it.id == plot && it.kind == CurveKind.Function }) return traceAt(plot, x)
+        nearest(plot, x, y)?.let { trace = TracePoint(plot, it.x, it.y, it.label) }
     }
 
     fun clearTrace() {
@@ -718,7 +756,7 @@ class AppViewModel @JvmOverloads constructor(
         refreshFeatures()
         trace?.let { old ->
             val shown = document.plots.any { it.id == old.plot && it.visible }
-            if (shown) traceAt(old.plot, old.x) else clearTrace()
+            if (shown) traceNear(old.plot, old.x, old.y ?: 0.0) else clearTrace()
         }
         surfacePoint?.let { p ->
             if (document.plots.none { it.id == p.plot && it.visible }) surfacePoint = null

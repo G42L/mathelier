@@ -44,9 +44,13 @@ enum Request {
     ReducePlot { id: u64, setup: Vec<String>, result: CasResult },
     ShowPlot { id: u64, visible: bool },
     DeletePlot { id: u64 },
+    /// Where the parameter of a curve starts and ends.
+    SetRange { id: u64, from: String, to: String },
     SetView { view: View },
     FitView,
     Trace { id: u64, x: f64 },
+    /// The closest point of a curve that isn't a function of `x`.
+    Nearest { id: u64, x: f64, y: f64, width: f64, height: f64 },
     Geometry,
     GeometryTool { tool: Tool },
     GeometryTap { touch: Touch },
@@ -388,6 +392,10 @@ impl Session {
                 d.plots.retain(|p| p.id != id);
                 done
             }
+            Request::SetRange { id, from, to } => {
+                d.set_range(id, &from, &to)?;
+                done
+            }
             Request::SetView { view } => {
                 if view.is_valid() {
                     d.view = view;
@@ -404,6 +412,10 @@ impl Session {
                     "y": y.is_finite().then_some(y),
                     "label": format!("({}, {})", format_number(x, 5), format_number(y, 5)),
                 })
+            }
+            Request::Nearest { id, x, y, width, height } => {
+                let (near, label) = d.nearest(id, x, y, width, height)?;
+                json!({ "x": near.x, "y": near.y, "distance": near.distance, "label": label })
             }
             Request::Features { kind } => d
                 .features(kind)
@@ -435,7 +447,7 @@ fn snapshot(d: &Document) -> Value {
         .iter()
         .map(|p| {
             let (state, error, undefined) = match d.plot_state(p) {
-                PlotState::Ready(_) | PlotState::Surface(_) => ("ready", None, Vec::new()),
+                PlotState::Ready(_) | PlotState::Surface(_) | PlotState::Path(_) | PlotState::Relation(_) => ("ready", None, Vec::new()),
                 PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
                 PlotState::Undefined(names) => {
                     ("undefined", Some(format!("{} has no value", names.join(", "))), names)
@@ -445,6 +457,7 @@ fn snapshot(d: &Document) -> Value {
             json!({
                 "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "surface": p.surface,
                 "shown": p.fit.and_then(|f| d.regression(f).ok()).map(|f| f.short), "color": p.color, "visible": p.visible,
+                "kind": p.kind, "range": d.range_text(p).map(|(from, to)| [from, to]),
                 "state": state, "error": error, "undefined": undefined,
             })
         })

@@ -69,6 +69,8 @@ data class Entry(
     val degrees: Boolean,
 )
 
+enum class CurveKind { Function, Polar, Parametric, Equation }
+
 data class Plot(
     val id: Long,
     val expr: String,
@@ -80,6 +82,9 @@ data class Plot(
     val fit: Boolean,
     /** `z = f(x, y)` instead of `y = f(x)`. */
     val surface: Boolean,
+    val kind: CurveKind,
+    /** Where the parameter of the curve starts and ends. */
+    val range: Pair<String, String>?,
     val needsCas: Boolean,
     val error: String?,
     val undefined: List<String>,
@@ -103,6 +108,9 @@ data class Feature(val plot: Long, val kind: String, val x: Double, val y: Doubl
 data class CasRequest(val setup: List<String>, val input: String)
 
 data class Trace(val y: Double?, val label: String)
+
+/** The closest point of a curve; [distance] is in pixels. */
+data class Near(val x: Double, val y: Double, val distance: Double, val label: String)
 
 data class Snapshot(
     val history: List<Entry>,
@@ -167,6 +175,8 @@ class Core {
     fun reducePlot(id: Long, setup: List<String>, result: String) =
         run { call("reduce_plot", "id" to id, "setup" to JSONArray(setup), "result" to JSONObject(result)) }
     fun showPlot(id: Long, visible: Boolean) = run { call("show_plot", "id" to id, "visible" to visible) }
+    fun setRange(id: Long, from: String, to: String) =
+        run { call("set_range", "id" to id, "from" to from, "to" to to) }
     fun deletePlot(id: Long) = run { call("delete_plot", "id" to id) }
 
     fun view(): GraphView = GraphView.from((call("snapshot") as JSONObject).getJSONObject("view"))
@@ -221,6 +231,14 @@ class Core {
     fun trace(plot: Long, x: Double): Trace? = try {
         val o = call("trace", "id" to plot, "x" to x) as JSONObject
         Trace(if (o.isNull("y")) null else o.getDouble("y"), o.getString("label"))
+    } catch (_: CoreException) {
+        null
+    }
+
+    /** For curves that aren't functions of `x`. Null if there is nothing. */
+    fun nearest(plot: Long, x: Double, y: Double, width: Int, height: Int): Near? = try {
+        val o = call("nearest", "id" to plot, "x" to x, "y" to y, "width" to width, "height" to height) as JSONObject
+        Near(o.getDouble("x"), o.getDouble("y"), o.getDouble("distance"), o.getString("label"))
     } catch (_: CoreException) {
         null
     }
@@ -286,6 +304,8 @@ class Core {
         visible = o.getBoolean("visible"),
         fit = o.getBoolean("fit"),
         surface = o.getBoolean("surface"),
+        kind = CurveKind.valueOf(o.getString("kind").replaceFirstChar(Char::uppercase)),
+        range = o.optJSONArray("range")?.let { it.getString(0) to it.getString(1) },
         needsCas = o.getString("state") == "needs_cas",
         error = o.text("error"),
         undefined = o.getJSONArray("undefined").let { a -> List(a.length()) { a.getString(it) } },

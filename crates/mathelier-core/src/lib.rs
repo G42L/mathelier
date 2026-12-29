@@ -1,4 +1,5 @@
 pub mod analysis;
+pub mod curves;
 pub mod document;
 pub mod editor;
 pub mod eval;

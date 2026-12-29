@@ -96,14 +96,16 @@ private val SymbolKeys = listOf(
     char("≤", "At most"), char("≥", "At least"), char("≠", "Not equal"),
 )
 
+private val SymbolNames = mapOf("<" to "Less than", ">" to "Greater than")
+
 @Composable
 fun Keypad(
     onEdit: (Edit) -> Unit,
     onEnter: () -> Unit,
     onText: () -> Unit,
     onHide: () -> Unit,
-    /** For surfaces: `y` takes the place of `:=`. */
-    withY: Boolean = false,
+    /** Keys on the first page, by name, that have to make room for others. */
+    replaced: Map<String, String> = emptyMap(),
 ) {
     var page by rememberSaveable { mutableStateOf(Page.Numbers) }
     var shift by remember { mutableStateOf(false) }
@@ -134,7 +136,7 @@ fun Keypad(
         when (page) {
             Page.Numbers -> NumberKeys.forEachIndexed { i, keys ->
                 KeyRow {
-                    keys.map { if (withY && it.name == "Define") char("y") else it }
+                    keys.map { key -> replaced[key.name]?.let { char(it, SymbolNames[it] ?: it) } ?: key }
                         .forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
                     if (i == NumberKeys.lastIndex) {
                         IconKey(

@@ -2,6 +2,7 @@
 //! graphs. The CAS keeps nothing between requests; this is the only copy.
 
 use crate::analysis::{self, Feature};
+use crate::curves::{self, classify, Kind, Near, Path, Relation, PARAMETER};
 use crate::eval::{compile, compile2, about_angles, change_unit, constant, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
 use crate::geometry::Geometry;
 use crate::parse::{names, parse};
@@ -60,6 +61,11 @@ pub struct Plot {
     /// A surface `z = f(x, y)` instead of a curve.
     #[serde(default)]
     pub surface: bool,
+    #[serde(default)]
+    pub kind: Kind,
+    /// Where the parameter starts and ends, if not at the usual values.
+    #[serde(default)]
+    range: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -114,7 +120,7 @@ fn check_script_name(name: &str) -> Result<(), String> {
 }
 
 /// Splits at commas outside brackets.
-fn split_items(text: &str) -> Vec<&str> {
+pub(crate) fn split_items(text: &str) -> Vec<&str> {
     let (mut items, mut depth, mut start) = (Vec::new(), 0i32, 0);
     for (i, c) in text.char_indices() {
         match c {
@@ -162,6 +168,8 @@ pub struct Document {
 pub enum PlotState {
     Ready(Function),
     Surface(Function2),
+    Path(Path),
+    Relation(Relation),
     /// Ask the CAS for a form that can be drawn.
     NeedsCas,
     Undefined(Vec<String>),
@@ -458,7 +466,7 @@ impl Document {
                 return Err(format!("At most {MAX_PLOTS} graphs"));
             }
             let id = self.id();
-            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false });
+            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false, kind: Kind::Function, range: None });
         }
         let range = |v: Vec<f64>| {
             let (low, high) = v.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
@@ -649,7 +657,7 @@ impl Document {
     /// that is wider than usual.
     pub fn has_wide_curves(&self) -> bool {
         self.degrees
-            && self.plots.iter().filter(|p| p.visible && !p.surface).any(|p| {
+            && self.plots.iter().filter(|p| p.visible && !p.surface && p.kind == Kind::Function).any(|p| {
                 let used = self.dependencies(&p.expr);
                 names(&p.expr).into_iter().chain(used.iter().flat_map(|n| names(&self.definitions[*n].body)))
                     .any(|n| about_angles(&n))
@@ -766,17 +774,22 @@ impl Document {
     /// Adds a curve `y = expr`, or a surface `z = expr`.
     pub fn add_plot(&mut self, expr: &str, surface: bool) -> Result<u64, String> {
         let text = validate(expr).map_err(|e| message(&e))?;
-        let text = text.strip_prefix(if surface { 'z' } else { 'y' }).map(str::trim_start).and_then(|t| t.strip_prefix('=')).unwrap_or(text).trim();
-        validate(text).map_err(|e| message(&e))?;
-        let problem = if surface {
-            compile2(text, &self.definitions).err()
+        let (kind, text) = if surface {
+            let right = text.strip_prefix('z').and_then(|t| t.trim_start().strip_prefix('='));
+            (Kind::Function, right.unwrap_or(text).trim().to_string())
         } else {
-            compile(text, &self.definitions).err()
+            classify(text)?
         };
-        if let Some(CompileError::Other(m)) = problem {
-            return Err(m);
+        validate(&text).map_err(|e| message(&e))?;
+        let plot = Plot {
+            id: 0, expr: text, color: 0, visible: true, reduced: None, fit: None, surface, kind, range: None,
+        };
+        match self.compile_plot(&plot, &plot.expr) {
+            Err(CompileError::Other(m)) => return Err(m),
+            Err(CompileError::UnknownFunction(_)) if !surface => drop(curves::for_cas(kind, &plot.expr)?),
+            _ => {}
         }
-        if let Some(p) = self.plots.iter_mut().find(|p| p.fit.is_none() && p.surface == surface && p.expr == text) {
+        if let Some(p) = self.plots.iter_mut().find(|p| p.fit.is_none() && p.surface == surface && p.expr == plot.expr) {
             p.visible = true;
             return Ok(p.id);
         }
@@ -785,7 +798,7 @@ impl Document {
         }
         let color = self.free_color();
         let id = self.id();
-        self.plots.push(Plot { id, expr: text.into(), color, visible: true, reduced: None, fit: None, surface });
+        self.plots.push(Plot { id, color, ..plot });
         Ok(id)
     }
 
@@ -801,7 +814,9 @@ impl Document {
 
     /// Variables stay symbolic, so moving a slider needs no new request.
     fn plot_request(&self, plot: &Plot) -> CasRequest {
-        CasRequest { setup: self.setup(&plot.expr, false), input: plot.expr.clone() }
+        // Checked when the plot was added.
+        let input = curves::for_cas(plot.kind, &plot.expr).unwrap_or_else(|_| plot.expr.clone());
+        CasRequest { setup: self.setup(&plot.expr, false), input }
     }
 
     pub fn prepare_plot(&self, id: u64) -> Result<CasRequest, String> {
@@ -832,22 +847,13 @@ impl Document {
                 Err(m) => PlotState::Error(m),
             };
         }
-        let build = |text: &str| {
-            if plot.surface {
-                state(compile2(text, &self.definitions).map(PlotState::Surface))
-            } else {
-                state(compile(text, &self.definitions).map(PlotState::Ready))
-            }
-        };
-        let direct = if plot.surface {
-            compile2(&plot.expr, &self.definitions).map(PlotState::Surface)
-        } else {
-            compile(&plot.expr, &self.definitions).map(PlotState::Ready)
-        };
-        match direct {
+        match self.compile_plot(plot, &plot.expr) {
             Err(CompileError::UnknownFunction(_)) => match &plot.reduced {
                 Some(r) if r.setup == self.plot_request(plot).setup => match &r.result {
-                    Ok(text) => build(text),
+                    Ok(answer) => match curves::from_cas(plot.kind, &plot.expr, answer) {
+                        Some(text) => state(self.compile_plot(plot, &text)),
+                        None => PlotState::Error(format!("unexpected answer: {answer}")),
+                    },
                     Err(m) => PlotState::Error(m.clone()),
                 },
                 _ => PlotState::NeedsCas,
@@ -856,11 +862,90 @@ impl Document {
         }
     }
 
+    /// `text` is the plot's own or the CAS's version of it.
+    fn compile_plot(&self, plot: &Plot, text: &str) -> Result<PlotState, CompileError> {
+        let d = &self.definitions;
+        if plot.surface {
+            return compile2(text, d).map(PlotState::Surface);
+        }
+        match plot.kind {
+            Kind::Function => compile(text, d).map(PlotState::Ready),
+            Kind::Equation => Relation::compile(text, d).map(PlotState::Relation),
+            Kind::Polar | Kind::Parametric => {
+                let (from, to) = self.range(plot).map_err(CompileError::Other)?;
+                Path::compile(plot.kind, text, d, from, to).map(PlotState::Path)
+            }
+        }
+    }
+
+    /// Where a curve's parameter starts and ends, as text.
+    pub fn range_text(&self, plot: &Plot) -> Option<(String, String)> {
+        let usual = || ("0".to_string(), if self.degrees { "360" } else { "2*pi" }.to_string());
+        matches!(plot.kind, Kind::Polar | Kind::Parametric).then(|| plot.range.clone().unwrap_or_else(usual))
+    }
+
+    fn range(&self, plot: &Plot) -> Result<(f64, f64), String> {
+        let (from, to) = self.range_text(plot).ok_or("this graph has no parameter")?;
+        let value = |text: &str| {
+            let ast = parse(text).map_err(|e| e.0)?;
+            constant(&ast, &self.definitions)
+        };
+        let (a, b) = (value(&from)?, value(&to)?);
+        if !(a.is_finite() && b.is_finite() && a < b) {
+            return Err(format!("{PARAMETER} has to go from a smaller to a larger number"));
+        }
+        Ok((a, b))
+    }
+
+    pub fn set_range(&mut self, id: u64, from: &str, to: &str) -> Result<(), String> {
+        let old = self.plot(id)?;
+        let tidy = |t: &str| validate(t).map(str::to_string).map_err(|e| message(&e));
+        let new = Plot { range: Some((tidy(from)?, tidy(to)?)), ..old.clone() };
+        self.range(&new)?;
+        *self.plots.iter_mut().find(|p| p.id == id).expect("found above") = new;
+        Ok(())
+    }
+
+    /// Pixels for the screen; see [`crate::plot::sample`]. The parts of an
+    /// inequality follow each other with a pair of infinities in between:
+    /// lines, dashed lines, and stripes of three numbers.
     pub fn curve(&self, id: u64, width: f64, height: f64) -> Vec<f32> {
         match self.plot(id).map(|p| self.plot_state(p)) {
             Ok(PlotState::Ready(f)) => sample(&f, self.view, width, height),
+            Ok(PlotState::Path(p)) => p.sample(self.view, width, height),
+            Ok(PlotState::Relation(r)) => {
+                let drawing = r.draw(self.view, width, height);
+                let mut all = drawing.solid;
+                for part in [drawing.dashed, drawing.stripes] {
+                    all.extend([f32::INFINITY; 2]);
+                    all.extend(part);
+                }
+                all
+            }
             _ => Vec::new(),
         }
+    }
+
+    /// The closest point of a curve that isn't a function of `x`.
+    pub fn nearest(&self, id: u64, x: f64, y: f64, width: f64, height: f64) -> Result<(Near, String), String> {
+        let state = self.plot_state(self.plot(id)?);
+        let near = match &state {
+            PlotState::Path(p) => p.nearest(self.view, width, height, x, y),
+            PlotState::Relation(r) => r.nearest(self.view, width, height, x, y),
+            _ => None,
+        };
+        let mut near = near.ok_or("nothing to trace")?;
+        // Zero is only found almost.
+        let v = self.view;
+        near.x = if near.x.abs() < 1e-6 * (v.xmax - v.xmin) { 0.0 } else { near.x };
+        near.y = if near.y.abs() < 1e-6 * (v.ymax - v.ymin) { 0.0 } else { near.y };
+        let number = |v| format_number(v, 5);
+        let mut label = format!("({}, {})", number(near.x), number(near.y));
+        if let (PlotState::Path(p), Some(t)) = (&state, near.t) {
+            let radius = p.radius(t).map(|r| format!("  r = {}", number(r))).unwrap_or_default();
+            label = format!("{label}  {PARAMETER} = {}{radius}", number(t));
+        }
+        Ok((near, label))
     }
 
     /// The current view with a height that suits the visible graphs. Ignores
@@ -870,12 +955,18 @@ impl Document {
         let v = self.view;
         let mut heights: Vec<f64> = Vec::new();
         for p in self.plots.iter().filter(|p| p.visible) {
-            if let PlotState::Ready(f) = self.plot_state(p) {
-                heights.extend(
+            let part = |i: usize| i as f64 / N as f64;
+            match self.plot_state(p) {
+                PlotState::Ready(f) => heights.extend(
+                    (0..=N).map(|i| f.value(v.xmin + (v.xmax - v.xmin) * part(i))).filter(|y| y.is_finite()),
+                ),
+                PlotState::Path(p) => heights.extend(
                     (0..=N)
-                        .map(|i| f.value(v.xmin + (v.xmax - v.xmin) * i as f64 / N as f64))
-                        .filter(|y| y.is_finite()),
-                );
+                        .map(|i| p.point(p.from + (p.to - p.from) * part(i)))
+                        .filter(|(x, y)| y.is_finite() && (v.xmin..=v.xmax).contains(x))
+                        .map(|(_, y)| y),
+                ),
+                _ => {}
             }
         }
         if heights.is_empty() {
@@ -917,7 +1008,16 @@ impl Document {
     pub fn sliders(&self, surface: bool) -> Vec<(String, f64)> {
         let mut found: BTreeSet<&str> = BTreeSet::new();
         for p in self.plots.iter().filter(|p| p.visible && p.surface == surface) {
-            found.extend(self.dependencies(&p.expr));
+            let mut used = self.dependencies(&p.expr);
+            if let Some((from, to)) = self.range_text(p) {
+                used.remove(PARAMETER);
+                used.extend(self.dependencies(&from));
+                used.extend(self.dependencies(&to));
+            }
+            if p.kind == Kind::Equation {
+                used.remove("y");
+            }
+            found.extend(used);
         }
         found
             .into_iter()
