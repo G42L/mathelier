@@ -12,6 +12,7 @@ use crate::stats::{box_plot, histogram, summary, Model};
 use crate::document::{FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::plot::View;
 use crate::surface::{self, View3};
+use crate::units::tidy;
 use cas_core::{CasError, Evaluation};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -382,7 +383,7 @@ impl Session {
                 d.scatters.retain(|s| s.id != id);
                 done
             }
-            Request::Render { text } => to_json(&pretty(&text), None),
+            Request::Render { text } => to_json(&tidy(pretty(&text)), None),
             Request::Edit { field, action } => {
                 let editor = &mut self.editors[field as usize];
                 editor.apply(action);

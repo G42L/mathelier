@@ -11,6 +11,7 @@ use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
 use crate::surface::{Rgb, Scene, View3};
 use cas_core::{validate, CasError, Evaluation, DEGREES};
+use crate::units;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -507,14 +508,15 @@ impl Document {
     pub fn prepare(&self, input: &str) -> Result<CasRequest, String> {
         Ok(match parse_statement(input)? {
             Statement::Calculate(text) => {
-                CasRequest { setup: self.setup(text, true), input: text.into() }
+                units::request(self.setup(text, true), text, self.degrees)?
             }
             Statement::Define { params: Some(params), name, body } => {
-                CasRequest { setup: Vec::new(), input: format!("{name}({}):={body}", params.join(",")) }
+                CasRequest { setup: Vec::new(), input: format!("{name}({}):={}", params.join(","), units::plain(body, self.degrees)?) }
             }
             Statement::Define { params: None, name, body } => {
                 // `a:=a+1` needs the old value of `a`.
-                CasRequest { setup: self.setup(body, true), input: format!("{name}:=({body})") }
+                let r = units::request(self.setup(body, true), body, self.degrees)?;
+                CasRequest { input: format!("{name}:=({})", r.input), ..r }
             }
         })
     }
@@ -547,7 +549,8 @@ impl Document {
 
     fn apply(&mut self, input: &str, value: Evaluation) -> Result<Outcome, String> {
         let (name, definition, outcome) = match parse_statement(input)? {
-            Statement::Calculate(_) => {
+            Statement::Calculate(text) => {
+                let value = self.with_units(text, value)?;
                 return Ok(Outcome::Value { exact: value.exact, approx: value.approx });
             }
             Statement::Define { name, params: Some(params), body } => {
@@ -560,7 +563,8 @@ impl Document {
                 let definition = Definition { params, body: body.into(), approx: None };
                 (name, definition, Outcome::Defined { call })
             }
-            Statement::Define { name, params: None, .. } => {
+            Statement::Define { name, params: None, body } => {
+                let value = self.with_units(body, value)?;
                 if value.exact.len() > MAX_VALUE_BYTES {
                     return Err("The value is too long to store".into());
                 }
@@ -584,6 +588,14 @@ impl Document {
         self.definitions.insert(name.into(), definition);
         self.sheet_changed();
         Ok(outcome)
+    }
+
+    /// Puts the units back into a result.
+    fn with_units(&self, text: &str, value: Evaluation) -> Result<Evaluation, String> {
+        match units::read(text, &value.exact, self.degrees) {
+            None => Ok(value),
+            Some(read) => read.map(|(exact, approx)| Evaluation { exact, approx }),
+        }
     }
 
     pub fn is_linked(&self, entry: &Entry) -> bool {
@@ -612,12 +624,14 @@ impl Document {
         setup: Vec<String>,
         result: Result<Evaluation, CasError>,
     ) -> Result<(), String> {
+        let input = self.entry(id)?.input.clone();
+        let outcome = match result.map_err(|e| message(&e)).and_then(|v| self.with_units(&input, v)) {
+            Ok(v) => Outcome::Value { exact: v.exact, approx: v.approx },
+            Err(message) => Outcome::Error { message },
+        };
         let entry = self.entry(id)?;
         entry.setup = setup;
-        entry.outcome = match result {
-            Ok(v) => Outcome::Value { exact: v.exact, approx: v.approx },
-            Err(e) => Outcome::Error { message: message(&e) },
-        };
+        entry.outcome = outcome;
         Ok(())
     }
 
@@ -774,6 +788,9 @@ impl Document {
     /// Adds a curve `y = expr`, or a surface `z = expr`.
     pub fn add_plot(&mut self, expr: &str, surface: bool) -> Result<u64, String> {
         let text = validate(expr).map_err(|e| message(&e))?;
+        if units::has_units(text) {
+            return Err("Graphs can't have units; divide by the unit first".into());
+        }
         let (kind, text) = if surface {
             let right = text.strip_prefix('z').and_then(|t| t.trim_start().strip_prefix('='));
             (Kind::Function, right.unwrap_or(text).trim().to_string())

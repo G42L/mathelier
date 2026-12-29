@@ -254,6 +254,21 @@ class AppTest {
     }
 
     @Test
+    fun units() {
+        val model = start()
+        press("5", "Page km", "Unit km", "Page 123", "Fraction", "2", "0", "Page km", "Unit min", "Enter")
+        waitFor { !model.running && model.document.history.isNotEmpty() }
+        assertEquals(Outcome.Value("25/6*_(m/s)", "4.16666666667_(m/s)"), model.document.history.last().outcome)
+        model.enter("72_km/_h -> _m/_s")
+        model.enter("20_degC -> _degF")
+        model.enter("70_kg*_g_")
+        model.enter("3_m+2_s")
+        assertEquals(Outcome.Error("The units don't go together"), model.document.history.last().outcome)
+        press("Page km")
+        screenshot("units")
+    }
+
+    @Test
     @Config(qualifiers = "+night")
     fun darkGraphWithZeros() {
         val model = start()

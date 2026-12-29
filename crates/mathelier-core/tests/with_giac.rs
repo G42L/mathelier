@@ -479,3 +479,85 @@ fn chances_and_tests_through_the_interface() {
     let r = call(r#"{"op":"infer","test":"paired","columns":[0,0],"supposed":"0","side":"both","level":"95"}"#);
     assert_eq!(r["error"], "Choose two different columns");
 }
+
+#[test]
+fn units_and_constants() {
+    let mut s = Session::default();
+    let mut errors = Vec::new();
+    for (input, wanted, rough) in [
+        ("5_km/(20_min)", "25/6*_(m/s)", Some("4.16666666667_(m/s)")),
+        ("5_km/(20_min) -> _km/_h", "15_(km/h)", None),
+        ("convert(72_km/_h,_(m/s))", "20_(m/s)", None),
+        ("3_m+20_cm", "16/5*_m", Some("3.2_m")),
+        ("3_km+2_km", "5_km", None),
+        ("0.5_L+2_L", "2.5_L", None),
+        ("70_kg*9.81_m/_s^2", "686.7_N", None),
+        ("sqrt((3_m)^2+(4_m)^2)", "5_m", None),
+        ("sqrt(2)*5_m", "5*√2*_m", Some("7.07106781187_m")),
+        ("1_mi -> _km", "25146/15625*_km", Some("1.609344_km")),
+        ("100_degC -> _degF", "212_degF", None),
+        ("0_K -> _degC", "-5463/20*_degC", Some("-273.15_degC")),
+        ("solve(5_km=x*20_min,x)", "[25/6*_(m/s)]", Some("[4.16666666667_(m/s)]")),
+        ("3_m<4_km", "true", None),
+        ("5_m-5_m", "0", None),
+        ("sin(30_deg)", "1/2", Some("0.5")),
+        ("1_kWh -> _MJ", "18/5*_MJ", Some("3.6_MJ")),
+        ("230_V*2_A", "460_W", None),
+        ("12_V/(4_ohm)", "3_A", None),
+        ("1_g*_c_^2 -> _TJ", "89.8755178737_TJ", None),
+        ("1_lb -> _kg", "0.45359237_kg", None),
+        ("_h_*_c_/(500_nm) -> _eV", "", None),
+        ("v:=36_km/_h", "10_(m/s)", None),
+        ("v*10_s", "100_m", None),
+        ("s:=v*1_s", "10_m", None),
+        ("m:=2_kg", "2_kg", None),
+        ("m*v^2/2", "100_J", None),
+        ("[3_m,4_s]", "[3_m,4_s]", None),
+        ("1/(2_s)", "1/2*_(1/s)", Some("0.5_(1/s)")),
+        ("integrate(3_m/_s^2*t,t,0,4_s)", "24_m", None),
+        ("k*5_m", "k*5*_m", None),
+    ] {
+        match run(&mut s, input) {
+            Outcome::Value { exact, approx } => {
+                println!("{input} = {exact} ~ {approx:?}   {}", linear(&mathelier_core::units::tidy(pretty(&exact))).unwrap_or_default());
+                if !wanted.is_empty() && (exact != wanted || approx.as_deref() != rough) {
+                    errors.push(format!("{input}: {exact} {approx:?}"));
+                }
+            }
+            other => errors.push(format!("{input}: {other:?}")),
+        }
+    }
+    for (input, part) in [
+        ("3_m+2_s", "don't go together"),
+        ("5_km -> _s", "doesn't fit"),
+        ("5_foo", "no unit"),
+        ("20_degC+5_K", "can only be converted"),
+        ("sin(5_m)", "don't go together"),
+    ] {
+        match run(&mut s, input) {
+            Outcome::Error { message } if message.contains(part) => {}
+            other => errors.push(format!("{input}: {other:?}")),
+        }
+    }
+    assert!(errors.is_empty(), "{errors:#?}");
+    // Every result can be typed again, except for °C and °F.
+    for e in s.document.history.clone() {
+        if let Outcome::Value { exact, .. } = &e.outcome {
+            if exact.contains("_deg") {
+                continue;
+            }
+            let again = exact_again(&mut s, exact);
+            assert_eq!(&again, exact, "{}", e.input);
+        }
+    }
+    assert!(s.document.add_plot("5_m*x", false).is_err());
+}
+
+/// Through the formula editor and Giac, back to text.
+fn exact_again(s: &mut Session, text: &str) -> String {
+    let typed = linear(&pretty(text)).unwrap();
+    match run(s, &typed) {
+        Outcome::Value { exact, .. } => exact,
+        other => panic!("{typed}: {other:?}"),
+    }
+}

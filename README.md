@@ -67,6 +67,10 @@ These are real screens, drawn by the app's own tests.
 - **Text mode** for typing Xcas syntax with the system keyboard.
 - **Exact results** with a decimal value where there is one.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
+- **Units and constants:** `5_km/(20_min)` is exactly 25/6 m/s, and
+  `72_km/_h -> _m/_s` converts. Metric and imperial units with prefixes,
+  °C and °F, and constants such as `_c_` and `_h_`. Units that don't go together
+  are refused.
 - **Live results:** mark a calculation *Live* and it follows its variables.
 - **Graphs** of anything in `x`, including calculus such as `diff(f(x),x)`.
   Drag to move and pinch to zoom, or double-tap to zoom in. With one finger: tap,

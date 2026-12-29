@@ -102,11 +102,18 @@ pub(crate) fn number_length(s: &str) -> usize {
 /// reports a harmless `e5`.
 pub fn names(text: &str) -> Vec<String> {
     let mut found = Vec::new();
+    // The names in `_(km/h)` are units, not variables.
+    let mut unit_depth = 0;
     let mut in_string = false;
     let mut current = String::new();
     for c in text.chars().chain([' ']) {
         if c == '"' {
             in_string = !in_string;
+        }
+        if unit_depth > 0 || current == "_" && c == '(' {
+            current.clear();
+            unit_depth += i32::from(c == '(') - i32::from(c == ')');
+            continue;
         }
         if !in_string && (is_name_start(c) || !current.is_empty() && is_name_part(c)) {
             current.push(c);

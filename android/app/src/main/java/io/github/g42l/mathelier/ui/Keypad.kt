@@ -36,7 +36,7 @@ import io.github.g42l.mathelier.core.MathBox
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.math.MathText
 
-private enum class Page(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc") }
+private enum class Page(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km") }
 
 /** A key that shows either text or a small formula. */
 private class Key(val label: String, val name: String, val edit: Edit, val formula: MathRow? = null)
@@ -96,6 +96,23 @@ private val SymbolKeys = listOf(
     char("≤", "At most"), char("≥", "At least"), char("≠", "Not equal"),
 )
 
+private fun unit(name: String, label: String = name) = Key(label, "Unit $name", Edit.type("_$name"))
+
+private fun constant(name: String, label: String, what: String) = Key(label, what, Edit.type("_${name}_"))
+
+private val UnitKeys = listOf(
+    listOf(unit("mm"), unit("cm"), unit("m"), unit("km"), unit("mi"), unit("ft")),
+    listOf(unit("g"), unit("kg"), unit("lb"), unit("L"), unit("ha"), unit("mol")),
+    listOf(unit("s"), unit("min"), unit("h"), unit("Hz"), unit("deg", "°"), unit("K")),
+    listOf(unit("N"), unit("J"), unit("kWh"), unit("W"), unit("Pa"), unit("bar")),
+    listOf(unit("V"), unit("A"), unit("ohm", "Ω"), unit("degC", "°C"), unit("degF", "°F"), char("→", "Convert to")),
+    listOf(
+        constant("c", "c", "Speed of light"), constant("g", "g₀", "Gravity on Earth"),
+        constant("G", "G", "Gravitational constant"), constant("h", "ℎ", "Planck constant"),
+        constant("k", "kʙ", "Boltzmann constant"), constant("NA", "Nₐ", "Avogadro constant"),
+    ),
+)
+
 private val SymbolNames = mapOf("<" to "Less than", ">" to "Greater than")
 
 @Composable
@@ -147,6 +164,9 @@ fun Keypad(
                 }
             }
             Page.Functions -> FunctionKeys.forEach { keys ->
+                KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
+            }
+            Page.Units -> UnitKeys.forEach { keys ->
                 KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
             }
             Page.Letters -> {
