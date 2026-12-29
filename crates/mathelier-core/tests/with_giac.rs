@@ -645,3 +645,87 @@ fn matrices() {
     s.document.refuse_live();
     assert!(s.document.is_stale(&last(&s)));
 }
+
+/// Exact formulas have to give the same terms as the recurrence.
+#[test]
+fn formulas_of_sequences() {
+    let mut wrong = Vec::new();
+    for (text, begin, first) in [
+        ("u(n+1)=1/2*u(n)+3", "0", vec!["1"]),
+        ("u(n)=0.5*u(n-1)+3", "0", vec!["1.2"]),
+        ("u(n+1)=1/2*u(n)+3", "3", vec!["1"]),
+        ("u(n+2)=u(n+1)+u(n)", "0", vec!["0", "1"]),
+        ("u(n)=u(n-1)+u(n-2)", "1", vec!["1", "1"]),
+        ("u(n+2)=u(n)+1", "0", vec!["1", "1"]),
+        ("u(n+2)=2*u(n+1)-u(n)+2^n", "0", vec!["1", "1"]),
+        ("u(n+2)=4*u(n+1)-4*u(n)", "0", vec!["1", "3"]),
+        ("u(n+1)=u(n)+n", "0", vec!["1"]),
+        ("u(n)=u(n-1)+n", "0", vec!["1"]),
+        ("u(n)=2*u(n-1)+n", "1", vec!["5"]),
+        ("u(n+1)=-u(n)+n", "0", vec!["1"]),
+        ("u(n+1)=3*u(n)-3^n", "0", vec!["2"]),
+        ("u(n+1)=2*u(n)+n*3^n", "0", vec!["1"]),
+        ("u(n+1)=(n+1)*u(n)", "0", vec!["1"]),
+        ("u(n)=n*u(n-1)", "0", vec!["1"]),
+        ("u(n+1)=u(n)/(1+u(n))", "0", vec!["1"]),
+        ("u(n+1)=(2*u(n)+1)/(u(n)+2)", "0", vec!["3"]),
+        ("u(n+2)=u(n+1)-1/4*u(n)+n", "2", vec!["1", "0"]),
+    ] {
+        let mut s = Session::default();
+        let d = &mut s.document;
+        let id = d.add_plot(text, false).unwrap();
+        d.set_first(id, begin, first.into_iter().map(String::from).collect()).unwrap();
+        let terms = d.terms(id, 9).unwrap();
+        let request = d.formula_request(&d.plots[0]).unwrap();
+        let formula = match run(&mut s, &request) {
+            Outcome::Value { exact, .. } => exact,
+            other => {
+                println!("{text}: {other:?}");
+                continue;
+            }
+        };
+        println!("{text}: {formula}");
+        for (n, v) in terms {
+            let theirs = giac(&[], &format!("evalf(subst({formula},n={n}))")).unwrap().exact;
+            if !theirs.parse::<f64>().is_ok_and(|t| (t - v).abs() < 1e-6 * (1.0 + v.abs())) {
+                wrong.push(format!("{text}: {formula} at {n} is {theirs}, not {v}"));
+                break;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn sequences_on_the_graph() {
+    let mut s = Session::default();
+    exact(&mut s, "a:=1/2");
+    let d = &mut s.document;
+    let id = d.add_plot("u(n+1)=a*u(n)+b", false).unwrap();
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Undefined(n) if n == ["b"]));
+    d.set_variable("b", 3.0).unwrap();
+    assert_eq!(d.sliders(false).into_iter().map(|s| s.0).collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(d.terms(id, 3).unwrap(), [(0, 1.0), (1, 3.5), (2, 4.75)]);
+    d.set_first(id, "1", vec!["2,5".into()]).unwrap();
+    assert_eq!(d.terms(id, 2).unwrap(), [(1, 2.5), (2, 4.25)]);
+    assert!(d.set_first(id, "0.5", vec!["1".into()]).is_err());
+    assert!(d.set_first(id, "0", vec!["".into()]).is_err());
+    let (near, label) = d.nearest(id, 2.2, 4.0, 1000.0, 1000.0).unwrap();
+    assert_eq!((near.x, near.y, label.as_str()), (2.0, 4.25, "u(2) = 4.25"));
+
+    d.set_web(id, true, 1000.0, 1000.0).unwrap();
+    assert!(d.view.xmin < 2.5 && d.view.xmax > 6.0 && d.view.xmin > 0.0);
+    assert!(d.curve(id, 1000.0, 1000.0).len() > 100);
+    // Everything survives in the document.
+    let again = Document::load(&d.save()).unwrap();
+    assert_eq!(again.plots, d.plots);
+    assert_eq!(again.terms(id, 2).unwrap(), [(1, 2.5), (2, 4.25)]);
+    d.set_web(id, false, 1000.0, 1000.0).unwrap();
+    assert_eq!((d.view.xmin, d.view.xmax), (-1.0, 19.0));
+
+    // The CAS helps with sums.
+    let id = d.add_plot("u(n)=sum(k^2,k,1,n)", false).unwrap();
+    let r = d.prepare_plot(id).unwrap();
+    d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
+    assert_eq!(d.terms(id, 4).unwrap(), [(0, 0.0), (1, 1.0), (2, 5.0), (3, 14.0)]);
+}

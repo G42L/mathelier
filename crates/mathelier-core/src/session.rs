@@ -10,7 +10,9 @@ use crate::pretty::pretty;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::stats::{box_plot, histogram, summary, Model};
 use crate::document::{FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::curves::Kind;
 use crate::plot::View;
+use crate::sequence::Rule;
 use crate::surface::{self, View3};
 use crate::units::tidy;
 use cas_core::{CasError, Evaluation};
@@ -49,6 +51,10 @@ enum Request {
     DeletePlot { id: u64 },
     /// Where the parameter of a curve starts and ends.
     SetRange { id: u64, from: String, to: String },
+    /// The first terms of a sequence.
+    SetFirst { id: u64, begin: String, first: Vec<String> },
+    SetWeb { id: u64, web: bool, width: f64, height: f64 },
+    Terms { id: u64, count: usize },
     SetView { view: View },
     FitView,
     /// A point that a solution of a differential equation goes through.
@@ -483,6 +489,19 @@ impl Session {
                 d.set_range(id, &from, &to)?;
                 done
             }
+            Request::SetFirst { id, begin, first } => {
+                d.set_first(id, &begin, first)?;
+                done
+            }
+            Request::SetWeb { id, web, width, height } => {
+                d.set_web(id, web, width, height)?;
+                json!(d.view)
+            }
+            Request::Terms { id, count } => d
+                .terms(id, count)?
+                .into_iter()
+                .map(|(n, v)| json!([n, if v.is_finite() { format_number(v, 10) } else { "–".into() }]))
+                .collect(),
             Request::SetStart { id, index, x, y } => json!(d.set_start(id, index, x, y)?),
             Request::TypeStart { id, index, x, y } => {
                 let (x, y) = (d.number("x", &x)?, d.number("y", &y)?);
@@ -544,7 +563,7 @@ fn snapshot(d: &Document) -> Value {
         .map(|p| {
             let (state, error, undefined) = match d.plot_state(p) {
                 PlotState::Ready(_) | PlotState::Surface(_) | PlotState::Path(_) | PlotState::Relation(_)
-                | PlotState::Slope(_) => ("ready", None, Vec::new()),
+                | PlotState::Slope(_) | PlotState::Sequence(_) => ("ready", None, Vec::new()),
                 PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
                 PlotState::Undefined(names) => {
                     ("undefined", Some(format!("{} has no value", names.join(", "))), names)
@@ -558,6 +577,10 @@ fn snapshot(d: &Document) -> Value {
                     "x": x, "y": y, "label": format!("({}, {})", format_number(*x, 4), format_number(*y, 4)),
                 })).collect::<Vec<_>>(),
                 "kind": p.kind, "range": d.range_text(p).map(|(from, to)| [from, to]),
+                "sequence": (p.kind == Kind::Sequence).then(|| json!({
+                    "begin": p.begin, "first": d.first_terms(p), "web": p.web, "formula": d.formula_request(p),
+                    "can_web": Rule::read(&p.expr).is_ok_and(|r| r.has_web()),
+                })),
                 "state": state, "error": error, "undefined": undefined,
             })
         })

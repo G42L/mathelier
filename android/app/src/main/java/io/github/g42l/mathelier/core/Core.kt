@@ -69,7 +69,20 @@ data class Entry(
     val degrees: Boolean,
 )
 
-enum class CurveKind { Function, Polar, Parametric, Equation, Slope }
+enum class CurveKind { Function, Polar, Parametric, Equation, Slope, Sequence }
+
+/** What a sequence needs besides its formula. */
+data class SequenceInfo(
+    /** The number of the first term. */
+    val begin: Long,
+    /** The terms that have to be given, as text. */
+    val first: List<String>,
+    /** Drawn as a cobweb instead of dots. */
+    val web: Boolean,
+    val canWeb: Boolean,
+    /** What to ask for the exact formula, if that makes sense. */
+    val formula: String?,
+)
 
 /** A point that a solution of a differential equation goes through. */
 data class Start(val x: Double, val y: Double, val label: String) {
@@ -94,6 +107,7 @@ data class Plot(
     /** Where the parameter of the curve starts and ends. */
     val range: Pair<String, String>?,
     val starts: List<Start>,
+    val sequence: SequenceInfo?,
     val needsCas: Boolean,
     val error: String?,
     val undefined: List<String>,
@@ -192,6 +206,16 @@ class Core {
     fun removeStart(id: Long, index: Int) = run { call("remove_start", "id" to id, "index" to index) }
     fun setRange(id: Long, from: String, to: String) =
         run { call("set_range", "id" to id, "from" to from, "to" to to) }
+    fun setFirst(id: Long, begin: String, first: List<String>) =
+        run { call("set_first", "id" to id, "begin" to begin, "first" to JSONArray(first)) }
+    /** Returns the view that suits a cobweb, or dots. */
+    fun setWeb(id: Long, web: Boolean, width: Int, height: Int): GraphView =
+        GraphView.from(call("set_web", "id" to id, "web" to web, "width" to width, "height" to height) as JSONObject)
+    /** The numbers and values of the first terms of a sequence. */
+    fun terms(id: Long, count: Int): List<Pair<Long, String>> {
+        val terms = call("terms", "id" to id, "count" to count) as JSONArray
+        return List(terms.length()) { terms.getJSONArray(it).run { getLong(0) to getString(1) } }
+    }
     fun deletePlot(id: Long) = run { call("delete_plot", "id" to id) }
 
     fun view(): GraphView = GraphView.from((call("snapshot") as JSONObject).getJSONObject("view"))
@@ -322,6 +346,13 @@ class Core {
         kind = CurveKind.valueOf(o.getString("kind").replaceFirstChar(Char::uppercase)),
         starts = o.getJSONArray("starts").objects()
             .map { Start(it.getDouble("x"), it.getDouble("y"), it.getString("label")) },
+        sequence = o.optJSONObject("sequence")?.let {
+            val first = it.getJSONArray("first")
+            SequenceInfo(
+                it.getLong("begin"), List(first.length()) { i -> first.getString(i) },
+                it.getBoolean("web"), it.getBoolean("can_web"), it.text("formula"),
+            )
+        },
         range = o.optJSONArray("range")?.let { it.getString(0) to it.getString(1) },
         needsCas = o.getString("state") == "needs_cas",
         error = o.text("error"),

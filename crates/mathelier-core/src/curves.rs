@@ -5,6 +5,7 @@ use crate::document::split_items;
 use crate::eval::{compile_ast2, compile_t, CompileError, Curve, Definitions, Function, Function2};
 use crate::parse::{names, parse, Ast, Op};
 use crate::plot::View;
+use crate::sequence;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -22,6 +23,8 @@ pub enum Kind {
     Equation,
     /// `y'=f(x,y)`
     Slope,
+    /// `u(n+1)=u(n)/2+3`
+    Sequence,
 }
 
 /// The name of the parameter, and of the angle.
@@ -67,6 +70,9 @@ pub fn classify(text: &str) -> Result<(Kind, String), String> {
         }
         return Ok((Kind::Parametric, format!("({x},{y})")));
     }
+    if let Some(found) = sequence::recognise(text) {
+        return Ok((Kind::Sequence, found?));
+    }
     for prime in ["y'", "y′", "diff(y,x)"] {
         if let Some(f) = after_equals(text, prime) {
             return Ok((Kind::Slope, format!("y'={f}")));
@@ -101,6 +107,10 @@ pub fn for_cas(kind: Kind, text: &str) -> Result<String, String> {
         Kind::Polar => text.trim_start_matches("r=").into(),
         Kind::Slope => text.trim_start_matches("y'=").into(),
         Kind::Parametric => format!("[{}]", &text[1..text.len() - 1]),
+        Kind::Sequence => match text.split_once('=') {
+            Some((_, right)) if !right.contains("u(") => right.into(),
+            _ => return Err("Only functions with a value for every number work in a recurrence".into()),
+        },
         Kind::Equation => {
             let one = parse(text).is_ok_and(|a| !matches!(a, Ast::Bin(Op::And | Op::Or, ..) | Ast::Not(_)));
             let (a, b) = sides(text).filter(|_| one).ok_or("Calculus works in a single equation, without and/or")?;
@@ -119,6 +129,9 @@ pub fn from_cas(kind: Kind, text: &str, answer: &str) -> Option<String> {
     }
     if kind == Kind::Slope {
         return Some(format!("y'={answer}"));
+    }
+    if kind == Kind::Sequence {
+        return Some(format!("{}={answer}", text.split_once('=')?.0));
     }
     let answer = answer.trim();
     let items = answer.strip_prefix("list").unwrap_or(answer).strip_prefix('[')?.strip_suffix(']')?;

@@ -7,6 +7,7 @@ use crate::eval::{compile, compile2, about_angles, change_unit, constant, is_res
 use crate::geometry::Geometry;
 use crate::parse::{names, parse};
 use crate::plot::{sample, View};
+use crate::sequence::{Rule, Sequence};
 use crate::shapes;
 use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
@@ -73,6 +74,14 @@ pub struct Plot {
     /// Points that solutions of a differential equation go through.
     #[serde(default)]
     pub starts: Vec<(f64, f64)>,
+    /// The number and the text of a sequence's first terms.
+    #[serde(default)]
+    pub begin: i64,
+    #[serde(default)]
+    first: Vec<String>,
+    /// Drawn as a cobweb instead of dots.
+    #[serde(default)]
+    pub web: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -178,6 +187,7 @@ pub enum PlotState {
     Path(Path),
     Relation(Relation),
     Slope(Slope),
+    Sequence(Sequence),
     /// Ask the CAS for a form that can be drawn.
     NeedsCas,
     Undefined(Vec<String>),
@@ -320,6 +330,7 @@ impl Document {
         for p in &mut self.plots {
             p.starts.retain(|(x, y)| x.abs() < 1e12 && y.abs() < 1e12);
             p.starts.truncate(MAX_STARTS);
+            p.begin = p.begin.clamp(-1_000_000, 1_000_000);
         }
         self.scatters.truncate(MAX_PLOTS);
         self.scripts.retain(|s| check_script_name(&s.name).is_ok() && s.source.len() <= MAX_SCRIPT);
@@ -505,7 +516,7 @@ impl Document {
                 return Err(format!("At most {MAX_PLOTS} graphs"));
             }
             let id = self.id();
-            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false, kind: Kind::Function, range: None, starts: Vec::new() });
+            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false, kind: Kind::Function, range: None, starts: Vec::new(), begin: 0, first: Vec::new(), web: false });
         }
         let range = |v: Vec<f64>| {
             let (low, high) = v.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
@@ -638,6 +649,11 @@ impl Document {
     fn with_units(&self, text: &str, value: Evaluation) -> Result<Evaluation, String> {
         match units::read(text, &value.exact, self.degrees) {
             // `[[1.0,2.0]]` says nothing new about `[[1,2]]`.
+            None if text.starts_with("rsolve(") => {
+                // One formula doesn't need to be a list.
+                let one = value.exact.strip_prefix('[').and_then(|t| t.strip_suffix(']')).filter(|t| split_items(t).len() == 1);
+                Ok(Evaluation { exact: one.unwrap_or(&value.exact).into(), approx: None })
+            }
             None => Ok(Evaluation { approx: value.approx.filter(|a| without_zeros(a) != value.exact), ..value }),
             Some(read) => read.map(|(exact, approx)| Evaluation { exact, approx }),
         }
@@ -860,7 +876,7 @@ impl Document {
         validate(&text).map_err(|e| message(&e))?;
         let plot = Plot {
             id: 0, expr: text, color: 0, visible: true, reduced: None, fit: None, surface, kind, range: None,
-            starts: Vec::new(),
+            starts: Vec::new(), begin: 0, first: Vec::new(), web: false,
         };
         match self.compile_plot(&plot, &plot.expr) {
             Err(CompileError::Other(m)) => return Err(m),
@@ -962,11 +978,74 @@ impl Document {
             Kind::Function => compile(text, d).map(PlotState::Ready),
             Kind::Equation => Relation::compile(text, d).map(PlotState::Relation),
             Kind::Slope => Slope::compile(text, d).map(PlotState::Slope),
+            Kind::Sequence => {
+                let first: Result<Vec<f64>, String> =
+                    self.first_terms(plot).iter().map(|t| self.number("The first term", t)).collect();
+                let first = first.map_err(CompileError::Other)?;
+                Sequence::compile(text, d, plot.begin, &first, plot.web).map(PlotState::Sequence)
+            }
             Kind::Polar | Kind::Parametric => {
                 let (from, to) = self.range(plot).map_err(CompileError::Other)?;
                 Path::compile(plot.kind, text, d, from, to).map(PlotState::Path)
             }
         }
+    }
+
+    /// The given terms of a sequence, as text.
+    pub fn first_terms(&self, plot: &Plot) -> Vec<String> {
+        let order = Rule::read(&plot.expr).map_or(0, |r| r.order);
+        (0..order).map(|i| plot.first.get(i).cloned().unwrap_or("1".into())).collect()
+    }
+
+    pub fn set_first(&mut self, id: u64, begin: &str, first: Vec<String>) -> Result<(), String> {
+        let old = self.plot(id)?;
+        let n = self.number("n", begin)?;
+        if n.fract() != 0.0 || n.abs() > 1e6 {
+            return Err("n has to be a whole number".into());
+        }
+        let mut tidy = Vec::new();
+        for (i, text) in first.iter().enumerate() {
+            self.number(&format!("u({})", n as i64 + i as i64), text)?;
+            tidy.push(if text.contains('(') { text.trim().to_string() } else { text.trim().replace(',', ".") });
+        }
+        let new = Plot { begin: n as i64, first: tidy, ..old.clone() };
+        *self.plots.iter_mut().find(|p| p.id == id).expect("found above") = new;
+        Ok(())
+    }
+
+    /// Changes between dots and a cobweb, with a view that suits it.
+    pub fn set_web(&mut self, id: u64, web: bool, width: f64, height: f64) -> Result<(), String> {
+        let plot = self.plots.iter_mut().find(|p| p.id == id && p.kind == Kind::Sequence).ok_or("no such sequence")?;
+        plot.web = web;
+        let begin = plot.begin as f64;
+        if web {
+            if let PlotState::Sequence(s) = self.plot_state(self.plot(id)?) {
+                self.view = s.web_view(width, height).unwrap_or(self.view);
+            }
+        } else {
+            self.view = View { xmin: begin - 2.0, xmax: begin + 18.0, ..self.view };
+            self.view = self.fitted_view();
+        }
+        Ok(())
+    }
+
+    /// The number and value of the first `count` terms.
+    pub fn terms(&self, id: u64, count: usize) -> Result<Vec<(i64, f64)>, String> {
+        let plot = self.plot(id)?;
+        match self.plot_state(plot) {
+            PlotState::Sequence(s) => Ok(s.terms(plot.begin, plot.begin + count as i64 - 1)),
+            PlotState::Error(m) => Err(m),
+            _ => Err("nothing to show".into()),
+        }
+    }
+
+    /// What to ask the CAS for `u(n)` without earlier terms.
+    pub fn formula_request(&self, plot: &Plot) -> Option<String> {
+        // The CAS would put their values into the question.
+        if ["n", "u"].iter().any(|n| self.definitions.contains_key(*n)) {
+            return None;
+        }
+        Rule::read(&plot.expr).ok()?.formula_request(plot.begin, &self.first_terms(plot))
     }
 
     /// Where a curve's parameter starts and ends, as text.
@@ -1020,7 +1099,7 @@ impl Document {
     /// Pixels for the screen; see [`crate::plot::sample`]. The parts of an
     /// inequality follow each other with a pair of infinities in between:
     /// lines, dashed lines, stripes of three numbers, and single short lines of
-    /// four numbers for a field of slopes.
+    /// four numbers for a field of slopes or a cobweb, and dots.
     pub fn curve(&self, id: u64, width: f64, height: f64) -> Vec<f32> {
         match self.plot(id).map(|p| self.plot_state(p)) {
             Ok(PlotState::Ready(f)) => sample(&f, self.view, width, height),
@@ -1041,6 +1120,16 @@ impl Document {
                 all.extend(s.field(self.view, width, height));
                 all
             }
+            Ok(PlotState::Sequence(s)) => {
+                let [mut all, diagonal, web, dots] = s.draw(self.view, width, height);
+                all.extend([f32::INFINITY; 2]);
+                all.extend(diagonal);
+                all.extend([f32::INFINITY; 4]);
+                all.extend(web);
+                all.extend([f32::INFINITY; 2]);
+                all.extend(dots);
+                all
+            }
             _ => Vec::new(),
         }
     }
@@ -1053,6 +1142,7 @@ impl Document {
             PlotState::Path(p) => p.nearest(self.view, width, height, x, y),
             PlotState::Relation(r) => r.nearest(self.view, width, height, x, y),
             PlotState::Slope(s) => s.nearest(self.view, width, height, &plot.starts, x, y),
+            PlotState::Sequence(s) => s.nearest(self.view, width, height, x, y),
             _ => None,
         };
         let mut near = near.ok_or("nothing to trace")?;
@@ -1065,6 +1155,13 @@ impl Document {
         if let (PlotState::Path(p), Some(t)) = (&state, near.t) {
             let radius = p.radius(t).map(|r| format!("  r = {}", number(r))).unwrap_or_default();
             label = format!("{label}  {PARAMETER} = {}{radius}", number(t));
+        }
+        if let (PlotState::Sequence(s), Some(n)) = (&state, near.t) {
+            label = if s.is_web() {
+                format!("u({n}) = {}  u({}) = {}", number(near.x), n + 1.0, number(near.y))
+            } else {
+                format!("u({n}) = {}", number(near.y))
+            };
         }
         Ok((near, label))
     }
@@ -1086,6 +1183,9 @@ impl Document {
                         .map(|i| p.point(p.from + (p.to - p.from) * part(i)))
                         .filter(|(x, y)| y.is_finite() && (v.xmin..=v.xmax).contains(x))
                         .map(|(_, y)| y),
+                ),
+                PlotState::Sequence(s) if !s.is_web() => heights.extend(
+                    s.terms(v.xmin.max(-1e9) as i64, v.xmax.min(1e9) as i64).into_iter().map(|t| t.1).filter(|y| y.is_finite()),
                 ),
                 _ => {}
             }
@@ -1134,6 +1234,11 @@ impl Document {
                 used.remove(PARAMETER);
                 used.extend(self.dependencies(&from));
                 used.extend(self.dependencies(&to));
+            }
+            if p.kind == Kind::Sequence {
+                let first = self.first_terms(p);
+                first.iter().for_each(|t| used.extend(self.dependencies(t)));
+                used.remove("n");
             }
             if matches!(p.kind, Kind::Equation | Kind::Slope) {
                 used.remove("y");

@@ -132,6 +132,10 @@ private val MatrixKeys = listOf(
 /** The largest matrix that the size picker offers. Buttons make it larger. */
 private const val PICKER_SIDE = 6
 
+/** `u(n)` counts as one thing, also for a fraction typed after it. */
+private fun replacement(text: String) =
+    if ("(" in text) Key(text, text, Edit.put(text)) else char(text, SymbolNames[text] ?: text)
+
 private val SymbolNames = mapOf("<" to "Less than", ">" to "Greater than")
 
 @Composable
@@ -183,7 +187,7 @@ fun Keypad(
         when (page) {
             Page.Numbers -> NumberKeys.forEachIndexed { i, keys ->
                 KeyRow {
-                    keys.map { key -> replaced[key.name]?.let { char(it, SymbolNames[it] ?: it) } ?: key }
+                    keys.map { key -> replaced[key.name]?.let(::replacement) ?: key }
                         .forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
                     if (i == NumberKeys.lastIndex) {
                         IconKey(

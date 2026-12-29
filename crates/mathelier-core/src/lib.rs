@@ -10,6 +10,7 @@ pub mod math;
 pub mod parse;
 pub mod plot;
 pub mod pretty;
+pub mod sequence;
 pub mod session;
 pub mod sheet;
 pub mod shapes;

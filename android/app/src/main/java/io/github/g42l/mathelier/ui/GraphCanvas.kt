@@ -113,6 +113,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                 val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
                 drawPath(shape.dashed, color, style = Stroke(width, pathEffect = dashes))
             }
+            for (plot in plots) dots(paths.getValue(plot.id).dots, colors.getValue(plot.id))
             for (s in scatters) {
                 for ((x, y) in s.points) {
                     // A ring in the paper's colour keeps close points apart.
@@ -163,12 +164,14 @@ private class CurveShape(
     val stripes: FloatArray,
     /** Short lines with the slopes of a differential equation. */
     val field: FloatArray,
+    /** The terms of a sequence. */
+    val dots: FloatArray,
 )
 
 /** How high the core makes the stripes of a region, in pixels. */
 private const val STRIPE = 4f
 
-/** Pairs of infinities separate lines, dashed lines, stripes and the field. */
+/** Pairs of infinities separate lines, dashed lines, stripes, the field and dots. */
 private fun toShape(points: FloatArray): CurveShape {
     val gaps = points.indices.filter { points[it].isInfinite() }.filterIndexed { i, _ -> i % 2 == 0 }
     fun start(part: Int) = if (part == 0) 0 else gaps.getOrNull(part - 1)?.plus(2) ?: points.size
@@ -187,7 +190,19 @@ private fun toShape(points: FloatArray): CurveShape {
         toPath(points, start(1), end(1)),
         stripes,
         points.copyOfRange(start(3), end(3)),
+        points.copyOfRange(start(4), end(4)),
     )
+}
+
+private fun DrawScope.dots(points: FloatArray, color: Color) {
+    if (points.isEmpty()) return
+    val paint = android.graphics.Paint().apply {
+        this.color = color.toArgb()
+        strokeWidth = 7.dp.toPx()
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        isAntiAlias = true
+    }
+    drawContext.canvas.nativeCanvas.drawPoints(points, paint)
 }
 
 private fun DrawScope.region(stripes: FloatArray, color: Color) {

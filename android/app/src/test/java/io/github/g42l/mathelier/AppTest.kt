@@ -258,6 +258,49 @@ class AppTest {
     }
 
     @Test
+    fun sequences() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Graphs) }
+        compose.onNodeWithContentDescription("y =").performClick()
+        compose.onNodeWithContentDescription("Sequences").performScrollTo().performClick()
+        press("u(n)", "Fraction", "2", "Right", "Plus", "3")
+        screenshot("sequence-keypad")
+        press("Enter", "Hide keypad")
+        val plot = model.document.plots.single()
+        assertEquals("u(n+1)=u(n)/2+3", plot.expr)
+        assertEquals(null, model.setFirst(plot.id, "0", listOf("-4")))
+        assertEquals("u(0): the expression is incomplete", model.setFirst(plot.id, "0", listOf("1+")))
+        compose.runOnUiThread { assertTrue(model.addPlot("u(n)=7-n/2")) }
+        compose.runOnUiThread { model.changeView(model.view.copy(xmin = -1.5, xmax = 15.0)) }
+        compose.onNodeWithText("u(0) = -4").assertExists()
+        screenshot("sequences")
+
+        compose.runOnUiThread { model.deletePlot(model.document.plots.last().id) }
+        compose.onNodeWithText("Table").performClick()
+        compose.onNodeWithText("4.75").assertExists()
+        compose.onNodeWithText("Close").performClick()
+
+        compose.onNodeWithText("Cobweb").performClick()
+        assertTrue(model.document.plots.single().sequence!!.web)
+        val graph = compose.onNodeWithContentDescription("Graph of", substring = true)
+        graph.performTouchInput {
+            val at = model.graphSize.let {
+                Offset(
+                    ((-4 - model.view.xmin) / model.view.width * it.width).toFloat(),
+                    ((model.view.ymax - 1) / model.view.height * it.height).toFloat(),
+                )
+            }
+            click(at)
+        }
+        assertEquals("u(0) = -4  u(1) = 1", model.trace!!.label)
+        screenshot("cobweb")
+
+        compose.onNodeWithText("Exact formula").performClick()
+        waitFor { !model.running && model.document.history.isNotEmpty() }
+        assertEquals("-10*(1/2)^n+6", model.lastValue())
+    }
+
+    @Test
     fun units() {
         val model = start()
         press("5", "Page km", "Unit km", "Page 123", "Fraction", "2", "0", "Page km", "Unit min", "Page 123", "Enter")

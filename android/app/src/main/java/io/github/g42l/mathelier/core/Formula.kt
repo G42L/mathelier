@@ -92,6 +92,7 @@ value class Edit private constructor(val json: JSONObject) {
         fun call(name: String, after: String = "") = Edit(of("call").put("name", name).put("after", after))
         fun insert(template: String) = Edit(of("insert").put("template", template))
         fun matrix(rows: Int, columns: Int) = Edit(of("matrix").put("rows", rows).put("columns", columns))
+        fun put(text: String) = Edit(of("put").put("text", text))
         fun paste(text: String) = Edit(of("paste").put("text", text))
         fun set(text: String) = Edit(of("set").put("text", text))
         fun move(path: List<Pair<Int, Int>>, pos: Int): Edit {

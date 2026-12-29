@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -97,6 +100,7 @@ private val CurveKind.label
         CurveKind.Polar -> "r ="
         CurveKind.Equation -> "Equation"
         CurveKind.Slope -> "y′ ="
+        CurveKind.Sequence -> "u(n), or u(n+1) from u(n)"
     }
 
 /** What is typed below: a function of x, or another kind of curve. */
@@ -112,10 +116,12 @@ private fun CurveKinds(model: AppViewModel) {
             CurveKind.Polar to "r(t)",
             CurveKind.Equation to "= < >",
             CurveKind.Slope to "y′",
+            CurveKind.Sequence to "u(n)",
         )) {
             val name = when (kind) {
                 CurveKind.Equation -> "Equations and inequalities"
                 CurveKind.Slope -> "Differential equations"
+                CurveKind.Sequence -> "Sequences"
                 else -> "Curves $text"
             }
             FilterChip(
@@ -176,6 +182,62 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
     }
 }
 
+/** The first terms, the table, the cobweb and the exact formula. */
+@Composable
+private fun SequenceTools(plot: Plot, model: AppViewModel) {
+    val sequence = plot.sequence ?: return
+    var editing by remember { mutableStateOf(false) }
+    var table by remember { mutableStateOf(false) }
+    val names = sequence.first.indices.map { "u(${sequence.begin + it})" }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AssistChip(
+            onClick = { editing = true },
+            label = {
+                val first = names.zip(sequence.first) { name, value -> "$name = $value" }
+                Text(first.joinToString().ifEmpty { "n ≥ ${sequence.begin}" }, fontFamily = FontFamily.Monospace)
+            },
+            modifier = Modifier.semantics { contentDescription = "First terms" },
+        )
+        AssistChip(onClick = { table = true }, label = { Text("Table") })
+        if (sequence.canWeb) {
+            FilterChip(sequence.web, onClick = { model.setWeb(plot.id, !sequence.web) }, label = { Text("Cobweb") })
+        }
+        sequence.formula?.let { AssistChip(onClick = { model.findFormula(it) }, label = { Text("Exact formula") }) }
+    }
+    if (editing) {
+        val fields = listOf("First n" to sequence.begin.toString()) +
+            sequence.first.mapIndexed { i, value -> (if (i == 0) "First term" else "Second term") to value }
+        Values("Start of the sequence", fields, onClose = { editing = false }) {
+            model.setFirst(plot.id, it.first(), it.drop(1))
+        }
+    }
+    if (table) TermsTable(plot, model, onClose = { table = false })
+}
+
+@Composable
+private fun TermsTable(plot: Plot, model: AppViewModel, onClose: () -> Unit) {
+    val terms = remember(model.document, plot.id) { model.terms(plot.id) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { MathText(model.formula(plot.shown), plot.shown, Modifier.horizontalScroll(rememberScrollState()), fontSize = 20.sp) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(terms, key = { it.first }) { (n, value) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                        Text("$n", Modifier.width(72.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
 /** A dialog for two short values. [onDone] returns what is wrong, if anything. */
 @Composable
 private fun TwoValues(
@@ -185,23 +247,34 @@ private fun TwoValues(
     onClose: () -> Unit,
     onDone: (String, String) -> String?,
 ) {
-    var start by remember { mutableStateOf(first.second) }
-    var end by remember { mutableStateOf(second.second) }
+    Values(title, listOf(first, second), onClose) { (a, b) -> onDone(a, b) }
+}
+
+/** A dialog for short values with names. [onDone] returns what is wrong, if anything. */
+@Composable
+private fun Values(
+    title: String,
+    fields: List<Pair<String, String>>,
+    onClose: () -> Unit,
+    onDone: (List<String>) -> String?,
+) {
+    val typed = remember { fields.map { it.second }.toMutableStateList() }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(start, { start = it }, label = { Text(first.first) }, singleLine = true)
-                OutlinedTextField(end, { end = it }, label = { Text(second.first) }, singleLine = true)
+                fields.forEachIndexed { i, (name, _) ->
+                    OutlinedTextField(typed[i], { typed[i] = it }, label = { Text(name) }, singleLine = true)
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    error = onDone(start, end)
+                    error = onDone(typed.toList())
                     if (error == null) onClose()
                 },
             ) { Text("OK") }
@@ -353,6 +426,7 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
             )
             Range(plot, model)
             Solutions(plot, model)
+            SequenceTools(plot, model)
             if (plot.fit) Text("Fitted to the table", style = MaterialTheme.typography.bodySmall)
             if (plot.needsCas) Text("Calculating…", style = MaterialTheme.typography.bodySmall)
             plot.error?.let {

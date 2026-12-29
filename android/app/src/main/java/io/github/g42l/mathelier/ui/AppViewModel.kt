@@ -70,6 +70,9 @@ data class Answer<T>(val value: T?, val problem: String?)
 
 data class TracePoint(val plot: Long, val x: Double, val y: Double?, val label: String)
 
+/** Rows in the table of a sequence. */
+private const val TERMS = 200
+
 class AppViewModel @JvmOverloads constructor(
     app: Application,
     private val cas: Cas = CasClient(app),
@@ -302,6 +305,12 @@ class AppViewModel @JvmOverloads constructor(
         ":=" in typed -> typed
         curveKind == CurveKind.Polar && '=' !in typed -> "r=$typed"
         curveKind == CurveKind.Slope && '=' !in typed -> "y'=$typed"
+        // The left side follows from the terms on the right.
+        curveKind == CurveKind.Sequence && '=' !in typed -> when {
+            "u(n+1)" in typed -> "u(n+2)=$typed"
+            "u(n)" in typed -> "u(n+1)=$typed"
+            else -> "u(n)=$typed"
+        }
         curveKind == CurveKind.Equation && typed.none { it in "=<>" } -> {
             graphError = "An equation needs =, < or >"
             null
@@ -457,6 +466,32 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun removeStart(plot: Long, index: Int) = change { core.removeStart(plot, index) }
+
+    /** Returns what is wrong, if anything. */
+    fun setFirst(plot: Long, begin: String, first: List<String>): String? = try {
+        change { core.setFirst(plot, begin, first) }
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
+    fun setWeb(plot: Long, web: Boolean) {
+        clearTrace()
+        view = core.setWeb(plot, web, graphSize.width.coerceAtLeast(1), graphSize.height.coerceAtLeast(1))
+        changed()
+        viewChanged()
+    }
+
+    fun terms(plot: Long): List<Pair<Long, String>> = try {
+        core.terms(plot, TERMS)
+    } catch (_: CoreException) {
+        emptyList()
+    }
+
+    fun findFormula(request: String) {
+        openScreen(Screen.Calculator)
+        submit(request)
+    }
 
     fun solveSlope(plot: Plot) {
         val start = plot.starts.firstOrNull()?.texts

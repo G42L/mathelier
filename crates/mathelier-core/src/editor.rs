@@ -36,6 +36,8 @@ pub enum Action {
     AddColumn,
     RemoveRow,
     RemoveColumn,
+    /// A formula as it is, such as `u(n+1)`.
+    Put { text: String },
     /// A result to use in the formula.
     Paste { text: String },
     /// Replaces everything.
@@ -391,6 +393,7 @@ impl State {
                 self.enter(self.pos - 1, 0, true);
             }
             Action::AddRow | Action::AddColumn | Action::RemoveRow | Action::RemoveColumn => self.resize_matrix(&action),
+            Action::Put { text } => self.insert(pretty(&text)),
             Action::Paste { text } => {
                 let row = pretty(&text);
                 let single = row.iter().all(|n| matches!(n, Node::Char(c) if is_word(*c))) || row.len() == 1;
@@ -482,6 +485,7 @@ mod tests {
                 "+column" => Action::AddColumn,
                 "-row" => Action::RemoveRow,
                 "-column" => Action::RemoveColumn,
+                "u(n)" => Action::Put { text: k.into() },
                 "1by3" => Action::Matrix { rows: 1, columns: 3 },
                 _ if template.is_ok() => Action::Insert { template: template.unwrap() },
                 _ if k.len() > 1 && k.ends_with('(') => {
@@ -527,6 +531,8 @@ mod tests {
         check("3 ! square", "(3!)^2");
         check("abs x − 1", "abs(x-1)");
         check("x ≤ 2", "x<=2");
+        check("3 + u(n) frac 2", "3+u(n)/2");
+        check("2 u(n) square", "2u(n)^2");
     }
 
     #[test]
