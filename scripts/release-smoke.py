@@ -10,6 +10,7 @@ import time
 import xml.etree.ElementTree as ElementTree
 
 PACKAGE = "com.mathelier"
+ACTIVITY = "io.github.g42l.mathelier.ui.MainActivity"
 
 
 def adb(*arguments):
@@ -64,7 +65,7 @@ def main():
     if "android.permission.INTERNET" in adb("shell", "dumpsys", "package", PACKAGE):
         sys.exit("the app asks for the internet")
     adb("logcat", "-c")
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.ui.MainActivity")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/{ACTIVITY}")
     for key in ("7", "Times", "8", "Enter"):
         tap(key)
     wait_for("56")  # Giac, in its process

@@ -76,9 +76,9 @@ Android SDK, SDK Tools, tick Show Package Details, then NDK (Side by side) $NDK_
     case " $* " in *" x86_64 "*) scripts/build-gmp-x86_64.sh ;; esac
 }
 
-# Year, day of the year and minute, such as 263630908. Grows all the time, on
+# Minutes since 1 December 2026, such as 40881. Grows all the time, on
 # any computer, and also in a copy of the project without its history.
-version_code() { date -u +%y%j%H%M; }
+version_code() { echo $((($(date +%s) - 1796083200) / 60)); }
 
 # Whether this is a clone, and not a ZIP inside some other repository.
 has_history() {
