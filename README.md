@@ -61,12 +61,12 @@ These are real screens, drawn by the app's own tests.
   </tr>
   <tr>
     <th>Python</th>
-    <th>Mistakes in scripts</th>
+    <th>Matrices</th>
     <th>Settings</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/python.png" width="250" alt="A Python script with printed lines and a curve"></td>
-    <td align="center"><img src="docs/images/python-error.png" width="250" alt="An error message and the marked line"></td>
+    <td align="center"><img src="docs/images/matrices.png" width="250" alt="Results with matrices, and their keys"></td>
     <td align="center"><img src="docs/images/settings.png" width="250" alt="Angles, colours and files"></td>
   </tr>
 </table>
