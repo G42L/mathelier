@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 const val SOURCE_CODE = "https://github.com/G42L/mathelier"
+private const val PRIVACY = "$SOURCE_CODE/blob/main/PRIVACY.md"
 private const val JSON = "application/json"
 
 @Composable
@@ -128,6 +129,7 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         Note("The app has no access to the internet and collects nothing.")
         val links = LocalUriHandler.current
         Line(MathelierIcons.Code, "Source code") { links.openUri(SOURCE_CODE) }
+        Line(MathelierIcons.Shield, "Privacy policy") { links.openUri(PRIVACY) }
         Line(MathelierIcons.Text, "Licences", onLicences)
     }
 }

@@ -94,6 +94,7 @@ object MathelierIcons {
         "Recenter",
         "M12 3V6.5M12 17.5V21M3 12H6.5M17.5 12H21M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5",
     )
+    val Shield = icon("Shield", "M12 3L19.5 6V11.5C19.5 16 16.5 19.5 12 21C7.5 19.5 4.5 16 4.5 11.5V6ZM8.5 12L11 14.5L15.5 9.5")
     val AddRow = icon("AddRow", "M4 4H20V10H4ZM12 4V10M12 13.5V20.5M8.5 17H15.5")
     val RemoveRow = icon("RemoveRow", "M4 4H20V10H4ZM12 4V10M8.5 17H15.5")
     val AddColumn = icon("AddColumn", "M4 4H10V20H4ZM4 12H10M17 8.5V15.5M13.5 12H20.5")

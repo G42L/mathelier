@@ -60,13 +60,23 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/units.png" width="250" alt="Calculations with units, and their keys"></td>
   </tr>
   <tr>
-    <th>Python</th>
+    <th>Sequences</th>
+    <th>Cobweb diagrams</th>
     <th>Matrices</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/sequences.png" width="250" alt="Two sequences as dots"></td>
+    <td align="center"><img src="docs/images/cobweb.png" width="250" alt="A cobweb diagram that approaches its limit"></td>
+    <td align="center"><img src="docs/images/matrices.png" width="250" alt="Results with matrices, and their keys"></td>
+  </tr>
+  <tr>
+    <th>Python</th>
+    <th>Mistakes in scripts</th>
     <th>Settings</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/python.png" width="250" alt="A Python script with printed lines and a curve"></td>
-    <td align="center"><img src="docs/images/matrices.png" width="250" alt="Results with matrices, and their keys"></td>
+    <td align="center"><img src="docs/images/python-error.png" width="250" alt="An error message and the marked line"></td>
     <td align="center"><img src="docs/images/settings.png" width="250" alt="Angles, colours and files"></td>
   </tr>
 </table>
@@ -97,6 +107,9 @@ These are real screens, drawn by the app's own tests.
   solutions through the points you tap. Drag a point and its solution follows.
   *Solve exactly* asks Giac for the formula, and `desolve` also takes equations
   of higher order.
+- **Sequences**, directly as `2n+1` or by recurrence as `u(n+1) = u(n)/2+3`, also
+  with two earlier terms. See them as dots, as a table or as a cobweb diagram.
+  *Exact formula* asks Giac for `u(n)` without the earlier terms.
 - **3D graphs** of `z = f(x, y)`. Drag to turn, use two fingers to move and
   zoom, or zoom with one finger as above. Tap a surface to read a point. The
   height adjusts to the surfaces.
