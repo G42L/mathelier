@@ -81,6 +81,15 @@ These are real screens, drawn by the app's own tests.
   </tr>
 </table>
 
+On a tablet or a phone on its side, the keypad and the lists go beside the work:
+
+<table>
+  <tr>
+    <td width="62%" align="center"><img src="docs/images/landscape.png" width="520" alt="A phone on its side: a formula beside the keypad"></td>
+    <td width="38%" align="center"><img src="docs/images/tablet.png" width="384" alt="A tablet: graphs beside their list"></td>
+  </tr>
+</table>
+
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
   matrices, typed on a maths keypad and shown the same way in results. Touch a
   formula to move the cursor. Tap a result to use it, hold it to copy it.

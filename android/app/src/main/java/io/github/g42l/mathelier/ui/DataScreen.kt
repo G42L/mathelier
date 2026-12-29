@@ -101,15 +101,19 @@ private fun TableTools(model: AppViewModel) {
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Button(
-            onClick = {
-                model.storeCell()
-                model.showStatistics = true
-            },
-        ) {
-            SmallIcon(MathelierIcons.Bars, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Statistics")
+        val open = {
+            model.storeCell()
+            model.showStatistics = true
+        }
+        val space = LocalSpace.current
+        if (space.wide && space.side < 360.dp) {
+            IconAction(MathelierIcons.Bars, "Statistics", onClick = open)
+        } else {
+            Button(onClick = open) {
+                SmallIcon(MathelierIcons.Bars, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Statistics")
+            }
         }
         Spacer(Modifier.weight(1f))
         IconAction(MathelierIcons.Undo, "Undo", onClick = model::undoTable)

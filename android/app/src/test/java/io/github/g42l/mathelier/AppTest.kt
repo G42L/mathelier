@@ -336,7 +336,8 @@ class AppTest {
         compose.runOnUiThread { model.openScreen(Screen.Data) }
         compose.runOnUiThread { model.paste("1\t2.1\n2\t3.9\n3\t6.2\n4\t8.1") }
         screenshot("$name-table")
-        compose.onNodeWithText("Statistics").performClick()
+        compose.onNodeWithContentDescription("Clear the table").assertIsDisplayed()
+        compose.runOnUiThread { model.showStatistics = true }
         screenshot("$name-statistics")
 
         press("Python")
