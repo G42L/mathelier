@@ -368,6 +368,36 @@ impl Deriver<'_> {
         Some(())
     }
 
+    /// Only the right side of that: with both, long rules leave the screen.
+    fn is(&mut self, e: &E, is: &E) -> String {
+        self.equal(e, is);
+        self.text(is)
+    }
+
+    /// `(a + b/c) / d` as `(a·c + b) / (c·d)`.
+    fn single_fraction(&self, above: E, below: E) -> Option<E> {
+        let Sum(terms) = &above else { return self.mul(vec![frac(above, below)]) };
+        let mut common: Vec<(E, Rat)> = Vec::new();
+        let mut number = 1i128;
+        for t in terms {
+            let f = Factors::of(t)?;
+            number = Rat::new(1, number)?.common(f.number)?;
+            for (e, n) in f.powers.into_iter().filter(|(_, n)| n.n < 0) {
+                match common.iter_mut().find(|(c, _)| *c == e) {
+                    Some((_, m)) if m.value() < -n.value() => *m = n.neg(),
+                    Some(_) => {}
+                    None => common.push((e, n.neg())),
+                }
+            }
+        }
+        if common.is_empty() {
+            return self.mul(vec![frac(above, below)]);
+        }
+        let common = Factors { number: Rat::whole(number), powers: common }.build(self.x)?;
+        let terms = terms.iter().map(|t| self.mul(vec![t.clone(), common.clone()])).collect::<Option<Vec<_>>>()?;
+        self.mul(vec![frac(self.add(terms)?, Prod(vec![below, common]))])
+    }
+
     /// `(…)′ = …`
     fn equal(&mut self, e: &E, is: &E) -> String {
         let (left, right) = (self.text(&diff(e)), self.text(is));
@@ -489,7 +519,7 @@ impl Deriver<'_> {
             let rest = top.split_off(1);
             let (u, v) = (build(top)?, build(rest)?);
             let line = Sum(vec![Prod(vec![diff(&u), v.clone()]), Prod(vec![u.clone(), diff(&v)])]);
-            let line = self.equal(e, &line);
+            let line = self.is(e, &line);
             self.step(tr!("Product rule: {0}", "(u·v)′ = u′·v + u·v′"), vec![self.where_u(&u, Some(&v)), line])?;
             let d = self.parts(&[u.clone(), v.clone()])?;
             let (a, b) = (self.mul(vec![d[0].clone(), v])?, self.mul(vec![u, d[1].clone()])?);
@@ -502,16 +532,16 @@ impl Deriver<'_> {
         }
         let u = build(top)?;
         let above = Sum(vec![Prod(vec![diff(&u), v.clone()]), Neg(Box::new(Prod(vec![u.clone(), diff(&v)])))]);
-        let line = self.equal(e, &frac(above, square.clone()));
+        let line = self.is(e, &frac(above, square.clone()));
         self.step(tr!("Quotient rule: {0}", "(u / v)′ = (u′·v − u·v′) / v²"), vec![self.where_u(&u, Some(&v)), line])?;
         let d = self.parts(&[u.clone(), v.clone()])?;
         let (a, b) = (self.mul(vec![d[0].clone(), v])?, self.mul(vec![num(-1), u, d[1].clone()])?);
         let above = self.add(vec![a, b])?;
-        self.mul(vec![frac(above, square)])
+        self.single_fraction(above, square)
     }
 
     fn reciprocal(&mut self, e: &E, v: E, square: E) -> Option<E> {
-        let line = self.equal(e, &Neg(Box::new(frac(diff(&v), square.clone()))));
+        let line = self.is(e, &Neg(Box::new(frac(diff(&v), square.clone()))));
         self.step(tr!("Reciprocal rule: {0}", "(1 / v)′ = −v′ / v²"), vec![format!("v={}", self.text(&v)), line])?;
         let d = self.parts(&[v])?.pop()?;
         self.mul(vec![num(-1), frac(d, square)])
@@ -765,7 +795,7 @@ mod tests {
         assert_eq!(
             lines("diff(x^2*sin(3x),x)"),
             [
-                "Product rule: (u·v)′ = u′·v + u·v′ | u=x^2,v=sin(3*x) ; diff(x^2*sin(3*x),x)=diff(x^2,x)*sin(3*x)+x^2*diff(sin(3*x),x)",
+                "Product rule: (u·v)′ = u′·v + u·v′ | u=x^2,v=sin(3*x) ; diff(x^2,x)*sin(3*x)+x^2*diff(sin(3*x),x)",
                 "Power rule: (x^n)′ = n·x^(n−1) | diff(x^2,x)=2*x",
                 "Chain rule: (sin u)′ = cos u · u′ | u=3*x ; diff(sin(3*x),x)=cos(3*x)*diff(3*x,x)",
                 "The derivative of c·x is c, and that of a constant is 0 | diff(3*x,x)=3",
@@ -789,6 +819,8 @@ mod tests {
             ("diff(sqrt(1+x^2),x)", "x/sqrt(1+x^2)"),
             ("diff((x+1)/(x-1),x)", "-(2/(x-1)^2)"),
             ("diff(x*(x+1)*(x+2),x)", "3*x^2+6*x+2"),
+            ("diff(x/sqrt(1+x^2),x)", "1/((1+x^2)*sqrt(1+x^2))"),
+            ("diff(ln(x)/(x+1),x)", "(x-x*ln(x)+1)/(x*(x+1)^2)"),
             ("diff(1/x^2,x)", "-(2/x^3)"),
             ("diff(e^(-x^2),x)", "-2*x*e^(-x^2)"),
             ("diff(ln(x)^2,x)", "2*ln(x)/x"),

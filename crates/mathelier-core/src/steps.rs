@@ -119,6 +119,11 @@ impl Rat {
         Rat { n: self.n.abs(), ..self }
     }
 
+    /// The least common multiple of the denominators.
+    pub fn common(self, o: Rat) -> Option<i128> {
+        (self.d / gcd(self.d, o.d)).checked_mul(o.d)
+    }
+
     pub fn value(self) -> f64 {
         self.n as f64 / self.d as f64
     }

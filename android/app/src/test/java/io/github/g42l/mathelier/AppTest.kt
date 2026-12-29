@@ -811,12 +811,12 @@ class AppTest {
     @Test
     fun stepsOfDerivatives() {
         val model = start()
-        for (line in listOf("diff(x^2*sin(3x),x)", "diff(x/sqrt(1+x^2),x)", "diff(x^3-5x+2,x)", "diff(abs(x),x)")) {
+        for (line in listOf("diff(x^2*sin(3x),x)", "diff(x/sqrt(1+x^2),x)", "diff(x^3-5x+2,x)", "diff((x+1)/(x-1),x)", "diff(abs(x),x)")) {
             model.enter(line)
         }
         val history = model.document.history
-        assertEquals(listOf(true, true, true, false), history.map { it.steps })
-        for ((i, name) in listOf("product", "quotient", "sum").withIndex()) {
+        assertEquals(listOf(true, true, true, true, false), history.map { it.steps })
+        for ((i, name) in listOf("product", "quotient", "sum", "fraction").withIndex()) {
             compose.runOnUiThread { model.showSteps(history[i].id) }
             waitFor { model.steps != null }
             screenshot("derivative-$name")

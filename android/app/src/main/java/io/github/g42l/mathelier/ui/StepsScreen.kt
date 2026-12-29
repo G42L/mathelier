@@ -86,7 +86,12 @@ private fun Conclusion(model: AppViewModel, worked: Worked) {
 }
 
 /** Formulas within a sentence stay in one piece. */
-private fun unbroken(text: String) = text.replace(Regex(" ([=−+±/]) "), "\u00a0$1\u00a0")
+private fun unbroken(text: String): String {
+    val rule = if ('′' in text) text.indexOf('(') else -1
+    if (rule < 0) return text.replace(Regex(" ([=−+±/]) "), "\u00a0$1\u00a0")
+    // No break before a prime either, which is what the joiner is for.
+    return text.take(rule) + text.drop(rule).replace(' ', '\u00a0').replace("′", "\u2060′")
+}
 
 /** Long formulas scroll on their own. */
 @Composable
