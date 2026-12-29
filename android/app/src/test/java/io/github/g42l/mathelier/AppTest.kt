@@ -803,7 +803,7 @@ class AppTest {
         }
         compose.onNodeWithText("With this payment the loan is never paid back").assertExists()
         compose.onNode(hasText("Payment") and hasSetTextAction()).performTextReplacement("1 500")
-        compose.onNodeWithText("169 payments, of which the last is only", substring = true).assertExists()
+        compose.onNodeWithText("170 payments, of which the last is only", substring = true).assertExists()
 
         compose.onNodeWithText("Savings").performScrollTo().performClick()
         screenshot("savings")

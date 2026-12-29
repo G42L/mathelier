@@ -139,6 +139,9 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   summary.
 - **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
   with R². On the graph, the curve follows the table.
+- **Finance:** loans and savings with any one number unknown, the balance as a
+  graph and every payment in a table. Nominal and effective interest rates, and
+  the present value and internal rate of return of a column of cash flows.
 - **Python:** write, run and stop scripts. They can ask questions with
   `input()`, import each other, and use modules such as `math`, `random`,
   `statistics`, `fractions` and `decimal`. Afterwards, type lines at `>>>` to
@@ -184,7 +187,7 @@ files, network or processes.
 
 | Path | Role |
 |---|---|
-| `crates/mathelier-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, 3D renderer, geometry |
+| `crates/mathelier-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, finance, 3D renderer, geometry |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |
