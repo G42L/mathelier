@@ -256,7 +256,7 @@ class AppTest {
     @Test
     fun units() {
         val model = start()
-        press("5", "Page km", "Unit km", "Page 123", "Fraction", "2", "0", "Page km", "Unit min", "Enter")
+        press("5", "Page km", "Unit km", "Page 123", "Fraction", "2", "0", "Page km", "Unit min", "Page 123", "Enter")
         waitFor { !model.running && model.document.history.isNotEmpty() }
         assertEquals(Outcome.Value("25/6*_(m/s)", "4.16666666667_(m/s)"), model.document.history.last().outcome)
         model.enter("72_km/_h -> _m/_s")
