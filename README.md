@@ -90,6 +90,12 @@ These are real screens, drawn by the app's own tests.
   Paste from a spreadsheet, or copy the table back out. A named column is a
   list in the calculator: `mean(weight)`.
 - **Statistics:** histogram, box plot, quartiles and deviations.
+- **Distributions:** normal, t, χ², F, binomial, Poisson, geometric and
+  exponential, with the area shaded. Find the probability of an interval, or the
+  interval with a probability.
+- **Hypothesis tests** with confidence intervals: means, pairs, proportions,
+  independence, goodness of fit and correlation, from the table or from a
+  summary.
 - **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
   with R². On the graph, the curve follows the table.
 - **Python:** write, run and stop scripts. They can ask questions with

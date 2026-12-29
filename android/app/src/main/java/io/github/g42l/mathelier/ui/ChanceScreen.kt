@@ -291,11 +291,12 @@ internal fun Tests(model: AppViewModel) {
         ).toTypedArray(),
     )
     if (directed) {
+        Text("Look for evidence that it is")
         Options(Side.entries, side, {
             when (it) {
-                Side.Less -> "Or is it less?"
-                Side.Both -> "Or different?"
-                Side.Greater -> "Or more?"
+                Side.Less -> "Less"
+                Side.Both -> "Different"
+                Side.Greater -> "More"
             }
         }) { side = it }
     }
