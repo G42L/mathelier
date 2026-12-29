@@ -42,12 +42,12 @@ These are real screens, drawn by the app's own tests.
   <tr>
     <th>3D graphs</th>
     <th>Geometry</th>
-    <th>Formula editor</th>
+    <th>Other curves</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/surfaces.png" width="250" alt="Two surfaces that cut each other"></td>
     <td align="center"><img src="docs/images/geometry.png" width="250" alt="A right angle in a semicircle, with measurements"></td>
-    <td align="center"><img src="docs/images/editor.png" width="250" alt="Typing an integral"></td>
+    <td align="center"><img src="docs/images/curves.png" width="250" alt="Polar and parametric curves and shaded inequalities"></td>
   </tr>
   <tr>
     <th>Python</th>
