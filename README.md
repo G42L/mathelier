@@ -50,6 +50,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/curves.png" width="250" alt="Polar and parametric curves and shaded inequalities"></td>
   </tr>
   <tr>
+    <th>Differential equations</th>
+    <th>Distributions and tests</th>
+    <th>Units</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/slopes.png" width="250" alt="A field of slopes with two solutions"></td>
+    <td align="center"><img src="docs/images/chance.png" width="250" alt="The normal distribution with a shaded area"></td>
+    <td align="center"><img src="docs/images/units.png" width="250" alt="Calculations with units, and their keys"></td>
+  </tr>
+  <tr>
     <th>Python</th>
     <th>Mistakes in scripts</th>
     <th>Settings</th>
@@ -211,8 +221,8 @@ The script uses `release` as the key's name (alias), so keep that.
 3. Keep Play App Signing on. Google then signs what people install with a key of
    its own, and yours proves that an upload comes from you. If you lose yours,
    you can ask Google to accept a new one.
-4. Commit before the next upload: the version code is the number of commits, and
-   Google Play wants a higher one each time.
+4. For the next upload, just run the script again. Google Play wants a higher
+   version code each time, and the script takes it from the date and time.
 
 ### Release on GitHub
 

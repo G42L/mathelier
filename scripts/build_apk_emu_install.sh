@@ -76,7 +76,7 @@ API=$(get ro.build.version.sdk)
 [ "$API" -ge 26 ] || fail "this emulator has Android API $API; Mathelier needs 26 (Android 8) or later"
 
 find_tools "$ABI"
-CODE=$(commit_count) || CODE=1
+CODE=$(version_code)
 echo "Building for $ABI. The first time takes long, because it compiles Giac."
 (cd android && ./gradlew assembleDebug "-Pabis=$ABI" "-Pbuild=$CODE")
 

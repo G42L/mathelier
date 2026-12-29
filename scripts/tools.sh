@@ -76,7 +76,6 @@ Android SDK, SDK Tools, tick Show Package Details, then NDK (Side by side) $NDK_
     case " $* " in *" x86_64 "*) scripts/build-gmp-x86_64.sh ;; esac
 }
 
-# Grows with every commit. Nothing if the history isn't there.
-commit_count() {
-    [ "$(git rev-parse --is-shallow-repository 2> /dev/null)" = false ] && git rev-list --count HEAD
-}
+# Year, day of the year and minute, such as 263630908. Grows all the time, on
+# any computer, and also in a copy of the project without its history.
+version_code() { date -u +%y%j%H%M; }

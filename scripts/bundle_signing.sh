@@ -8,7 +8,7 @@
 # Usage: scripts/bundle_signing.sh [version code]
 #
 # Google Play wants a higher version code for every upload. Without one, the
-# number of commits is used.
+# date and time are used, which always grow.
 #
 # The signing key is made the first time and kept outside the project. Settings:
 #   RELEASE_KEYSTORE_FILE      where it is (~/.mathelier/release.keystore)
@@ -38,12 +38,12 @@ APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2> /dev/null | sort -V | 
 if [ $# -gt 0 ]; then
     CODE=$1
 else
-    CODE=$(commit_count) || fail "this copy of the project has no history. Give a version code: $0 42"
+    CODE=$(version_code)
 fi
 [[ $CODE =~ ^[1-9][0-9]{0,8}$ ]] || fail "the version code must be a whole number, not '$CODE'"
 VERSION=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
 [ -n "$VERSION" ] || fail "no versionName in android/app/build.gradle.kts"
-[ -z "$(git status --porcelain)" ] || echo "Note: there are changes that aren't committed. They will be part of this build."
+[ -z "$(git status --porcelain 2> /dev/null)" ] || echo "Note: there are changes that aren't committed. They will be part of this build."
 
 # --- Key ---
 
