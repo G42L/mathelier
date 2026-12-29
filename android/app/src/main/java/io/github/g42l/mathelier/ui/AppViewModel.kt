@@ -459,9 +459,9 @@ class AppViewModel @JvmOverloads constructor(
     fun removeStart(plot: Long, index: Int) = change { core.removeStart(plot, index) }
 
     fun solveSlope(plot: Plot) {
-        val start = plot.starts.firstOrNull()
+        val start = plot.starts.firstOrNull()?.texts
         openScreen(Screen.Calculator)
-        submit(if (start == null) "desolve(${plot.expr},y)" else "desolve([${plot.expr},y(${start.x})=${start.y}],y)")
+        submit(if (start == null) "desolve(${plot.expr},y)" else "desolve([${plot.expr},y(${start.first})=${start.second}],y)")
     }
 
     fun solveExactly(expr: String) {

@@ -171,7 +171,7 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
     }
     val index = edited ?: return
     val start = plot.starts.getOrNull(index) ?: return
-    TwoValues("A point of the solution", "x" to start.x.toString(), "y" to start.y.toString(), onClose = { edited = null }) { a, b ->
+    TwoValues("A point of the solution", "x" to start.texts.first, "y" to start.texts.second, onClose = { edited = null }) { a, b ->
         model.typeStart(plot.id, index, a, b)
     }
 }

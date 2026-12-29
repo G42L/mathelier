@@ -48,6 +48,9 @@ class Block(
 
 private class Child(val x: Float, val y: Float, val block: Block)
 
+/** Comes before the name of a unit, which would otherwise look like a variable. */
+private const val UPRIGHT = "\u2060"
+
 /** Lays out formulas in textbook style. Sizes are in pixels. */
 class MathLayout(
     private val measurer: TextMeasurer,
@@ -135,10 +138,15 @@ class MathLayout(
                     continue
                 }
                 val c = (item as MathChar).text
+                if (c == UPRIGHT) {
+                    i++
+                    continue
+                }
                 if (isWord(c)) {
+                    val upright = (row.items.getOrNull(i - 1) as? MathChar)?.text == UPRIGHT
                     var end = i
                     while (end < row.items.size && (row.items[end] as? MathChar)?.let { isWord(it.text) } == true) end++
-                    word(row, i, end, size, stops, x).let { (block, width) ->
+                    word(row, i, end, size, stops, x, upright).let { (block, width) ->
                         children += Child(x, 0f, block)
                         x += width
                         previous = block
@@ -173,6 +181,7 @@ class MathLayout(
             size: Float,
             stops: FloatArray,
             x: Float,
+            upright: Boolean,
         ): Pair<Block, Float> {
             val chars = (start until end).joinToString("") { (row.items[it] as MathChar).text }
             val digits = chars.takeWhile { it.isDigit() || it == '.' }
@@ -195,7 +204,7 @@ class MathLayout(
                 part(name.take(index), digits.length, index == 1, size, 0f)
                 part(name.drop(index + 1), digits.length + index + 1, false, smaller(size, 0.7f), size * 0.18f)
             } else {
-                part(name, digits.length, name.length == 1 && !called, size, 0f)
+                part(name, digits.length, name.length == 1 && !called && !upright, size, 0f)
             }
             return compose(children, at) to at
         }

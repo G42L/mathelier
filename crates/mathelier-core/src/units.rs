@@ -95,7 +95,7 @@ const PREFIXES: &[(&str, &str)] = &[
 /// Between underscores: `_c_`. Values are CODATA 2022.
 const CONSTANTS: &[(&str, &str, &str, Dimension)] = &[
     ("c", "c", "299792458", SPEED),
-    ("g", "g", "980665/100000", [1, 0, -2, 0, 0, 0, 0]),
+    ("g", "g₀", "980665/100000", [1, 0, -2, 0, 0, 0, 0]),
     ("G", "G", "6.6743e-11", [3, -1, -2, 0, 0, 0, 0]),
     ("h", "h", "6.62607015e-34", [2, 1, -1, 0, 0, 0, 0]),
     ("k", "k", "1.380649e-23", [2, 1, -2, 0, -1, 0, 0]),
@@ -699,7 +699,7 @@ pub fn tidy(row: Row) -> Row {
                 i += 1;
                 continue;
             }
-            _ => shown(&name).chars().map(Node::Char).collect(),
+            _ => upright(&name),
         };
         if matches!(out.last(), Some(Node::Char('·'))) {
             out.pop();
@@ -712,6 +712,13 @@ pub fn tidy(row: Row) -> Row {
         i = j;
     }
     out
+}
+
+/// In front of a unit's name: the app draws the word upright, not as a variable.
+const UPRIGHT: char = '\u{2060}';
+
+fn upright(name: &str) -> Row {
+    std::iter::once(UPRIGHT).chain(shown(name).chars()).map(Node::Char).collect()
 }
 
 fn shown(name: &str) -> String {
@@ -732,7 +739,11 @@ fn shown(name: &str) -> String {
 fn flat(row: &Row) -> Row {
     let mut out: Row = Vec::new();
     let mut name = String::new();
-    let flush = |name: &mut String, out: &mut Row| out.extend(shown(&std::mem::take(name)).chars().map(Node::Char));
+    let flush = |name: &mut String, out: &mut Row| {
+        if !name.is_empty() {
+            out.extend(upright(&std::mem::take(name)));
+        }
+    };
     for node in row {
         match node {
             Node::Char(c) if c.is_alphanumeric() => name.push(*c),
@@ -794,6 +805,25 @@ mod tests {
         assert_eq!(target("5_km -> _mi"), ("5_km", Some("_mi")));
         assert_eq!(target("x->x^2"), ("x->x^2", None));
         assert_eq!(target("convert(5_km,_mi)"), ("5_km", Some("_mi")));
+    }
+
+    #[test]
+    fn results_look_like_in_books() {
+        let look = |text: &str| -> String {
+            tidy(crate::pretty::pretty(text))
+                .iter()
+                .map(|n| match n {
+                    Node::Char(UPRIGHT) => '|',
+                    Node::Char(c) => *c,
+                    Node::Box(..) => '#',
+                })
+                .collect()
+        };
+        assert_eq!(look("20_(km/h)"), "20 |km/|h");
+        assert_eq!(look("25/6*_m"), "# |m");
+        assert_eq!(look("5_ohm"), "5 |Ω");
+        assert_eq!(look("70_kg*_g_"), "70 |kg·g₀");
+        assert_eq!(look("x_1+a"), "x_1+a");
     }
 
     #[test]

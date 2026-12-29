@@ -72,7 +72,12 @@ data class Entry(
 enum class CurveKind { Function, Polar, Parametric, Equation, Slope }
 
 /** A point that a solution of a differential equation goes through. */
-data class Start(val x: Double, val y: Double, val label: String)
+data class Start(val x: Double, val y: Double, val label: String) {
+    /** The exact values as people write them: `2` and not `2.0`. */
+    val texts get() = plain(x) to plain(y)
+
+    private fun plain(v: Double) = java.math.BigDecimal(v.toString()).stripTrailingZeros().toPlainString()
+}
 
 data class Plot(
     val id: Long,
