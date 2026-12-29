@@ -12,6 +12,7 @@ use crate::shapes;
 use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
+use crate::steps::{work_out, Worked};
 use crate::surface::{Rgb, Scene, View3};
 use cas_core::{validate, CasError, Evaluation, DEGREES};
 use crate::units;
@@ -331,6 +332,12 @@ pub fn format_number(v: f64, digits: usize) -> String {
 }
 
 const NOT_A_DOCUMENT: &str = word("This file isn't a document of this app, or it is damaged");
+
+impl Entry {
+    pub fn setup(&self) -> &[String] {
+        &self.setup
+    }
+}
 
 impl Document {
     /// Makes the most of unusual values that a file may contain.
@@ -686,6 +693,25 @@ impl Document {
             None => Ok(Evaluation { approx: value.approx.filter(|a| without_zeros(a) != value.exact), ..value }),
             Some(read) => read.map(|(exact, approx)| Evaluation { exact, approx }),
         }
+    }
+
+    /// How to get to a result, if it is one of the equations that have steps.
+    pub fn steps(&self, entry: &Entry) -> Option<Worked> {
+        let Outcome::Value { exact, .. } = &entry.outcome else { return None };
+        let worked = work_out(&entry.input, &entry.setup)?;
+        // Compared with the answer that is on the screen already.
+        let value = |text: &str| {
+            let f = compile(text, &Definitions::new()).ok()?;
+            Some(f.value(0.0)).filter(|v| v.is_finite() && *v == f.value(1.5))
+        };
+        let solved = entry.input.trim_start().starts_with("solve(");
+        (!solved || worked.agrees(exact, value)).then_some(worked)
+    }
+
+    pub fn steps_of(&self, id: u64) -> Result<(&Entry, Worked), String> {
+        let entry = self.history.iter().find(|e| e.id == id).ok_or("no such entry")?;
+        let worked = self.steps(entry).ok_or_else(|| tr!("There are no steps for this"))?;
+        Ok((entry, worked))
     }
 
     pub fn is_linked(&self, entry: &Entry) -> bool {

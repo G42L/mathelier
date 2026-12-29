@@ -53,6 +53,7 @@ object MathelierIcons {
     val Enter = icon("Enter", "M20 5V13H4.5M9 8.5L4.5 13L9 17.5")
     val Stop = icon("Stop", "M7 7H17V17H7Z", filled = true)
     val Plot = icon("Plot", "M4 4V20H20M7.5 15.5C10.5 15.5 10.5 8.5 13.5 8.5C16 8.5 15.5 12 19.5 6")
+    val Steps = icon("Steps", "M3.5 19.5H8.5V14.5H13.5V9.5H18.5V4.5H21")
     val Cube = icon("Cube", "M12 3L20 7.5V16.5L12 21L4 16.5V7.5ZM4 7.5L12 12L20 7.5M12 12V21")
     val Move = icon(
         "Move",

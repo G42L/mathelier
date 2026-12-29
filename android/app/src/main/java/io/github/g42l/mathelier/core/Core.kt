@@ -67,6 +67,8 @@ data class Entry(
     val stale: Boolean,
     /** The result depends on angles being in degrees. */
     val degrees: Boolean,
+    /** It can be shown how to get there. */
+    val steps: Boolean,
 )
 
 enum class CurveKind { Function, Polar, Parametric, Equation, Slope, Sequence }
@@ -184,6 +186,26 @@ class Core {
     fun prepareEntry(id: Long): CasRequest = casRequest(call("prepare_entry", "id" to id))
     fun updateEntry(id: Long, setup: List<String>, result: String) =
         run { call("update_entry", "id" to id, "setup" to JSONArray(setup), "result" to JSONObject(result)) }
+
+    /** What the CAS has to check before the steps are shown. */
+    @Throws(CoreException::class)
+    fun prepareSteps(id: Long): CasRequest = casRequest(call("prepare_steps", "id" to id))
+
+    /** The steps, if they are right. */
+    @Throws(CoreException::class)
+    fun steps(id: Long, result: String): Worked {
+        val o = call("steps", "id" to id, "result" to JSONObject(result)) as JSONObject
+        return Worked(
+            equation = o.getString("equation"),
+            steps = o.getJSONArray("steps").objects().map { step ->
+                val lines = step.getJSONArray("lines")
+                Step(step.getString("text"), List(lines.length()) { lines.getString(it) })
+            },
+            conclusion = o.getString("conclusion"),
+            answers = o.getJSONArray("answers").objects().map { it.getString("exact") to it.text("approx") },
+        )
+    }
+
     fun setLive(id: Long, live: Boolean) = run { call("set_live", "id" to id, "live" to live) }
     fun clearHistory() = run { call("clear_history") }
 
@@ -335,6 +357,7 @@ class Core {
             linked = o.getBoolean("linked"),
             stale = o.getBoolean("stale"),
             degrees = o.getBoolean("degrees"),
+            steps = o.getBoolean("steps"),
         )
     }
 

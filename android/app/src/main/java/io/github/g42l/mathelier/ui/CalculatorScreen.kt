@@ -63,6 +63,11 @@ fun CalculatorScreen(model: AppViewModel) {
         if (history.isNotEmpty()) list.animateScrollToItem(history.size)
     }
 
+    model.steps?.let {
+        Centered { StepsScreen(model, it) }
+        return
+    }
+
     val wide = LocalSpace.current.wide
     val keypad: @Composable () -> Unit = { FieldKeypad(model, Field.Calculator) }
     Beside(side = if (wide && model.keypadOpen && !model.textMode) keypad else null) {
@@ -200,6 +205,9 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
         }
         (entry.outcome as? Outcome.Defined)?.call?.let { call ->
             IconAction(MathelierIcons.Plot, tr("Plot {0}", call), onClick = { model.plotFromCalculator(call) })
+        }
+        if (entry.steps) {
+            IconAction(MathelierIcons.Steps, tr("Show the steps"), onClick = { model.showSteps(entry.id) })
         }
         if (entry.linked) {
             FilterChip(

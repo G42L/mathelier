@@ -106,6 +106,9 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   settings.
 - **Text mode** for typing Xcas syntax with the system keyboard.
 - **Exact results** with a decimal value where there is one.
+- **Step by step:** how to solve linear and quadratic equations as on paper.
+  Touch the stairs next to `solve(x^2-5x+6=0,x)` or `2x+3=7`. Giac checks every
+  line first; if one doesn't hold, no steps are shown.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
 - **Units and constants:** `5_km/(20_min)` is exactly 25/6 m/s, and
   `72_km/_h -> _m/_s` converts. Metric and imperial units with prefixes,
@@ -197,7 +200,7 @@ files, network or processes.
 
 | Path | Role |
 |---|---|
-| `crates/mathelier-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, finance, 3D renderer, geometry |
+| `crates/mathelier-core` | Document, formula editor, evaluator, curve sampling, analysis, table, statistics, finance, steps, 3D renderer, geometry |
 | `crates/core-jni` | `libcore_jni.so`, the above for the app |
 | `crates/cas-core` | Engine-neutral CAS interface |
 | `crates/giac-sys`, `crates/cas-giac` | Giac itself, and its safe wrapper |

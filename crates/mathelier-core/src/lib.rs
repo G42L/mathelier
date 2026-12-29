@@ -19,5 +19,6 @@ pub mod sheet;
 pub mod shapes;
 pub mod slope;
 pub mod stats;
+pub mod steps;
 pub mod surface;
 pub mod units;

@@ -9,8 +9,9 @@ use crate::inference::{self, Count, Findings, Sample};
 use crate::math::to_json;
 use crate::pretty::pretty;
 use crate::sheet::{letter, Sheet, Value as Cell};
+use crate::steps::Worked;
 use crate::stats::{box_plot, histogram, summary, Model};
-use crate::document::{FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::document::{CasRequest, FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::curves::Kind;
 use crate::plot::View;
 use crate::sequence::Rule;
@@ -38,6 +39,10 @@ enum Request {
     UpdateEntry { id: u64, setup: Vec<String>, result: CasResult },
     SetLive { id: u64, live: bool },
     DeleteEntry { id: u64 },
+    /// What the CAS has to check before steps are shown.
+    PrepareSteps { id: u64 },
+    /// The steps, if the checks passed.
+    Steps { id: u64, result: CasResult },
     ClearHistory,
     SetVariable { name: String, value: f64 },
     SetDegrees { degrees: bool },
@@ -491,6 +496,17 @@ impl Session {
             Request::Commit { input, result } => json!(d.commit(&input, result)),
             Request::CommitError { input, message } => json!(d.commit_error(&input, message)),
             Request::PrepareEntry { id } => json!(d.prepare_entry(id)?),
+            Request::PrepareSteps { id } => {
+                let (entry, worked) = d.steps_of(id)?;
+                json!(CasRequest { setup: Worked::setup(entry.setup()), input: worked.request() })
+            }
+            Request::Steps { id, result } => {
+                let (_, worked) = d.steps_of(id)?;
+                match result {
+                    Ok(v) if worked.passes(&v.exact) => json!(worked),
+                    _ => return Err(tr!("These steps couldn't be checked, so they aren't shown")),
+                }
+            }
             Request::UpdateEntry { id, setup, result } => {
                 d.update_entry(id, setup, result)?;
                 done
@@ -616,6 +632,7 @@ fn snapshot(d: &Document) -> Value {
             json!({
                 "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
                 "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
+                "steps": d.steps(e).is_some(),
             })
         })
         .collect();

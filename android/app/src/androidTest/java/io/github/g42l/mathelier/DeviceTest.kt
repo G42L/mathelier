@@ -161,6 +161,23 @@ class DeviceTest {
     }
 
     @Test
+    fun stepsAndFinance() {
+        calculate("solve(x^2-x=6,x)")
+        onMain { model.showSteps(model.document.history.last().id) }
+        compose.waitUntil(30_000) { onMain { model.steps != null } }
+        assertEquals(listOf("x=-2", "x=3"), onMain { model.steps!!.answers.map { it.first } })
+        screenshot("device-steps")
+        onMain {
+            model.steps = null
+            model.openScreen(Screen.Data)
+            model.showFinance = true
+        }
+        assertEquals("1\u00a0159.92", onMain { model.finance(model.loan).value!!.result })
+        screenshot("device-finance")
+        onMain { model.showFinance = false }
+    }
+
+    @Test
     fun graphsAndData() {
         calculate("a:=2")
         calculate("f(x):=a*sin(x)")

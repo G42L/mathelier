@@ -19,7 +19,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1
-        versionName = "0.9.5"
+        versionName = "0.9.6"
         // For the settings screen; the word keeps Android from reading a number.
         manifestPlaceholders["commit"] = "commit " + providers.gradleProperty("commit").getOrElse("")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

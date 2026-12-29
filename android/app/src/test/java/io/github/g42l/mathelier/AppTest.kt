@@ -781,6 +781,34 @@ class AppTest {
     }
 
     @Test
+    fun stepsOfEquations() {
+        val model = start()
+        for (line in listOf("3(x-1)=5x+4", "solve(2x^2=8x+4,x)")) {
+            model.enter(line)
+        }
+        model.enter("sqrt(8)")
+        assertEquals(listOf(true, true, false), model.document.history.map { it.steps })
+        screenshot("steps-buttons")
+
+        compose.runOnUiThread { model.showSteps(model.document.history[0].id) }
+        waitFor { model.steps != null }
+        compose.onNodeWithText("Subtract 5x from both sides").assertExists()
+        compose.onNodeWithText("Check: for x = −7/2, both sides are −27/2").assertExists()
+        screenshot("steps-linear")
+        press("Back")
+        for (language in listOf(null, Language.French, Language.German)) {
+            compose.runOnUiThread { model.changeLanguage(language) }
+            compose.runOnUiThread { model.showSteps(model.document.history[1].id) }
+            waitFor { model.steps != null }
+            screenshot("steps-${language?.code ?: "quadratic"}")
+        }
+        // Another language closes them, because they were written in the old one.
+        compose.runOnUiThread { model.changeLanguage(null) }
+        assertEquals(null, model.steps)
+        compose.onNodeWithContentDescription("Clear history").assertExists()
+    }
+
+    @Test
     fun finance() {
         val model = start()
         press("Data")

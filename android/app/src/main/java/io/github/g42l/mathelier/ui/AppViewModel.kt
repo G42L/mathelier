@@ -48,6 +48,7 @@ import io.github.g42l.mathelier.core.SurfacePoint
 import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.core.View3
 import io.github.g42l.mathelier.core.Words
+import io.github.g42l.mathelier.core.Worked
 import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.python.PythonClient
@@ -207,6 +208,8 @@ class AppViewModel @JvmOverloads constructor(
         private set
     var showStatistics by mutableStateOf(false)
     var showFinance by mutableStateOf(false)
+    /** The solved equation on the screen, if any. */
+    var steps by mutableStateOf<Worked?>(null)
     var loan by mutableStateOf(Plan.Loan)
     var savings by mutableStateOf(Plan.Savings)
     /** The column whose name and formula are being edited. */
@@ -321,6 +324,25 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun stop() = cas.stop()
+
+    /** Opens the steps of a calculation once the CAS has checked them. */
+    fun showSteps(id: Long) {
+        if (running) return
+        running = true
+        inputError = null
+        viewModelScope.launch {
+            val opened = generation
+            try {
+                val request = core.prepareSteps(id)
+                val result = cas.evaluate(request.setup, request.input)
+                if (opened == generation) steps = core.steps(id, result)
+            } catch (e: CoreException) {
+                inputError = e.message
+            } finally {
+                running = false
+            }
+        }
+    }
 
     fun setLive(id: Long, live: Boolean) = change { core.setLive(id, live) }
 
@@ -1019,6 +1041,7 @@ class AppViewModel @JvmOverloads constructor(
         if (wantedLanguage() == language) return
         loadWords()
         geometry = core.geometry()
+        steps = null
         inputError = null
         graphError = null
         changed()
@@ -1124,6 +1147,7 @@ class AppViewModel @JvmOverloads constructor(
         editedColumn = null
         showStatistics = false
         showFinance = false
+        steps = null
         surfacePoint = null
         selected = At(0, 0)
         for (field in Field.entries) core.edit(field, Edit.Clear)
