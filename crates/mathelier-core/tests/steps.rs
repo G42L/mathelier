@@ -152,3 +152,114 @@ fn many_equations() {
     println!("{with} with steps, without: {without:#?}");
     assert!(with > 660);
 }
+
+#[test]
+fn derivatives_have_checked_steps() {
+    let mut s = Session::default();
+    for (input, expected) in [
+        ("diff(x^2*sin(3x),x)", "2*x*sin(3*x)+3*x^2*cos(3*x)"),
+        ("diff(sin(x)/x,x)", "(x*cos(x)-sin(x))/x^2"),
+        ("diff(sqrt(1+x^2),x)", "x/sqrt(1+x^2)"),
+        ("diff(tan(x)^2,x)", ""),
+        ("diff(1/cos(x),x)", ""),
+        ("diff(e^(2t)*cos(t),t)", ""),
+        ("diff(2^x,x)", "ln(2)*2^x"),
+        ("diff(x^x,x)", ""),
+        ("diff(log10(x)+log(x),x)", ""),
+        ("diff(0.5x^2-1.5x,x)", "x-1.5"),
+        ("diff(ln(sqrt(x)+1),x)", ""),
+        ("diff(asin(2x)+acos(x)+atan(x^2),x)", ""),
+        ("diff(sinh(x)*cosh(x)-tanh(x),x)", ""),
+        ("diff(cot(x),x)", ""),
+        ("diff(x(x+1),x)", "2*x+1"),
+        ("diff((x+1)^2*(x-1)^3,x)", ""),
+        ("diff(a*x^n,x)", ""),
+        ("diff(x^(-1/2)+x^(2/3),x)", ""),
+        ("diff(exp(sin(x^2)),x)", ""),
+        ("diff((x^2+1)/(x^2-1),x)", ""),
+        ("diff(sin(x)^2+cos(x)^2,x)", ""),
+        ("diff(-(x+1)/2,x)", ""),
+        ("diff(pi*x^2/4,x)", ""),
+        ("diff(1/(x*ln(x)),x)", ""),
+    ] {
+        let found = steps(&mut s, input).unwrap_or_else(|| panic!("no steps for {input}"));
+        println!("{input}");
+        for step in found["steps"].as_array().unwrap() {
+            let lines: Vec<String> = step["lines"].as_array().unwrap().iter().map(|l| {
+                let row = try_pretty(l.as_str().unwrap()).unwrap_or_else(|| panic!("{l}"));
+                mathelier_core::math::linear(&row).unwrap()
+            }).collect();
+            println!("   {}  |  {}", step["text"].as_str().unwrap(), lines.join("  ;  "));
+        }
+        println!("   = {}", answers(&found)[0]);
+        if !expected.is_empty() {
+            assert_eq!(answers(&found), [expected], "{input}");
+        }
+    }
+    for line in ["f(x):=x^2+1", "k:=3", "g(x):=sin(k*x)"] {
+        submit(&mut s, line, giac);
+    }
+    let found = steps(&mut s, "diff(f(x)*g(x),x)").unwrap();
+    assert_eq!(found["steps"][0]["lines"][0], "diff((x^2+1)*sin(3*x),x)");
+    submit(&mut s, "x:=2", giac);
+    assert!(steps(&mut s, "diff(x^2,x)").is_none());
+}
+
+/// Random functions, some three rules deep.
+#[test]
+fn many_derivatives() {
+    let mut seed = 11u64;
+    let mut next = move |n: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % n
+    };
+    fn build(next: &mut dyn FnMut(u64) -> u64, depth: u32) -> String {
+        if depth == 0 {
+            let (a, b) = (next(5) + 2, next(4) + 2);
+            return match next(6) {
+                0 => "x".into(),
+                1 => format!("{a}*x"),
+                2 => format!("x^{b}"),
+                3 => format!("({a}*x-{b})"),
+                4 => format!("(x^2+{a})"),
+                _ => format!("{a}"),
+            };
+        }
+        let a = build(next, depth - 1);
+        let b = build(next, depth - 1);
+        match next(11) {
+            0 => format!("({a}+{b})"),
+            1 => format!("({a}-{b})"),
+            2 | 3 => format!("({a}*{b})"),
+            4 => format!("({a})/({b})"),
+            5 => format!("({a})^{}", next(3) + 2),
+            6 => format!("sin({a})"),
+            7 => format!("e^({a})"),
+            8 => format!("ln({a})"),
+            9 => format!("sqrt({a})"),
+            _ => format!("cos({a})"),
+        }
+    }
+    let mut s = Session::default();
+    let (mut with, mut without, mut refused, mut slowest) = (0, Vec::new(), Vec::new(), Duration::ZERO);
+    for k in 0..400 {
+        let input = format!("diff({},x)", build(&mut next, 1 + k % 3));
+        submit(&mut s, &input, giac);
+        let entry = s.document.history.last().unwrap();
+        let Some(worked) = s.document.steps(entry) else {
+            without.push(input);
+            continue;
+        };
+        let start = std::time::Instant::now();
+        let result = giac(entry.setup(), &worked.request());
+        slowest = slowest.max(start.elapsed());
+        match result {
+            Ok(v) if worked.passes(&v.exact) => with += 1,
+            other => refused.push(format!("{input}\n     {}\n     {other:?}", worked.request())),
+        }
+    }
+    println!("{with} with steps, slowest {slowest:?}\nwithout {}: {without:#?}", without.len());
+    println!("refused {}:", refused.len());
+    refused.iter().for_each(|r| println!("{}", &r[..r.len().min(1500)]));
+    assert!(with > 300);
+}

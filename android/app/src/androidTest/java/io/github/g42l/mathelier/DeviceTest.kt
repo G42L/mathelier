@@ -167,6 +167,11 @@ class DeviceTest {
         compose.waitUntil(30_000) { onMain { model.steps != null } }
         assertEquals(listOf("x=-2", "x=3"), onMain { model.steps!!.answers.map { it.first } })
         screenshot("device-steps")
+        onMain { model.steps = null }
+        calculate("diff(x*ln(x),x)")
+        onMain { model.showSteps(model.document.history.last().id) }
+        compose.waitUntil(30_000) { onMain { model.steps != null } }
+        assertEquals("ln(x)+1", onMain { model.steps!!.answers.single().first })
         onMain {
             model.steps = null
             model.openScreen(Screen.Data)

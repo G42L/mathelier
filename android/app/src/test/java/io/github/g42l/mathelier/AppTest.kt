@@ -809,6 +809,27 @@ class AppTest {
     }
 
     @Test
+    fun stepsOfDerivatives() {
+        val model = start()
+        for (line in listOf("diff(x^2*sin(3x),x)", "diff(x/sqrt(1+x^2),x)", "diff(x^3-5x+2,x)", "diff(abs(x),x)")) {
+            model.enter(line)
+        }
+        val history = model.document.history
+        assertEquals(listOf(true, true, true, false), history.map { it.steps })
+        for ((i, name) in listOf("product", "quotient", "sum").withIndex()) {
+            compose.runOnUiThread { model.showSteps(history[i].id) }
+            waitFor { model.steps != null }
+            screenshot("derivative-$name")
+            press("Back")
+        }
+        compose.runOnUiThread { model.changeLanguage(Language.French) }
+        compose.runOnUiThread { model.showSteps(history[0].id) }
+        waitFor { model.steps != null }
+        compose.onNodeWithText("Dérivée").assertExists()
+        screenshot("derivative-fr")
+    }
+
+    @Test
     fun finance() {
         val model = start()
         press("Data")

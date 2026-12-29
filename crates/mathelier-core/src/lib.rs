@@ -3,6 +3,7 @@ pub mod words;
 pub mod analysis;
 pub mod chance;
 pub mod curves;
+mod derive;
 pub mod document;
 pub mod editor;
 pub mod eval;

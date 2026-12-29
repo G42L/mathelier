@@ -698,7 +698,7 @@ impl Document {
     /// How to get to a result, if it is one of the equations that have steps.
     pub fn steps(&self, entry: &Entry) -> Option<Worked> {
         let Outcome::Value { exact, .. } = &entry.outcome else { return None };
-        let worked = work_out(&entry.input, &entry.setup)?;
+        let worked = work_out(&entry.input, &entry.setup, exact)?;
         // Compared with the answer that is on the screen already.
         let value = |text: &str| {
             let f = compile(text, &Definitions::new()).ok()?;

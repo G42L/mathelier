@@ -1,10 +1,12 @@
-//! How to solve an equation, step by step as on paper.
+//! How to solve an equation, step by step as on paper. For derivatives, see
+//! [`crate::derive`].
 //!
 //! The steps are worked out here with exact fractions. They come with
 //! `checks`: expressions about every line shown, which the CAS has to find
 //! equal to zero, starting from the equation as it was typed. What isn't
 //! understood or doesn't pass gets no steps at all.
 
+use crate::derive::derive;
 use crate::document::{format_number, split_items};
 use crate::eval::is_reserved;
 use crate::parse::{names, number_length, parse, Ast, Op};
@@ -51,27 +53,29 @@ pub struct Worked {
 enum Found {
     Everything,
     Numbers(Vec<f64>),
+    /// Something else, compared by one of the checks.
+    Checked,
 }
 
 // Fractions
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Rat {
-    n: i128,
+pub(crate) struct Rat {
+    pub n: i128,
     /// Positive, without common factors.
-    d: i128,
+    pub d: i128,
 }
 
 fn gcd(a: i128, b: i128) -> i128 {
     if b == 0 { a.abs() } else { gcd(b, a % b) }
 }
 
-const ZERO: Rat = Rat { n: 0, d: 1 };
-const ONE: Rat = Rat { n: 1, d: 1 };
+pub(crate) const ZERO: Rat = Rat { n: 0, d: 1 };
+pub(crate) const ONE: Rat = Rat { n: 1, d: 1 };
 
 /// All of these are `None` if the numbers get too large.
 impl Rat {
-    fn new(n: i128, d: i128) -> Option<Rat> {
+    pub fn new(n: i128, d: i128) -> Option<Rat> {
         if d == 0 {
             return None;
         }
@@ -80,12 +84,12 @@ impl Rat {
         (r.n.abs() <= MAX_NUMBER * MAX_NUMBER && r.d <= MAX_NUMBER * MAX_NUMBER).then_some(r)
     }
 
-    fn whole(n: i128) -> Rat {
+    pub fn whole(n: i128) -> Rat {
         Rat { n, d: 1 }
     }
 
     /// The number that was typed, such as 1/10 for `0.1`.
-    fn typed(v: f64) -> Option<Rat> {
+    pub fn typed(v: f64) -> Option<Rat> {
         let text = format!("{v}");
         let (whole, part) = text.split_once('.').unwrap_or((&text, ""));
         if whole.len() + part.len() > 15 {
@@ -94,33 +98,33 @@ impl Rat {
         Rat::new(format!("{whole}{part}").parse().ok()?, 10i128.pow(part.len() as u32))
     }
 
-    fn add(self, o: Rat) -> Option<Rat> {
+    pub fn add(self, o: Rat) -> Option<Rat> {
         let n = self.n.checked_mul(o.d)?.checked_add(o.n.checked_mul(self.d)?)?;
         Rat::new(n, self.d.checked_mul(o.d)?)
     }
 
-    fn mul(self, o: Rat) -> Option<Rat> {
+    pub fn mul(self, o: Rat) -> Option<Rat> {
         Rat::new(self.n.checked_mul(o.n)?, self.d.checked_mul(o.d)?)
     }
 
-    fn div(self, o: Rat) -> Option<Rat> {
+    pub fn div(self, o: Rat) -> Option<Rat> {
         Rat::new(self.n.checked_mul(o.d)?, self.d.checked_mul(o.n)?)
     }
 
-    fn neg(self) -> Rat {
+    pub fn neg(self) -> Rat {
         Rat { n: -self.n, ..self }
     }
 
-    fn abs(self) -> Rat {
+    pub fn abs(self) -> Rat {
         Rat { n: self.n.abs(), ..self }
     }
 
-    fn value(self) -> f64 {
+    pub fn value(self) -> f64 {
         self.n as f64 / self.d as f64
     }
 
     /// `1.25`, if it ends after a few decimals.
-    fn decimal(self) -> Option<String> {
+    pub fn decimal(self) -> Option<String> {
         (0..=8).find(|k| 10i128.pow(*k) % self.d == 0).map(|k| {
             let all = self.n.abs() * (10i128.pow(k) / self.d);
             let sign = if self.n < 0 { "-" } else { "" };
@@ -132,7 +136,7 @@ impl Rat {
         })
     }
 
-    fn text(self, decimals: bool) -> String {
+    pub fn text(self, decimals: bool) -> String {
         match self.decimal().filter(|_| decimals) {
             Some(text) => text,
             None if self.d == 1 => self.n.to_string(),
@@ -347,9 +351,9 @@ impl Root {
 // Reading the equation
 
 /// What the names in the equation stand for.
-type Known = BTreeMap<String, (Vec<String>, Ast)>;
+pub(crate) type Known = BTreeMap<String, (Vec<String>, Ast)>;
 
-fn known(setup: &[String]) -> Known {
+pub(crate) fn known(setup: &[String]) -> Known {
     let read = |line: &String| {
         let (left, body) = line.split_once(":=")?;
         let (name, params) = match left.split_once('(') {
@@ -516,6 +520,16 @@ fn names_of<'a>(ast: &'a Ast, out: &mut Vec<&'a str>) {
             args.iter().for_each(|a| names_of(a, out));
         }
     }
+}
+
+/// Whether no definition hides an `x`; a parameter of that name is fine.
+pub(crate) fn without_values_of(x: &str, known: &Known) -> bool {
+    !known.contains_key(x)
+        && known.values().all(|(params, body)| {
+            let mut inside = Vec::new();
+            names_of(body, &mut inside);
+            !inside.contains(&x) || params.iter().any(|p| p == x)
+        })
 }
 
 /// Splits `2x+3=7`; without `=`, the right side is 0.
@@ -792,11 +806,17 @@ impl Solver<'_> {
     }
 }
 
-/// Steps for `solve(2x+3=7,x)` or `2x+3=7`, calculated after `setup`.
-pub fn work_out(input: &str, setup: &[String]) -> Option<Worked> {
+/// Steps for a line of the calculator that was calculated after `setup` with
+/// the result `exact`.
+pub fn work_out(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
     if input.len() > MAX_BYTES {
         return None;
     }
+    derive(input, setup, exact).or_else(|| equation(input, setup))
+}
+
+/// Steps for `solve(2x+3=7,x)` or `2x+3=7`.
+fn equation(input: &str, setup: &[String]) -> Option<Worked> {
     let inner = input.trim().strip_prefix("solve(").and_then(|t| t.strip_suffix(')'));
     let (equation, unknown) = match inner {
         None if input.contains('=') => (input.trim(), None),
@@ -827,13 +847,8 @@ pub fn work_out(input: &str, setup: &[String]) -> Option<Worked> {
     if is_reserved(x) || known.contains_key(x) || names(x) != [x] {
         return None;
     }
-    // A function's parameter called like the unknown is fine, its value isn't.
     let filled_in = used.iter().any(|n| known.contains_key(*n));
-    if known.values().any(|(params, body)| {
-        let mut inside = Vec::new();
-        names_of(body, &mut inside);
-        inside.iter().any(|n| *n == x) && !params.iter().any(|p| p == x)
-    }) {
+    if !without_values_of(x, &known) {
         return None;
     }
 
@@ -968,14 +983,24 @@ fn without_decimals(text: &str) -> String {
 }
 
 impl Worked {
+    pub(crate) fn derivative(equation: String, steps: Vec<Step>, answer: Answer, checks: Vec<String>) -> Worked {
+        Worked { equation, steps, conclusion: tr!("Derivative"), answers: vec![answer], checks, found: Found::Checked }
+    }
+
     /// What to calculate before the checks.
     pub fn setup(setup: &[String]) -> Vec<String> {
         setup.iter().map(|line| without_decimals(line)).collect()
     }
 
     /// One expression that is a list of zeros if every line is right.
+    /// `simplify` knows more than `normal`, but can take forever.
     pub fn request(&self) -> String {
-        let all: Vec<String> = self.checks.iter().map(|c| format!("normal({})", without_decimals(c))).collect();
+        let all: Vec<String> = self
+            .checks
+            .iter()
+            .map(|c| without_decimals(c))
+            .map(|c| format!("when(normal({c})==0,0,simplify({c}))"))
+            .collect();
         format!("[{}]", all.join(","))
     }
 
@@ -1000,6 +1025,7 @@ impl Worked {
                 ours.len() == theirs.len()
                     && ours.iter().zip(&theirs).all(|(a, b)| (a - b).abs() <= 1e-7 * (1.0 + a.abs()))
             }
+            (Found::Checked, _) => true,
             _ => false,
         }
     }
@@ -1010,7 +1036,7 @@ mod tests {
     use super::*;
 
     fn lines(input: &str) -> Vec<String> {
-        let w = work_out(input, &[]).unwrap_or_else(|| panic!("no steps for {input}"));
+        let w = equation(input, &[]).unwrap_or_else(|| panic!("no steps for {input}"));
         let mut all: Vec<String> =
             w.steps.iter().map(|s| format!("{} | {}", s.text, s.lines.join(" ; "))).collect();
         all.push(w.conclusion);
@@ -1074,7 +1100,7 @@ mod tests {
             "solve(x^2>4,x)", "solve([x+y=2,x-y=0],[x,y])", "solve(pi*x=2,x)", "1=1", "solve(2*x=3,2)", "solve(,x)",
             "solve(x^2=1,x,1)", "2x=_(km)", "solve(9e30*x=1,x)", "solve(x^(1/2)=2,x)", "x/0=1", "0^0*x=x",
         ] {
-            assert_eq!(work_out(input, &[]), None, "{input}");
+            assert_eq!(equation(input, &[]), None, "{input}");
         }
     }
 
