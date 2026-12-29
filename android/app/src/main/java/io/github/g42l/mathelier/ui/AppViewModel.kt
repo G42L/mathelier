@@ -94,6 +94,7 @@ class AppViewModel @JvmOverloads constructor(
     var textMode by mutableStateOf(settings.getBoolean(TEXT_MODE, false))
         private set
     var keypadOpen by mutableStateOf(true)
+    var keypadPage by mutableStateOf(KeypadPage.Numbers)
 
     // Settings
     var showSettings by mutableStateOf(false)
@@ -125,7 +126,9 @@ class AppViewModel @JvmOverloads constructor(
     /** What is being typed below the graph. */
     var curveKind by mutableStateOf(CurveKind.Function)
     /** The graph on the screen, in pixels. */
-    var graphSize = IntSize.Zero
+    // Also after a restart, in case the phone was turned in the meantime.
+    var graphSize = savedSize(GRAPH_SIZE)
+    var geometrySize = savedSize(GEOMETRY_SIZE)
 
     // 3D graphs
     /** The Graphs screen shows surfaces instead of curves. */
@@ -446,6 +449,7 @@ class AppViewModel @JvmOverloads constructor(
         if (tab == Screen.Data && target != Screen.Data) storeCell()
         tab = target
         keypadOpen = target == Screen.Calculator
+        keypadPage = KeypadPage.Numbers
     }
 
     /** Returns the new solution's number, or null if there are too many. */
@@ -914,6 +918,15 @@ class AppViewModel @JvmOverloads constructor(
     fun save() {
         if (tab == Screen.Data) storeCell()
         write(file, core.save())
+        settings.edit()
+            .putString(GRAPH_SIZE, "${graphSize.width} ${graphSize.height}")
+            .putString(GEOMETRY_SIZE, "${geometrySize.width} ${geometrySize.height}")
+            .apply()
+    }
+
+    private fun savedSize(name: String): IntSize {
+        val numbers = settings.getString(name, null).orEmpty().split(' ').mapNotNull(String::toIntOrNull)
+        return if (numbers.size == 2 && numbers.all { it > 0 }) IntSize(numbers[0], numbers[1]) else IntSize.Zero
     }
 
     private fun write(file: AtomicFile, text: String): Boolean {
@@ -1062,6 +1075,8 @@ class AppViewModel @JvmOverloads constructor(
 
     private companion object {
         const val TEXT_MODE = "text_mode"
+private const val GRAPH_SIZE = "graph_size"
+private const val GEOMETRY_SIZE = "geometry_size"
         const val LOOK = "look"
         const val MAX_FILE = 20_000_000
         const val SCRIPT = "script"

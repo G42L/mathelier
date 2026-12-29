@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -60,19 +61,35 @@ private val NumberWidth = 44.dp
 fun DataScreen(model: AppViewModel) {
     if (model.showStatistics) {
         BackHandler { model.showStatistics = false }
-        StatisticsScreen(model)
+        Centered { StatisticsScreen(model) }
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        TableTools(model)
-        Grid(model, Modifier.weight(1f))
-        model.tableError?.let {
-            Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+    if (LocalFrame.current.wide) {
+        Beside(
+            side = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TableTools(model)
+                    TableEntry(model)
+                }
+            },
+        ) { Grid(model, Modifier.weight(1f)) }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            TableTools(model)
+            Grid(model, Modifier.weight(1f))
+            TableEntry(model)
         }
-        when (val column = model.editedColumn) {
-            null -> CellEntry(model)
-            else -> ColumnPanel(column, model)
-        }
+    }
+}
+
+@Composable
+private fun TableEntry(model: AppViewModel) {
+    model.tableError?.let {
+        Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+    }
+    when (val column = model.editedColumn) {
+        null -> CellEntry(model)
+        else -> ColumnPanel(column, model)
     }
 }
 
@@ -115,7 +132,8 @@ private fun Grid(model: AppViewModel, modifier: Modifier) {
     val table = model.table
     val selected = model.selected
     // Always some empty space to grow into.
-    val columns = maxOf(table.size + 2, selected.column + 2, 4).coerceAtMost(MAX_COLUMNS)
+    val fitting = (LocalFrame.current.width / CellWidth).toInt() + 1
+    val columns = maxOf(table.size + 2, selected.column + 2, fitting).coerceAtMost(MAX_COLUMNS)
     val rows = maxOf((table.maxOfOrNull { it.cells.size } ?: 0) + 20, selected.row + 20).coerceAtMost(MAX_ROWS)
     val across = rememberScrollState()
     val list = rememberLazyListState()

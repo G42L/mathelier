@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -59,7 +62,17 @@ fun CalculatorScreen(model: AppViewModel) {
         if (history.isNotEmpty()) list.animateScrollToItem(history.size)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val wide = LocalFrame.current.wide
+    val keypad: @Composable () -> Unit = { FieldKeypad(model, Field.Calculator) }
+    Beside(side = if (wide && model.keypadOpen && !model.textMode) keypad else null) {
+        Work(model, list, onClear = { confirming = true })
+    }
+}
+
+@Composable
+private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () -> Unit) {
+    val history = model.document.history
+    Column(Modifier.weight(1f).fillMaxHeight()) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = list,
@@ -69,7 +82,7 @@ fun CalculatorScreen(model: AppViewModel) {
             item {
                 if (history.isEmpty()) Help()
                 else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconAction(MathelierIcons.Delete, "Clear history", onClick = { confirming = true })
+                    IconAction(MathelierIcons.Delete, "Clear history", onClick = onClear)
                 }
             }
             items(history, key = { it.id }) { HistoryItem(it, model) }

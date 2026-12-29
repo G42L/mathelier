@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,53 +77,77 @@ private val GeometryTool.icon: ImageVector
 
 @Composable
 fun GeometryScreen(model: AppViewModel) {
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            GeometryCanvas(model)
-            Row(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
-            ) {
-                IconAction(MathelierIcons.Undo, "Undo", onClick = model::undoGeometry)
-                IconAction(
-                    MathelierIcons.Recenter,
-                    "Reset view",
-                    onClick = {
-                        val v = model.geometry.view
-                        val half = 10 * v.height / v.width
-                        model.changeGeometryView(GraphView(-10.0, 10.0, -half, half))
-                    },
-                )
-                IconAction(MathelierIcons.Close, "Clear all", onClick = model::clearGeometry)
+    if (LocalFrame.current.wide) {
+        Beside(side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, 3) } }, sideWidth = 176.dp) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Drawing(model, Modifier.weight(1f))
+                Hint(model)
             }
         }
-        val error = model.geometryError
-        Text(
-            "${model.geometryTool.label}: ${error ?: model.geometry.hint}",
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-        Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
-            for (row in GeometryTool.entries.chunked(7)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    for (tool in row) {
-                        val chosen = tool == model.geometryTool
-                        Box(
-                            Modifier
-                                .background(
-                                    if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .semantics { selected = chosen },
-                        ) {
-                            IconAction(tool.icon, tool.label, onClick = { model.chooseTool(tool) })
-                        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Drawing(model, Modifier.weight(1f))
+            Hint(model)
+            ToolGrid(model, 7)
+        }
+    }
+}
+
+@Composable
+private fun Drawing(model: AppViewModel, modifier: Modifier) {
+    Box(modifier.fillMaxWidth()) {
+        GeometryCanvas(model)
+        Row(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+        ) {
+            IconAction(MathelierIcons.Undo, "Undo", onClick = model::undoGeometry)
+            IconAction(
+                MathelierIcons.Recenter,
+                "Reset view",
+                onClick = {
+                    val v = model.geometry.view
+                    val half = 10 * v.height / v.width
+                    model.changeGeometryView(GraphView(-10.0, 10.0, -half, half))
+                },
+            )
+            IconAction(MathelierIcons.Close, "Clear all", onClick = model::clearGeometry)
+        }
+    }
+}
+
+@Composable
+private fun Hint(model: AppViewModel) {
+    val error = model.geometryError
+    Text(
+        "${model.geometryTool.label}: ${error ?: model.geometry.hint}",
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+@Composable
+private fun ToolGrid(model: AppViewModel, columns: Int) {
+    Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
+        for (row in GeometryTool.entries.chunked(columns)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (tool in row) {
+                    val chosen = tool == model.geometryTool
+                    Box(
+                        Modifier
+                            .background(
+                                if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                RoundedCornerShape(12.dp),
+                            )
+                            .semantics { selected = chosen },
+                    ) {
+                        IconAction(tool.icon, tool.label, onClick = { model.chooseTool(tool) })
                     }
-                    // Keeps the columns of a shorter row in line.
-                    repeat(7 - row.size) { Box(Modifier.padding(24.dp)) }
                 }
+                // Keeps the columns of a shorter row in line.
+                repeat(columns - row.size) { Box(Modifier.padding(24.dp)) }
             }
         }
     }
@@ -159,7 +187,8 @@ private fun GeometryCanvas(model: AppViewModel) {
             .onSizeChanged { size ->
                 if (size.width > 0 && size.height > 0) {
                     // Equal units both ways, so circles are round.
-                    val v = model.geometry.view
+                    val v = resized(model.geometry.view, model.geometrySize, size)
+                    model.geometrySize = size
                     val half = v.width / 2 * size.height / size.width
                     val middle = (v.ymin + v.ymax) / 2
                     val width = size.width / density.density

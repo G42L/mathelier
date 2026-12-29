@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.GraphView
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
 
 /** Converts between the plane and pixels. */
@@ -80,7 +81,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             .clipToBounds()
             .onSizeChanged { new ->
                 if (new.width > 0 && new.height > 0) {
-                    model.changeView(resized(model.view, size, new))
+                    model.changeView(resized(model.view, model.graphSize, new))
                     size = new
                     model.graphSize = new
                 }
@@ -146,15 +147,27 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** Keeps the same units per pixel; the first time, makes both axes equal. */
-private fun resized(view: GraphView, old: IntSize, new: IntSize): GraphView {
+/**
+ * Keeps the shape of things when the space for them changes; the first time,
+ * makes both axes equal. Turning the phone and turning it back changes nothing.
+ */
+internal fun resized(view: GraphView, old: IntSize, new: IntSize): GraphView {
     val isNew = view == GraphView(-10.0, 10.0, -10.0, 10.0)
     if (old == IntSize.Zero && !isNew) return view
-    val oldRatio = if (old == IntSize.Zero) 1.0 else old.height.toDouble() / old.width
-    val scale = new.height.toDouble() / new.width / oldRatio
-    val center = (view.ymin + view.ymax) / 2
-    val half = view.height / 2 * scale
-    return view.copy(ymin = center - half, ymax = center + half)
+    val ratio = new.height.toDouble() / new.width
+    val (x, y) = when {
+        isNew -> 1.0 to ratio
+        new.width == old.width -> 1.0 to new.height.toDouble() / old.height
+        new.height == old.height -> new.width.toDouble() / old.width to 1.0
+        else -> sqrt(ratio * old.width / old.height).let { 1 / it to it }
+    }
+    val across = view.width / 2 * x
+    val up = view.height / 2 * y
+    val cx = (view.xmin + view.xmax) / 2
+    val cy = (view.ymin + view.ymax) / 2
+    return GraphView(
+        if (x == 1.0) view.xmin else cx - across, if (x == 1.0) view.xmax else cx + across, cy - up, cy + up,
+    )
 }
 
 private class CurveShape(

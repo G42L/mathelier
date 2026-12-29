@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import io.github.g42l.mathelier.cas.Cas
@@ -52,6 +53,7 @@ import io.github.g42l.mathelier.ui.Token
 import io.github.g42l.mathelier.ui.afterTyping
 import io.github.g42l.mathelier.ui.insert
 import io.github.g42l.mathelier.ui.pythonTokens
+import io.github.g42l.mathelier.ui.resized
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -298,6 +300,96 @@ class AppTest {
         compose.onNodeWithText("Exact formula").performScrollTo().performClick()
         waitFor { !model.running && model.document.history.isNotEmpty() }
         assertEquals("-10*(1/2)^n+6", model.lastValue())
+    }
+
+    /** Uses every screen in a wide frame, where things are beside each other. */
+    private fun wideScreens(name: String) {
+        val model = start()
+        press("Page [ ]", "Matrix, 2 by 2", "Page 123", "1", "Right", "2", "Right", "3", "Right", "4", "Enter")
+        waitFor { !model.running && model.document.history.isNotEmpty() }
+        model.enter("a:=2")
+        model.enter("diff(sqrt(x)/(x+1),x)")
+        press("Page f(x)", "Integral")
+        // The lowest key is on the screen.
+        compose.onNodeWithContentDescription("Infinity").assertIsDisplayed()
+        screenshot("$name-calculator")
+
+        press("Graphs")
+        compose.runOnUiThread {
+            assertTrue(model.addPlot("a*sin(x)"))
+            assertTrue(model.addPlot("x^2/9-3"))
+            model.toggleFeatures(FeatureKind.Intersections)
+        }
+        screenshot("$name-graphs")
+        compose.onNodeWithContentDescription("y =").performClick()
+        press("x", "Power", "3")
+        val view = model.view
+        compose.onNodeWithContentDescription("Curves y = f(x)").assertIsDisplayed()
+        screenshot("$name-graph-keypad")
+        press("Enter", "Hide keypad")
+        assertEquals("the graph keeps its size", view, model.view)
+
+        press("Geometry")
+        compose.onNodeWithContentDescription("Angle").assertExists()
+        screenshot("$name-geometry")
+
+        compose.runOnUiThread { model.openScreen(Screen.Data) }
+        compose.runOnUiThread { model.paste("1\t2.1\n2\t3.9\n3\t6.2\n4\t8.1") }
+        screenshot("$name-table")
+        compose.onNodeWithText("Statistics").performClick()
+        screenshot("$name-statistics")
+
+        press("Python")
+        screenshot("$name-python")
+        press("Settings")
+        compose.onNodeWithText("Radians").assertIsDisplayed()
+        screenshot("$name-settings")
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w891dp-h411dp-xhdpi")
+    fun phoneOnItsSide() = wideScreens("landscape")
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w1280dp-h800dp-mdpi")
+    fun tablet() = wideScreens("tablet")
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w640dp-h360dp-xhdpi")
+    fun smallPhoneOnItsSide() = wideScreens("small")
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w800dp-h1280dp-mdpi")
+    fun uprightTablet() {
+        val model = start()
+        model.enter("diff(sqrt(x)/(x+1),x)")
+        screenshot("upright-calculator")
+        compose.runOnUiThread {
+            model.openScreen(Screen.Graphs)
+            model.addPlot("x^2/9-3")
+        }
+        screenshot("upright-graphs")
+        press("Geometry")
+        screenshot("upright-geometry")
+    }
+
+    @Test
+    fun turningThePhoneAndBack() {
+        val upright = IntSize(1080, 1700)
+        val onItsSide = IntSize(1300, 700)
+        val first = resized(GraphView(-10.0, 10.0, -10.0, 10.0), IntSize.Zero, upright)
+        fun unit(view: GraphView, size: IntSize) = (view.width / size.width) / (view.height / size.height)
+        assertEquals(1.0, unit(first, upright), 1e-9)
+        val moved = first.copy(xmin = first.xmin + 3, xmax = first.xmax + 3)
+        val turned = resized(moved, upright, onItsSide)
+        assertEquals("circles stay round", 1.0, unit(turned, onItsSide), 1e-9)
+        val back = resized(turned, onItsSide, upright)
+        assertEquals(moved.xmin, back.xmin, 1e-9)
+        assertEquals(moved.ymax, back.ymax, 1e-9)
+        // The keypad only changes the height.
+        val shorter = resized(moved, upright, IntSize(1080, 900))
+        assertEquals(moved.xmin, shorter.xmin, 0.0)
+        assertEquals(1.0, unit(shorter, IntSize(1080, 900)), 1e-9)
     }
 
     @Test

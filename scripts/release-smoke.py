@@ -80,6 +80,17 @@ def main():
     tap("Calculator")
     wait_for("Angles in degrees")
     print("the settings work")
+    # Turning the phone makes Android build the whole screen again.
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+    for rotation in ("1", "0"):
+        adb("shell", "settings", "put", "system", "user_rotation", rotation)
+        time.sleep(3)
+        wait_for("56")
+        tap("9")
+    found = [name for name, _ in screen()]
+    if not any("99" in name for name in found):
+        sys.exit(f"the formula didn't survive turning the phone, only {found}")
+    print("turning the phone works")
     crashes = [line for line in adb("logcat", "-d").splitlines() if "FATAL" in line]
     if crashes:
         sys.exit("\n".join(crashes))

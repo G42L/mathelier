@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -18,10 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +39,11 @@ import io.github.g42l.mathelier.core.MathBox
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.math.MathText
 
-private enum class Page(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km"), Matrices("[ ]") }
+enum class KeypadPage(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km"), Matrices("[ ]") }
+
+/** How high keys are, which depends on the space. */
+val LocalKeyHeight = compositionLocalOf { 46.dp }
+private const val USUAL = 0
 
 /** A key that shows either text or a small formula. */
 private class Key(val label: String, val name: String, val edit: Edit, val formula: MathRow? = null)
@@ -140,6 +145,8 @@ private val SymbolNames = mapOf("<" to "Less than", ">" to "Greater than")
 
 @Composable
 fun Keypad(
+    page: KeypadPage,
+    onPage: (KeypadPage) -> Unit,
     onEdit: (Edit) -> Unit,
     onEnter: () -> Unit,
     onText: () -> Unit,
@@ -149,7 +156,6 @@ fun Keypad(
     /** Keys on the first page, by name, that have to make room for others. */
     replaced: Map<String, String> = emptyMap(),
 ) {
-    var page by rememberSaveable { mutableStateOf(Page.Numbers) }
     var shift by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     val plain = MaterialTheme.colorScheme.surfaceVariant
@@ -162,14 +168,14 @@ fun Keypad(
         }
     }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         // At the top, so that no key moves under the finger.
         if (matrix != null) MatrixRow(matrix, onEdit)
         KeyRow {
-            for (p in Page.entries) {
-                TextKey(p.label, "Page ${p.label}", if (p == page) strong else Color.Transparent, 36) { page = p }
+            for (p in KeypadPage.entries) {
+                TextKey(p.label, "Page ${p.label}", if (p == page) strong else Color.Transparent, 36) { onPage(p) }
             }
             IconKey(MathelierIcons.Keyboard, "Type as text", Color.Transparent, 36, onClick = onText)
             IconKey(MathelierIcons.HideKeyboard, "Hide keypad", Color.Transparent, 36, onClick = onHide)
@@ -185,7 +191,7 @@ fun Keypad(
             }
         }
         when (page) {
-            Page.Numbers -> NumberKeys.forEachIndexed { i, keys ->
+            KeypadPage.Numbers -> NumberKeys.forEachIndexed { i, keys ->
                 KeyRow {
                     keys.map { key -> replaced[key.name]?.let(::replacement) ?: key }
                         .forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
@@ -197,13 +203,13 @@ fun Keypad(
                     }
                 }
             }
-            Page.Functions -> FunctionKeys.forEach { keys ->
+            KeypadPage.Functions -> FunctionKeys.forEach { keys ->
                 KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
             }
-            Page.Units -> UnitKeys.forEach { keys ->
+            KeypadPage.Units -> UnitKeys.forEach { keys ->
                 KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
             }
-            Page.Matrices -> {
+            KeypadPage.Matrices -> {
                 KeyRow {
                     for ((rows, columns) in listOf(2 to 2, 3 to 3, 2 to 1, 3 to 1)) {
                         TextKey("$rows×$columns", "Matrix, $rows by $columns", plain) { onEdit(Edit.matrix(rows, columns)) }
@@ -212,7 +218,7 @@ fun Keypad(
                 }
                 MatrixKeys.forEach { keys -> KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } } }
             }
-            Page.Letters -> {
+            KeypadPage.Letters -> {
                 LetterRows.forEachIndexed { i, letters ->
                     KeyRow {
                         if (i == 2) TextKey("⇧", "Shift", if (shift) strong else plain) { shift = !shift }
@@ -302,7 +308,7 @@ private fun RowScope.TextKey(
     label: String,
     name: String,
     color: Color,
-    height: Int = 46,
+    height: Int = USUAL,
     onClick: () -> Unit,
 ) {
     KeyFace(name, color, height, onClick = onClick) {
@@ -315,7 +321,7 @@ private fun RowScope.IconKey(
     icon: ImageVector,
     name: String,
     color: Color,
-    height: Int = 46,
+    height: Int = USUAL,
     ink: Color = MaterialTheme.colorScheme.onSurface,
     longName: String? = null,
     onLong: (() -> Unit)? = null,
@@ -340,7 +346,7 @@ private fun KeyLabel(label: String, ink: Color) {
 private fun RowScope.KeyFace(
     name: String,
     color: Color,
-    height: Int = 46,
+    height: Int = USUAL,
     longName: String? = null,
     onLong: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -349,7 +355,7 @@ private fun RowScope.KeyFace(
     Box(
         Modifier
             .weight(1f)
-            .height(height.dp)
+            .height(if (height == USUAL) LocalKeyHeight.current else height.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(color)
             .combinedClickable(

@@ -2,8 +2,10 @@ package io.github.g42l.mathelier.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,14 +59,34 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
         }
         if (model.textMode) {
             TextButton(onClick = { model.changeTextMode(false) }) { Text("Use the maths keypad") }
-        } else if (model.keypadOpen) {
-            BackHandler { model.keypadOpen = false }
+        } else if (model.keypadOpen && !LocalFrame.current.wide) {
+            FieldKeypad(model, field)
+        }
+    }
+}
+
+/** The keypad for a field. In a wide frame it takes the side. */
+@Composable
+fun FieldKeypad(model: AppViewModel, field: Field) {
+    BackHandler { model.keypadOpen = false }
+    val frame = LocalFrame.current
+    val matrix = model.editor(field).matrix
+    BoxWithConstraints(contentAlignment = Alignment.BottomCenter, modifier = if (frame.wide) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+        // Up to seven rows of keys, below the row with the pages. In a tall
+        // frame, about half of the height is for the keypad.
+        val fixed = 80.dp + if (matrix != null) 41.dp else 0.dp
+        val key =
+            if (frame.wide) ((maxHeight - fixed) / 7).coerceIn(30.dp, 56.dp)
+            else ((frame.height * 0.55f - fixed) / 6).coerceIn(32.dp, if (frame.width < 600.dp) 46.dp else 56.dp)
+        CompositionLocalProvider(LocalKeyHeight provides key) {
             Keypad(
+                page = model.keypadPage,
+                onPage = { model.keypadPage = it },
                 onEdit = { model.press(field, it) },
                 onEnter = { model.enter(field) },
                 onText = { model.changeTextMode(true) },
                 onHide = { model.keypadOpen = false },
-                matrix = model.editor(field).matrix,
+                matrix = matrix,
                 replaced = when {
                     field == Field.Surface -> mapOf("Define" to "y")
                     field != Field.Graph -> emptyMap()
@@ -87,9 +110,11 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
 @Composable
 internal fun keypadFolder(model: AppViewModel): () -> Boolean {
     val focus = LocalFocusManager.current
-    return remember(model, focus) {
+    // In a wide frame the graph keeps its size.
+    val wide = LocalFrame.current.wide
+    return remember(model, focus, wide) {
         {
-            val open = model.keypadOpen && !model.textMode
+            val open = model.keypadOpen && !model.textMode && !wide
             model.keypadOpen = false
             // Closes the system keyboard.
             if (model.textMode) focus.clearFocus()

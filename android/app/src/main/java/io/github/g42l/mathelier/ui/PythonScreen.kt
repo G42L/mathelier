@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,26 +78,30 @@ private val CodeKeyboard = KeyboardOptions(
 fun PythonScreen(model: AppViewModel) {
     val focus = LocalFocusManager.current
     var editing by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        ScriptTools(model, onRun = {
-            focus.clearFocus()
-            model.runScript()
-        })
-        model.scriptError?.let {
-            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
-        }
-        Editor(
-            model,
-            Modifier.weight(1f).onFocusChanged {
-                editing = it.hasFocus
-                // Both don't fit next to the keyboard.
-                if (it.hasFocus) model.showConsole = false
-            },
-        )
-        if (editing) {
-            CodeKeys(model)
-        } else if (model.showConsole) {
-            ConsolePanel(model, Modifier.weight(1.2f))
+    val wide = LocalFrame.current.wide
+    val console: @Composable () -> Unit = { ConsolePanel(model, Modifier.fillMaxSize()) }
+    Beside(side = if (wide && model.showConsole) console else null) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            ScriptTools(model, onRun = {
+                focus.clearFocus()
+                model.runScript()
+            })
+            model.scriptError?.let {
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
+            }
+            Editor(
+                model,
+                Modifier.weight(1f).onFocusChanged {
+                    editing = it.hasFocus
+                    // Both don't fit next to the keyboard.
+                    if (it.hasFocus && !wide) model.showConsole = false
+                },
+            )
+            if (editing) {
+                CodeKeys(model)
+            } else if (model.showConsole && !wide) {
+                ConsolePanel(model, Modifier.weight(1.2f))
+            }
         }
     }
 }

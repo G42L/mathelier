@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -54,45 +55,75 @@ import kotlin.math.abs
 
 @Composable
 fun GraphScreen(model: AppViewModel) {
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (model.solid) SurfaceCanvas(model, Modifier.fillMaxSize()) else GraphCanvas(model, Modifier.fillMaxSize())
-            ViewActions(
-                model,
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
-            )
-        }
-        // The keypad takes the place of the lists.
-        val typing = model.keypadOpen && !model.textMode
-        if (!typing) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                if (!model.solid) {
-                    Tools(model)
-                    Results(model)
-                }
-                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                    val sliders = if (model.solid) model.document.surfaceSliders else model.document.sliders
-                    sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
-                    if (!model.solid) model.document.scatters.forEach { ScatterRow(it, model) }
-                    model.document.plots.filter { it.surface == model.solid }.forEach { PlotRow(it, model) }
-                }
+    val typing = model.keypadOpen && !model.textMode
+    val field = if (model.solid) Field.Surface else Field.Graph
+    if (LocalFrame.current.wide) {
+        // Only the side changes, so the graph stays as it is.
+        Beside(side = { if (typing) FieldKeypad(model, field) else Lists(model, Modifier.fillMaxSize()) }) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Plane(model, Modifier.weight(1f))
+                Entry(model, field, typing)
             }
         }
-        model.graphError?.let {
-            Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Plane(model, Modifier.weight(1f))
+            // The keypad takes the place of the lists.
+            if (!typing) Lists(model, Modifier)
+            Entry(model, field, typing)
         }
-        if (!model.solid && (typing || model.textMode)) CurveKinds(model)
-        InputBar(
+    }
+}
+
+@Composable
+private fun Plane(model: AppViewModel, modifier: Modifier) {
+    Box(modifier.fillMaxWidth()) {
+        if (model.solid) SurfaceCanvas(model, Modifier.fillMaxSize()) else GraphCanvas(model, Modifier.fillMaxSize())
+        ViewActions(
             model,
-            if (model.solid) Field.Surface else Field.Graph,
-            label = if (model.solid) "z =" else model.curveKind.label,
-            action = "Plot",
-            icon = if (model.solid) MathelierIcons.Cube else MathelierIcons.Plot,
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
         )
     }
+}
+
+/** Sliders and graphs, with what can be found on them. */
+@Composable
+private fun Lists(model: AppViewModel, modifier: Modifier) {
+    Column(modifier.padding(horizontal = 16.dp)) {
+        if (!model.solid) {
+            Tools(model)
+            Results(model)
+        }
+        val height = if (LocalFrame.current.wide) Modifier.weight(1f) else Modifier.heightIn(max = 220.dp)
+        Column(height.verticalScroll(rememberScrollState())) {
+            val sliders = if (model.solid) model.document.surfaceSliders else model.document.sliders
+            sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
+            if (!model.solid) model.document.scatters.forEach { ScatterRow(it, model) }
+            val plots = model.document.plots.filter { it.surface == model.solid }
+            plots.forEach { PlotRow(it, model) }
+            if (plots.isEmpty() && LocalFrame.current.wide) {
+                Text("Your graphs are listed here", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Entry(model: AppViewModel, field: Field, typing: Boolean) {
+    model.graphError?.let {
+        Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+    }
+    if (!model.solid && (typing || model.textMode)) CurveKinds(model)
+    InputBar(
+        model,
+        field,
+        label = if (model.solid) "z =" else model.curveKind.label,
+        action = "Plot",
+        icon = if (model.solid) MathelierIcons.Cube else MathelierIcons.Plot,
+    )
 }
 
 private val CurveKind.label
