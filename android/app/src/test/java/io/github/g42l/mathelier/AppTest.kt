@@ -453,7 +453,7 @@ class AppTest {
         val model = start()
         assertEquals(Language.Swedish, model.language)
         press("Data")
-        compose.onNodeWithText("Statistik").assertExists()
+        compose.onNodeWithContentDescription("Statistik").assertExists()
         press("Python")
         screenshot("swedish-python")
         assertTrue(model.code.text.startsWith("# Tryck på triangeln"))
@@ -731,7 +731,7 @@ class AppTest {
         model.enter("mean(weight)")
         assertEquals("9.0625", model.lastValue())
 
-        compose.onNodeWithText("Statistics").performClick()
+        compose.onNodeWithContentDescription("Statistics").performClick()
         compose.onNodeWithText("Mean").assertExists()
         compose.onAllNodesWithText("weight").onLast().performScrollTo().performClick()
         compose.onNodeWithText("Show on the graph").assertExists()
@@ -793,7 +793,7 @@ class AppTest {
         compose.runOnUiThread { model.showSteps(model.document.history[0].id) }
         waitFor { model.steps != null }
         compose.onNodeWithText("Subtract 5x from both sides").assertExists()
-        compose.onNodeWithText("Check: for x = −7/2, both sides are −27/2").assertExists()
+        compose.onNodeWithText("Check: for x\u00a0=\u00a0−7/2, both sides are −27/2").assertExists()
         screenshot("steps-linear")
         press("Back")
         for (language in listOf(null, Language.French, Language.German)) {
@@ -812,7 +812,7 @@ class AppTest {
     fun finance() {
         val model = start()
         press("Data")
-        compose.onNodeWithText("Finance").performClick()
+        press("Finance")
         // The loan it starts with: 200 000 at 3.5 % for 20 years.
         compose.onNodeWithText("1\u00a0159.92").assertExists()
         screenshot("loan")

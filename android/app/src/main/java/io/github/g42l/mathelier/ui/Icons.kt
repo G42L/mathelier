@@ -89,6 +89,7 @@ object MathelierIcons {
     val Save = icon("Save", "M12 4V15M7.5 10.5L12 15L16.5 10.5M4 16V20H20V16")
     val Open = icon("Open", "M3 19.5V5H9.5L11.5 7.5H20V11M3 19.5L6 11H22L19 19.5Z")
     val Text = icon("Text", "M6 3.5H18V20.5H6ZM9 8H15M9 12H15M9 16H13")
+    val Money = icon("Money", "M3 7H21V17H3ZM12 9.5A2.5 2.5 0 1 0 12 14.5A2.5 2.5 0 1 0 12 9.5M6 12H6.01M18 12H18.01")
     val Bars = icon("Bars", "M4 20H20M7.5 16V12M12 16V5M16.5 16V9")
     val FitHeight = icon("FitHeight", "M5 3.5H19M5 20.5H19M12 7V17M9 10L12 7L15 10M9 14L12 17L15 14")
     val Recenter = icon(

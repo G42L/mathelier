@@ -56,7 +56,7 @@ private fun StepItem(model: AppViewModel, number: Int, step: Step) {
             Text("$number", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
         }
         Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(step.text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(unbroken(step.text), color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (line in step.lines) Line(model, line, 21.sp)
         }
     }
@@ -78,12 +78,15 @@ private fun Conclusion(model: AppViewModel, worked: Worked) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MathText(model.formula(exact), exact, fontSize = 24.sp)
-                    approx?.let { Text("≈ $it") }
+                    approx?.let { Text("≈ ${it.replace('-', '−')}") }
                 }
             }
         }
     }
 }
+
+/** Formulas within a sentence stay in one piece. */
+private fun unbroken(text: String) = text.replace(Regex(" ([=−+±/]) "), "\u00a0$1\u00a0")
 
 /** Long formulas scroll on their own. */
 @Composable

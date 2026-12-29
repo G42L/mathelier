@@ -6,9 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -102,30 +102,27 @@ private fun TableEntry(model: AppViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Suppress("DEPRECATION") // The replacement clipboard is asynchronous for no gain here.
 @Composable
 private fun TableTools(model: AppViewModel) {
     val clipboard = LocalClipboardManager.current
-    // One line where there is room for it.
-    FlowRow(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+    val space = LocalSpace.current
+    // Everything stays in one line: phones only have room for icons.
+    val named = (if (space.wide) space.side else space.width) >= 560.dp
+    Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-                onClick = {
-                    model.storeCell()
-                    model.showStatistics = true
-                },
-            ) { Text(tr("Statistics")) }
-            FilledTonalButton(
-                onClick = {
-                    model.storeCell()
-                    model.showFinance = true
-                },
-            ) { Text(tr("Finance")) }
+        Row {
+            Opener(MathelierIcons.Bars, tr("Statistics"), named) {
+                model.storeCell()
+                model.showStatistics = true
+            }
+            Opener(MathelierIcons.Money, tr("Finance"), named) {
+                model.storeCell()
+                model.showFinance = true
+            }
         }
         Row {
             IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoTable)
@@ -140,6 +137,22 @@ private fun TableTools(model: AppViewModel) {
                 onClick = { clipboard.getText()?.let { model.paste(it.text) } },
             )
             IconAction(MathelierIcons.Delete, tr("Clear the table"), onClick = model::clearTable)
+        }
+    }
+}
+
+/** Opens another screen, so it stands out from what changes the table. */
+@Composable
+private fun Opener(icon: ImageVector, name: String, named: Boolean, onClick: () -> Unit) {
+    if (named) {
+        Button(onClick = onClick, Modifier.padding(horizontal = 4.dp)) {
+            SmallIcon(icon, null)
+            Spacer(Modifier.width(8.dp))
+            Text(name)
+        }
+    } else {
+        Named(name) {
+            FilledIconButton(onClick = onClick) { Icon(icon, name) }
         }
     }
 }
