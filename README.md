@@ -70,6 +70,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/matrices.png" width="250" alt="Results with matrices, and their keys"></td>
   </tr>
   <tr>
+    <th>Step by step</th>
+    <th>Quadratic equations</th>
+    <th>In your language</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/steps-linear.png" width="250" alt="A linear equation solved in five steps"></td>
+    <td align="center"><img src="docs/images/steps-quadratic.png" width="250" alt="A quadratic equation solved with its discriminant"></td>
+    <td align="center"><img src="docs/images/steps-french.png" width="250" alt="The same steps in French"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>
