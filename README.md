@@ -72,6 +72,10 @@ These are real screens, drawn by the app's own tests.
   Drag to move and pinch to zoom, or double-tap to zoom in. With one finger: tap,
   then touch again and slide down to zoom in or up to zoom out. Tap a curve to
   trace it.
+- **Other curves:** parametric `(cos(t), sin(2t))`, polar `r = 4cos(3t)`,
+  equations such as `x^2+y^2=9`, and inequalities such as `y<x^2 and x>0` with
+  their region shaded. Pick the kind above the keypad; the range of `t` is below
+  the formula.
 - **3D graphs** of `z = f(x, y)`. Drag to turn, use two fingers to move and
   zoom, or zoom with one finger as above. Tap a surface to read a point. The
   height adjusts to the surfaces.

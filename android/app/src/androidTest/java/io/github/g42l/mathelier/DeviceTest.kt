@@ -8,8 +8,12 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.input.TextFieldValue
@@ -179,6 +183,22 @@ class DeviceTest {
         assertResult("5.075")
         onMain { model.showData(0, 1, Model.Linear) }
         screenshot("device-fit")
+    }
+
+    @Test
+    fun curvesOfAllKinds() {
+        onMain {
+            model.openScreen(Screen.Graphs)
+            for (text in listOf("r=4*cos(3*t)", "(diff(t^2,t),sin(t))", "x^2+y^2<diff(9*x,x)")) assertTrue(model.addPlot(text))
+        }
+        compose.waitUntil(30_000) { onMain { model.document.plots.none { it.needsCas } } }
+        onMain { assertEquals(listOf(null, null, null), model.document.plots.map { it.error }) }
+        press("Hide keypad")
+        compose.onAllNodesWithText("0 ≤ t ≤ 2π")[0].performScrollTo().performClick()
+        compose.onNodeWithText("2*pi").performTextReplacement("pi/3")
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithText("0 ≤ t ≤ π/3").assertExists()
+        onMain { assertEquals("0" to "pi/3", model.document.plots[0].range) }
     }
 
     @Test

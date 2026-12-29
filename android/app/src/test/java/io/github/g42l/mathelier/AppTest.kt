@@ -22,7 +22,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
@@ -243,11 +242,14 @@ class AppTest {
         assertTrue(model.trace!!.label, "r = " in model.trace!!.label)
         screenshot("curves")
 
-        compose.onAllNodesWithText("0 ≤ t ≤ 2π")[0].performScrollTo().performClick()
-        compose.onNodeWithText("2*pi").performTextReplacement("3*pi")
-        compose.onNodeWithText("OK").performClick()
-        assertEquals("0" to "3*pi", model.document.plots.first().range)
-        compose.onNodeWithText("Range of t").assertDoesNotExist()
+        // DeviceTest does this with the dialog, whose text fields never come to
+        // rest in the simulator.
+        compose.runOnUiThread {
+            val rose = model.document.plots.first().id
+            assertTrue(model.setRange(rose, "3", "1") != null)
+            assertEquals(null, model.setRange(rose, "0", "pi/3"))
+        }
+        compose.onNodeWithText("0 ≤ t ≤ π/3").assertExists()
     }
 
     @Test
