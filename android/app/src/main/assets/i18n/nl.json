@@ -473,5 +473,6 @@
  "Convert one temperature at a time, such as 20_degC -> _degF": "Reken één temperatuur tegelijk om, zoals 20_degC -> _degF",
  "The units don't go together": "De eenheden passen niet bij elkaar",
  "The unit of the result isn't clear": "De eenheid van het resultaat is niet duidelijk",
- "{0} doesn't fit here: {1} is left over": "{0} past hier niet: {1} blijft over"
+ "{0} doesn't fit here: {1} is left over": "{0} past hier niet: {1} blijft over",
+ "{0}: {1}": "{0}: {1}"
 }

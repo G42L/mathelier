@@ -412,7 +412,7 @@ class AppTest {
         )
         screenshot("french-calculator")
         press("Géométrie")
-        compose.onNodeWithText("Déplacer: Choisissez un outil pour commencer").assertExists()
+        compose.onNodeWithText("Déplacer\u00a0: Choisissez un outil pour commencer").assertExists()
 
         // Every language fits, also where there is little space.
         for (language in Language.entries) {
@@ -445,6 +445,10 @@ class AppTest {
         press("Python")
         screenshot("swedish-python")
         assertTrue(model.code.text.startsWith("# Tryck på triangeln"))
+        for (language in listOf(Language.Dutch, Language.French, Language.German)) {
+            compose.runOnUiThread { model.changeLanguage(language) }
+            screenshot("narrow-${language.code}")
+        }
     }
 
     @Test

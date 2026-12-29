@@ -96,6 +96,9 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Matrices** of up to 20 by 20: pick a size, then add or remove rows and columns
   while typing. Determinants, inverses, reduced row echelon form, eigenvalues and
   more have keys. Sizes that don't fit together give a clear message.
+- **Eight languages:** English, French, Swedish, German, Spanish, Italian,
+  Portuguese and Dutch. The app follows the phone, or what you choose in the
+  settings.
 - **Text mode** for typing Xcas syntax with the system keyboard.
 - **Exact results** with a decimal value where there is one.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
@@ -237,6 +240,17 @@ To make the key yourself instead, with the `keytool` that comes with Java:
       -keyalg RSA -keysize 4096 -validity 10000
 
 The script uses `release` as the key's name (alias), so keep that.
+
+### Translations
+
+A language is one file, such as
+[`fr.json`](android/app/src/main/assets/i18n/fr.json): each English text and what
+it is in that language. `{0}` stands for something that is filled in. Corrections
+are very welcome, especially from people who teach maths in that language.
+
+For a new language, copy a file, translate it and add the language to the list in
+`core/Words.kt`. `scripts/translations.py` says what is missing or wrong, and
+the tests refuse incomplete files.
 
 ### Release on Google Play
 

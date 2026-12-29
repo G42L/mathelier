@@ -473,5 +473,6 @@
  "Convert one temperature at a time, such as 20_degC -> _degF": "Omvandla en temperatur i taget, till exempel 20_degC -> _degF",
  "The units don't go together": "Enheterna går inte ihop",
  "The unit of the result isn't clear": "Resultatets enhet är inte entydig",
- "{0} doesn't fit here: {1} is left over": "{0} passar inte här: {1} blir över"
+ "{0} doesn't fit here: {1} is left over": "{0} passar inte här: {1} blir över",
+ "{0}: {1}": "{0}: {1}"
 }

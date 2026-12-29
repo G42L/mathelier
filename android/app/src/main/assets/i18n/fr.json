@@ -473,5 +473,6 @@
  "Convert one temperature at a time, such as 20_degC -> _degF": "Convertissez une température à la fois, comme 20_degC -> _degF",
  "The units don't go together": "Les unités ne vont pas ensemble",
  "The unit of the result isn't clear": "L'unité du résultat n'est pas claire",
- "{0} doesn't fit here: {1} is left over": "{0} ne convient pas ici : il reste {1}"
+ "{0} doesn't fit here: {1} is left over": "{0} ne convient pas ici : il reste {1}",
+ "{0}: {1}": "{0} : {1}"
 }

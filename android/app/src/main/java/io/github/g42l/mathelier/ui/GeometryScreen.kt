@@ -123,7 +123,7 @@ private fun Drawing(model: AppViewModel, modifier: Modifier) {
 private fun Hint(model: AppViewModel) {
     val error = model.geometryError
     Text(
-        "${model.geometryTool.label}: ${error ?: model.geometry.hint}",
+        tr("{0}: {1}", model.geometryTool.label, error ?: model.geometry.hint),
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
     )

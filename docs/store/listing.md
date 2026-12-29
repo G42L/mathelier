@@ -53,6 +53,9 @@ WRITE PYTHON
 • An editor with a console and drawings
 • Scripts share values with the calculator
 
+LANGUAGES
+English, French, German, Spanish, Italian, Portuguese, Dutch and Swedish
+
 FREE SOFTWARE
 Mathelier is open source under the GNU GPL, version 3 or later. Symbolic answers come from Giac, the engine of Xcas. The source code is at github.com/G42L/mathelier
 
@@ -61,8 +64,7 @@ This is an early version. If something looks wrong, please report it there.
 
 ## French
 
-Only the texts are in French: the app itself is in English for now, and the
-description says so.
+The app has French texts too. The words in the pictures are English.
 
 **App name**
 
@@ -81,7 +83,7 @@ Calcul exact, graphiques, géométrie, statistiques et Python, hors ligne et lib
 ```
 Mathelier est un atelier de maths dans votre poche : une calculatrice graphique qui travaille avec des symboles, pas seulement avec des nombres. Écrivez une formule comme dans un manuel et obtenez la réponse exacte, avec sa valeur décimale à côté.
 
-L'application fonctionne hors ligne, sans publicité, sans compte et sans suivi. Elle ne demande même pas l'accès à Internet. Pour l'instant, son interface est en anglais.
+L'application fonctionne hors ligne, sans publicité, sans compte et sans suivi. Elle ne demande même pas l'accès à Internet. Elle existe en français et dans sept autres langues.
 
 CALCULER
 • Fractions, racines et symboles exacts
