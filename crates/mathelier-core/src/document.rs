@@ -446,6 +446,19 @@ impl Document {
         self.values.get(column).into_iter().flatten().filter_map(as_number).collect()
     }
 
+    /// A column over time: gaps are zeros, and a heading is skipped.
+    pub fn cash_flows(&self, column: usize) -> Result<Vec<f64>, String> {
+        let cells = self.values.get(column).map(Vec::as_slice).unwrap_or_default();
+        let end = cells.iter().rposition(|c| !matches!(c, Value::Empty)).map_or(0, |i| i + 1);
+        let heading = matches!(cells.first(), Some(Value::Text(_)));
+        let number = |(row, cell): (usize, &Value)| match cell {
+            Value::Number(v) => Ok(*v),
+            Value::Empty => Ok(0.0),
+            _ => Err(tr!("{0} is not a number", format!("{}{}", letter(column), row + 1))),
+        };
+        cells[..end].iter().enumerate().skip(usize::from(heading)).map(number).collect()
+    }
+
     /// Rows where both columns have a number.
     pub fn pairs(&self, x: usize, y: usize) -> Vec<(f64, f64)> {
         let empty = Vec::new();

@@ -6,6 +6,7 @@ pub mod curves;
 pub mod document;
 pub mod editor;
 pub mod eval;
+pub mod finance;
 pub mod geometry;
 pub mod inference;
 pub mod math;

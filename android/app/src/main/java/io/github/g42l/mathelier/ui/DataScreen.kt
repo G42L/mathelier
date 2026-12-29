@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +68,11 @@ fun DataScreen(model: AppViewModel) {
         Centered { StatisticsScreen(model) }
         return
     }
+    if (model.showFinance) {
+        BackHandler { model.showFinance = false }
+        Centered { FinanceScreen(model) }
+        return
+    }
     if (LocalSpace.current.wide) {
         Beside(
             side = {
@@ -94,41 +102,45 @@ private fun TableEntry(model: AppViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Suppress("DEPRECATION") // The replacement clipboard is asynchronous for no gain here.
 @Composable
 private fun TableTools(model: AppViewModel) {
     val clipboard = LocalClipboardManager.current
-    Row(
+    // One line where there is room for it.
+    FlowRow(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        val open = {
-            model.storeCell()
-            model.showStatistics = true
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                onClick = {
+                    model.storeCell()
+                    model.showStatistics = true
+                },
+            ) { Text(tr("Statistics")) }
+            FilledTonalButton(
+                onClick = {
+                    model.storeCell()
+                    model.showFinance = true
+                },
+            ) { Text(tr("Finance")) }
         }
-        val space = LocalSpace.current
-        if (space.wide && space.side < 360.dp) {
-            IconAction(MathelierIcons.Bars, tr("Statistics"), onClick = open)
-        } else {
-            Button(onClick = open) {
-                SmallIcon(MathelierIcons.Bars, null)
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Statistics"))
-            }
+        Row {
+            IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoTable)
+            IconAction(
+                MathelierIcons.Copy,
+                tr("Copy the table"),
+                onClick = { clipboard.setText(AnnotatedString(model.copyTable())) },
+            )
+            IconAction(
+                MathelierIcons.Paste,
+                tr("Paste at {0}", model.selected.name),
+                onClick = { clipboard.getText()?.let { model.paste(it.text) } },
+            )
+            IconAction(MathelierIcons.Delete, tr("Clear the table"), onClick = model::clearTable)
         }
-        Spacer(Modifier.weight(1f))
-        IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoTable)
-        IconAction(
-            MathelierIcons.Copy,
-            tr("Copy the table"),
-            onClick = { clipboard.setText(AnnotatedString(model.copyTable())) },
-        )
-        IconAction(
-            MathelierIcons.Paste,
-            tr("Paste at {0}", model.selected.name),
-            onClick = { clipboard.getText()?.let { model.paste(it.text) } },
-        )
-        IconAction(MathelierIcons.Delete, tr("Clear the table"), onClick = model::clearTable)
     }
 }
 

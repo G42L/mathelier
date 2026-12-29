@@ -55,7 +55,7 @@ internal fun <T> Options(all: List<T>, chosen: T?, label: (T) -> String, onChoos
 
 /** Small fields for numbers, side by side. */
 @Composable
-private fun Fields(vararg fields: Triple<String, String, (String) -> Unit>, hint: String = "") {
+internal fun Fields(vararg fields: Triple<String, String, (String) -> Unit>, hint: String = "") {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((label, value, onChange) in fields) {
             OutlinedTextField(
@@ -72,7 +72,7 @@ private fun Fields(vararg fields: Triple<String, String, (String) -> Unit>, hint
 }
 
 @Composable
-private fun Lines(lines: List<Pair<String, String?>>) {
+internal fun Lines(lines: List<Pair<String, String?>>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((name, value) in lines) {
             if (value == null) continue
@@ -85,7 +85,7 @@ private fun Lines(lines: List<Pair<String, String?>>) {
 }
 
 @Composable
-private fun Problem(text: String?) {
+internal fun Problem(text: String?) {
     if (text != null) Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

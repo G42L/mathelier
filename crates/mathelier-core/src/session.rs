@@ -3,6 +3,7 @@
 
 use crate::chance::{Area, Distribution, Family, Side, Tails};
 use crate::editor::{Action, Editor};
+use crate::finance::{self, by_year, internal_rates, payback, Plan, Purpose, Unknown};
 use crate::geometry::{Tool, Touch, Workshop, P};
 use crate::inference::{self, Count, Findings, Sample};
 use crate::math::to_json;
@@ -109,12 +110,33 @@ enum Request {
     /// The interval on one side, or in the middle, with this probability.
     Quantile { family: Family, params: Vec<String>, area: String, side: Side },
     Infer(Inference),
+    /// A loan or savings with one unknown.
+    Finance(Finance),
+    /// Every payment of it, or every year.
+    Payments { yearly: bool, plan: Finance },
+    ConvertRate { rate: String, compounds: String, from_effective: bool },
+    CashFlows { column: usize, rate: String },
     ShowData { x: usize, y: usize, model: Option<Model> },
     ShowScatter { id: u64, visible: bool },
     DeleteScatter { id: u64 },
     Edit { field: Field, action: Action },
     /// The text of an editor. If something is missing, moves the cursor there.
     EditorText { field: Field },
+}
+
+#[derive(Debug, Deserialize)]
+struct Finance {
+    purpose: Purpose,
+    unknown: Unknown,
+    amount: String,
+    rate: String,
+    count: String,
+    payment: String,
+    end: String,
+    per_year: u32,
+    /// How often a year interest is added; 0 for as often as payments.
+    compounds: u32,
+    early: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -386,6 +408,38 @@ impl Session {
                 chance(&distribution, p, &[area])
             }
             Request::Infer(wanted) => infer(d, wanted)?,
+            Request::Finance(wanted) => finance(d, &wanted)?,
+            Request::Payments { yearly, plan } => {
+                let (plan, _) = solved(d, &plan)?;
+                let mut lines = plan.lines();
+                if yearly {
+                    lines = by_year(&lines, plan.per_year as usize);
+                }
+                lines.iter().map(|l| json!([l.number, money(l.payment), money(l.interest), money(l.balance)])).collect()
+            }
+            Request::ConvertRate { rate, compounds, from_effective } => {
+                let rate = amount(d, &tr!("The interest rate"), &rate)?;
+                let n = amount(d, "n", &compounds)?;
+                if !(n >= 1.0 && n.fract() == 0.0 && n <= 1e6) {
+                    return Err(tr!("n has to be a whole number"));
+                }
+                let limit = if from_effective { -100.0 } else { -100.0 * n };
+                if !(rate > limit && rate <= 100_000.0) {
+                    return Err(tr!("This interest rate isn't possible"));
+                }
+                let (nominal, yearly) = if from_effective {
+                    (finance::nominal(rate, n), rate)
+                } else {
+                    (rate, finance::effective(rate, n))
+                };
+                let double = if yearly > 0.0 { 2f64.ln() / (yearly / 100.0).ln_1p() } else { f64::NAN };
+                let mut lines = vec![(tr!("Rate for each period"), percent_of(nominal / n))];
+                if double.is_finite() {
+                    lines.push((tr!("Years until the money doubles"), format_number(double, 4)));
+                }
+                json!({ "result": percent_of(if from_effective { nominal } else { yearly }), "lines": lines })
+            }
+            Request::CashFlows { column, rate } => cash_flows(d, column, &rate)?,
             Request::ShowData { x, y, model } => {
                 d.show_data(x, y, model)?;
                 json!(d.view)
@@ -665,6 +719,122 @@ fn chance(distribution: &Distribution, p: f64, areas: &[Area]) -> Value {
         "from": areas[0].0.map(label), "to": areas[0].1.map(label), "areas": areas,
         "mean": distribution.mean().map(label), "sd": distribution.sd().map(label), "picture": distribution.picture(),
     })
+}
+
+/// `1234567.891` as `1 234 567.89`, with spaces that don't break.
+fn money(v: f64) -> String {
+    let text = format!("{:.2}", v.abs());
+    let (whole, cents) = text.split_once('.').expect("two decimals");
+    let mut out = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push('\u{a0}');
+        }
+        out.push(c);
+    }
+    let sign = if v < 0.0 && text != "0.00" { "-" } else { "" };
+    format!("{sign}{out}.{cents}")
+}
+
+fn percent_of(v: f64) -> String {
+    format!("{} %", format_number(v, 7))
+}
+
+/// A number that people may write as `200 000`.
+fn amount(d: &Document, name: &str, text: &str) -> Result<f64, String> {
+    let plain = text.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ".,-".contains(c));
+    let text: String = text.chars().filter(|c| !plain || !c.is_whitespace()).collect();
+    d.number(name, &text)
+}
+
+fn solved(d: &Document, w: &Finance) -> Result<(Plan, f64), String> {
+    let value = |this: Unknown, name: String, text: &str| {
+        if this == w.unknown { Ok(0.0) } else { amount(d, &name, text) }
+    };
+    let loan = w.purpose == Purpose::Loan;
+    let mut plan = Plan {
+        purpose: w.purpose,
+        amount: value(Unknown::Amount, if loan { tr!("The loan") } else { tr!("The start") }, &w.amount)?,
+        rate: value(Unknown::Rate, tr!("The interest rate"), &w.rate)?,
+        count: value(Unknown::Count, tr!("The number of payments"), &w.count)?,
+        payment: value(Unknown::Payment, if loan { tr!("The payment") } else { tr!("The deposit") }, &w.payment)?,
+        end: value(Unknown::End, tr!("The end"), &w.end)?,
+        per_year: w.per_year.clamp(1, 366).into(),
+        compounds: if w.compounds == 0 { w.per_year } else { w.compounds }.clamp(1, 366).into(),
+        early: w.early,
+    };
+    let found = plan.solve(w.unknown)?;
+    Ok((plan, found))
+}
+
+fn finance(d: &Document, w: &Finance) -> Result<Value, String> {
+    let (plan, found) = solved(d, w)?;
+    let lines = plan.lines();
+    let listed = plan.count.ceil() as usize == lines.len();
+    let mut facts = Vec::new();
+    let mut note = Value::Null;
+    if listed {
+        let paid: f64 = lines.iter().map(|l| l.payment).sum();
+        if plan.purpose == Purpose::Loan {
+            facts.push((tr!("Paid in total"), money(paid + plan.end)));
+            facts.push((tr!("Of which interest"), money(paid + plan.end - plan.amount)));
+        } else {
+            facts.push((tr!("Deposited in total"), money(plan.amount + paid)));
+            facts.push((tr!("Interest earned"), money(plan.end - plan.amount - paid)));
+        }
+        if plan.count.fract() != 0.0 {
+            let last = lines.last().map_or(0.0, |l| l.payment);
+            note = json!(tr!("{0} payments, of which the last is only {1}", lines.len(), money(last)));
+        }
+    }
+    facts.push((tr!("Duration in years"), format_number(plan.count.ceil() / plan.per_year, 4)));
+    facts.push((tr!("Effective yearly rate"), percent_of(plan.effective())));
+    // Enough points for a picture.
+    let step = lines.len().div_ceil(240).max(1);
+    let mut points = vec![(0.0, plan.amount)];
+    points.extend(
+        lines.iter().filter(|l| l.number % step == 0 || l.number == lines.len()).map(|l| (l.number as f64 / plan.per_year, l.balance)),
+    );
+    let result = match w.unknown {
+        Unknown::Rate => percent_of(found),
+        Unknown::Count => format_number(found, 6),
+        _ => money(found),
+    };
+    Ok(json!({
+        "result": result, "lines": facts, "note": note,
+        "points": if listed { json!(points) } else { json!([]) },
+    }))
+}
+
+fn cash_flows(d: &Document, column: usize, rate: &str) -> Result<Value, String> {
+    let flows = d.cash_flows(column)?;
+    if flows.len() < 2 {
+        return Err(tr!("Cash flows need at least two rows"));
+    }
+    let rate = amount(d, &tr!("The interest rate"), rate)?;
+    if rate <= -100.0 {
+        return Err(tr!("This interest rate isn't possible"));
+    }
+    let value = finance::present_value(rate, &flows);
+    if !value.is_finite() {
+        return Err(tr!("These numbers are too large"));
+    }
+    let rates = internal_rates(&flows);
+    let note = match rates.len() {
+        0 => Some(tr!("There is no internal rate of return.")),
+        1 => None,
+        _ => Some(tr!("There are several internal rates of return, so none of them is a good guide.")),
+    };
+    let mut lines = Vec::new();
+    if !rates.is_empty() {
+        let all: Vec<String> = rates.iter().take(4).map(|r| percent_of(*r)).collect();
+        lines.push((tr!("Internal rate of return"), all.join("; ")));
+    }
+    lines.push((tr!("Sum"), money(flows.iter().sum())));
+    if let Some(n) = payback(&flows) {
+        lines.push((tr!("Paid back after"), format_number(n, 3)));
+    }
+    Ok(json!({ "result": money(value), "lines": lines, "note": note }))
 }
 
 fn infer(d: &Document, w: Inference) -> Result<Value, String> {

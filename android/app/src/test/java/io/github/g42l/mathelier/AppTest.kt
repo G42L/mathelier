@@ -40,6 +40,7 @@ import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Language
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.Touch
+import io.github.g42l.mathelier.core.Unknown
 import io.github.g42l.mathelier.python.EventQueue
 import io.github.g42l.mathelier.python.NativePython
 import io.github.g42l.mathelier.python.ScriptRunner
@@ -340,6 +341,11 @@ class AppTest {
         compose.onNodeWithContentDescription("Clear the table").assertIsDisplayed()
         compose.runOnUiThread { model.showStatistics = true }
         screenshot("$name-statistics")
+        compose.runOnUiThread {
+            model.showStatistics = false
+            model.showFinance = true
+        }
+        screenshot("$name-finance")
 
         press("Python")
         screenshot("$name-python")
@@ -429,7 +435,12 @@ class AppTest {
             }
             assertEquals(10, model.statistics(0)!!.lines.size)
             screenshot("statistics-${language.code}")
-            compose.runOnUiThread { model.showStatistics = false }
+            compose.runOnUiThread {
+                model.showStatistics = false
+                model.showFinance = true
+            }
+            screenshot("finance-${language.code}")
+            compose.runOnUiThread { model.showFinance = false }
         }
         compose.runOnUiThread { model.changeLanguage(null) }
         assertEquals(Language.English, model.language)
@@ -448,6 +459,9 @@ class AppTest {
         for (language in listOf(Language.Dutch, Language.French, Language.German)) {
             compose.runOnUiThread { model.changeLanguage(language) }
             screenshot("narrow-${language.code}")
+            compose.runOnUiThread { model.openScreen(Screen.Data) }
+            screenshot("narrow-data-${language.code}")
+            compose.runOnUiThread { model.openScreen(Screen.Python) }
         }
     }
 
@@ -763,6 +777,45 @@ class AppTest {
         compose.onNodeWithText("Successes").performTextInput("31")
         compose.onNodeWithText("Trials").performTextInput("80")
         compose.onNodeWithText("p = 0.04417").assertExists()
+    }
+
+    @Test
+    fun finance() {
+        val model = start()
+        press("Data")
+        compose.onNodeWithText("Finance").performClick()
+        // The loan it starts with: 200 000 at 3.5 % for 20 years.
+        compose.onNodeWithText("1\u00a0159.92").assertExists()
+        screenshot("loan")
+        compose.onNodeWithText("Show every payment").performScrollTo()
+        screenshot("loan-result")
+        compose.onNodeWithText("Show every payment").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("By payment").performClick()
+        compose.onNodeWithText("583.33").assertExists()
+        screenshot("loan-table")
+        compose.onNodeWithText("Close").performClick()
+
+        compose.runOnUiThread {
+            val values = model.loan.values + (Unknown.Payment to "500")
+            model.loan = model.loan.copy(unknown = Unknown.Count, values = values)
+        }
+        compose.onNodeWithText("With this payment the loan is never paid back").assertExists()
+        compose.onNodeWithText("Payment").performTextReplacement("1 500")
+        compose.onNodeWithText("169 payments, of which the last is only", substring = true).assertExists()
+
+        compose.onNodeWithText("Savings").performClick()
+        screenshot("savings")
+        compose.onNodeWithText("Interest rates").performClick()
+        compose.onNodeWithText("5.116190 %").assertExists()
+        screenshot("rates")
+        compose.onNodeWithText("Cash flows").performScrollTo().performClick()
+        compose.onNodeWithText("Type some numbers in the table first.").assertExists()
+        compose.runOnUiThread { model.paste("-1000\n300\n420\n\n680") }
+        compose.onNodeWithText("13.50459 %").assertExists()
+        screenshot("cash-flows")
+        press("Back to the table")
+        compose.onNodeWithContentDescription("Undo").assertExists()
     }
 
     @Test

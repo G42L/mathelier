@@ -560,6 +560,38 @@ class Core {
         )
     }
 
+    @Throws(CoreException::class)
+    fun finance(plan: Plan): Money {
+        val request = plan.json()
+        return money(call("finance", *request.keys().asSequence().map { it to request.get(it) }.toList().toTypedArray()))
+    }
+
+    @Throws(CoreException::class)
+    fun payments(plan: Plan, yearly: Boolean): List<PaymentLine> {
+        val lines = call("payments", "yearly" to yearly, "plan" to plan.json()) as JSONArray
+        return List(lines.length()) {
+            lines.getJSONArray(it).run { PaymentLine(getInt(0), getString(1), getString(2), getString(3)) }
+        }
+    }
+
+    @Throws(CoreException::class)
+    fun convertRate(rate: String, times: String, fromEffective: Boolean): Money =
+        money(call("convert_rate", "rate" to rate, "compounds" to times, "from_effective" to fromEffective))
+
+    @Throws(CoreException::class)
+    fun cashFlows(column: Int, rate: String): Money = money(call("cash_flows", "column" to column, "rate" to rate))
+
+    private fun money(answer: Any?): Money {
+        val o = answer as JSONObject
+        val lines = o.getJSONArray("lines")
+        return Money(
+            o.getString("result"),
+            List(lines.length()) { lines.getJSONArray(it).run { getString(0) to getString(1) } },
+            o.text("note"),
+            if (o.has("points")) points(o) else emptyList(),
+        )
+    }
+
     fun compare(x: Int, y: Int, model: Model): Comparison {
         val o = call("compare", "x" to x, "y" to y, "model" to model.key) as JSONObject
         return Comparison(points(o), o.text("expr"), o.text("r2"), o.text("r"), o.text("error"))

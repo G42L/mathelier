@@ -36,6 +36,9 @@ import io.github.g42l.mathelier.core.Located
 import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Model
+import io.github.g42l.mathelier.core.Money
+import io.github.g42l.mathelier.core.PaymentLine
+import io.github.g42l.mathelier.core.Plan
 import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.Plot
@@ -203,6 +206,9 @@ class AppViewModel @JvmOverloads constructor(
     var tableError by mutableStateOf<String?>(null)
         private set
     var showStatistics by mutableStateOf(false)
+    var showFinance by mutableStateOf(false)
+    var loan by mutableStateOf(Plan.Loan)
+    var savings by mutableStateOf(Plan.Savings)
     /** The column whose name and formula are being edited. */
     var editedColumn by mutableStateOf<Int?>(null)
         private set
@@ -824,6 +830,16 @@ class AppViewModel @JvmOverloads constructor(
 
     fun infer(wanted: Inference): Answer<Findings> = answer { core.infer(wanted) }
 
+    fun finance(plan: Plan): Answer<Money> = answer { core.finance(plan) }
+
+    fun payments(plan: Plan, yearly: Boolean): List<PaymentLine> =
+        answer { core.payments(plan, yearly) }.value.orEmpty()
+
+    fun convertRate(rate: String, times: String, fromEffective: Boolean): Answer<Money> =
+        answer { core.convertRate(rate, times, fromEffective) }
+
+    fun cashFlows(column: Int, rate: String): Answer<Money> = answer { core.cashFlows(column, rate) }
+
     private inline fun <T> answer(ask: () -> T): Answer<T> = try {
         Answer(ask(), null)
     } catch (e: CoreException) {
@@ -1107,6 +1123,7 @@ class AppViewModel @JvmOverloads constructor(
         geometryError = null
         editedColumn = null
         showStatistics = false
+        showFinance = false
         surfacePoint = null
         selected = At(0, 0)
         for (field in Field.entries) core.edit(field, Edit.Clear)
