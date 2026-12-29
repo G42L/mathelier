@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.AxisLabel
 import io.github.g42l.mathelier.core.View3
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -151,27 +152,38 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** One finger turns, two fingers move and zoom, a tap picks a point. */
+/** One finger turns, two fingers move and zoom, a tap picks a point, a double tap zooms. */
 private fun Modifier.surfaceGestures(model: AppViewModel) = pointerInput(model) {
-    awaitEachGesture {
-        val down = awaitFirstDown()
-        var moved = false
-        do {
-            val event = awaitPointerEvent()
-            val fingers = event.changes.count { it.pressed }
-            val travelled = event.changes.first().position - down.position
-            val starting = !moved && fingers == 1 && travelled.getDistance() > viewConfiguration.touchSlop
-            if (fingers >= 2 || starting) moved = true
-            if (moved && fingers > 0) {
-                val pan = if (starting) travelled else event.calculatePan()
-                val new =
-                    if (fingers == 1) turned(model.view3, pan, size.width)
-                    else moved(model.view3, pan, event.calculateZoom(), size.width)
-                if (new != model.view3) model.changeView3(new)
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
+    coroutineScope {
+        val oneFinger = OneFingerZoom(this)
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            oneFinger.touched()
+            if (isSecondTap(oneFinger, down)) {
+                zoomAfter(oneFinger, down) { model.changeView3(moved(model.view3, Offset.Zero, it, size.width)) }
+                return@awaitEachGesture
             }
-        } while (event.changes.any { it.pressed })
-        if (!moved) model.pickSurface(size.width, size.height, down.position.x, down.position.y)
+            var moved = false
+            do {
+                val event = awaitPointerEvent()
+                val fingers = event.changes.count { it.pressed }
+                val travelled = event.changes.first().position - down.position
+                val starting = !moved && fingers == 1 && travelled.getDistance() > viewConfiguration.touchSlop
+                if (fingers >= 2 || starting) moved = true
+                if (moved && fingers > 0) {
+                    val pan = if (starting) travelled else event.calculatePan()
+                    val new =
+                        if (fingers == 1) turned(model.view3, pan, size.width)
+                        else moved(model.view3, pan, event.calculateZoom(), size.width)
+                    if (new != model.view3) model.changeView3(new)
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+            if (!moved) {
+                model.pickSurface(size.width, size.height, down.position.x, down.position.y)
+                oneFinger.tapped(down, currentEvent)
+            }
+        }
     }
 }
 

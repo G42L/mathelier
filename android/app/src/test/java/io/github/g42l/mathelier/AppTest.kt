@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.NativeCas
@@ -254,6 +256,42 @@ class AppTest {
         graph.performTouchInput { click(center) }
         compose.waitForIdle()
         assertEquals(0.0, model.trace!!.x, 0.1)
+
+        // One finger: a double tap, then up and down after the second tap.
+        compose.runOnUiThread { model.clearTrace() }
+        compose.mainClock.advanceTimeBy(1_000)
+        val corner = { model.view.xmin + model.view.width / 4 }
+        val place = corner()
+        graph.performTouchInput { doubleClick(Offset(width / 4f, height / 4f)) }
+        compose.waitForIdle()
+        assertEquals("a double tap zooms in", 10.0, model.view.width, 0.01)
+        assertEquals("around the finger", place, corner(), 0.01)
+        assertEquals("the first tap doesn't trace", null, model.trace)
+        for (way in listOf(1f, -1f)) {
+            val width = model.view.width
+            graph.performTouchInput {
+                advanceEventTime(1_000)
+                click(center)
+                advanceEventTime(100)
+                down(center)
+                moveBy(Offset(0f, way * (viewConfiguration.touchSlop + 1)))
+                repeat(10) { moveBy(Offset(0f, way * 10.dp.toPx())) }
+                up()
+            }
+            compose.waitForIdle()
+            assertEquals("down zooms in, up zooms out", if (way > 0) 0.5 else 2.0, model.view.width / width, 0.01)
+        }
+        // Two slow taps are just taps.
+        compose.runOnUiThread { model.changeView(GraphView(-10.0, 10.0, -10.0, 10.0)) }
+        graph.performTouchInput {
+            advanceEventTime(1_000)
+            click(center)
+            advanceEventTime(1_000)
+            click(center)
+        }
+        compose.waitForIdle()
+        assertEquals(20.0, model.view.width, 0.01)
+        assertTrue(model.trace != null)
     }
 
     @Test
@@ -418,6 +456,13 @@ class AppTest {
         assertTrue(model.surfacePoint != null)
         settleDrawing()
         screenshot("surfaces")
+        val wide = model.view3.xmax - model.view3.xmin
+        graph.performTouchInput {
+            advanceEventTime(1_000)
+            doubleClick(center)
+        }
+        compose.waitForIdle()
+        assertEquals("a double tap zooms in", wide / 2, model.view3.xmax - model.view3.xmin, 0.01)
 
         compose.onNodeWithContentDescription("Flat graphs").performClick()
         compose.onNodeWithContentDescription("Empty graph").assertExists()
@@ -495,6 +540,15 @@ class AppTest {
         assertTrue("${label()}", label().second < top - 8)
         tool("Move")
         screenshot("geometry")
+        val wide = model.geometry.view.width
+        val drawing = compose.onNodeWithContentDescription("Drawing", substring = true)
+        drawing.performTouchInput { doubleClick(center) }
+        compose.waitForIdle()
+        assertEquals("a double tap zooms in", wide / 2, model.geometry.view.width, 0.01)
+        tool("Point")
+        drawing.performTouchInput { doubleClick(center) }
+        compose.waitForIdle()
+        assertEquals("but not while drawing", wide / 2, model.geometry.view.width, 0.01)
 
         compose.onNodeWithContentDescription("Clear all").performClick()
         assertTrue(model.geometry.objects.isEmpty())

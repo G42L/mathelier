@@ -52,6 +52,7 @@ import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Touch
 import kotlin.math.PI
 import kotlin.math.atan2
+import kotlinx.coroutines.coroutineScope
 
 private val GeometryTool.icon: ImageVector
     get() = when (this) {
@@ -254,49 +255,63 @@ private fun DrawScope.angle(a: Offset, corner: Offset, c: Offset, right: Boolean
 
 /**
  * A tap uses the tool. A drag moves what is under the finger, or else the
- * background; two fingers zoom.
+ * background; two fingers zoom, and so does a double tap with the Move tool.
  */
 private fun Modifier.geometryGestures(model: AppViewModel) = pointerInput(model) {
     val reach = 22.dp.toPx()
     val spacing = 72.dp.toPx()
-    awaitEachGesture {
-        val down = awaitFirstDown()
-        fun map() = Mapping(model.geometry.view, size.width.toFloat(), size.height.toFloat())
-        fun touch(at: Offset): Touch {
-            val m = map()
-            val marks = ticks(m.view.xmin, m.view.xmax, (size.width / spacing).toInt())
-            val grid = if (marks.size > 1) marks[1].value - marks[0].value else 0.0
-            return Touch(m.x(at.x), m.y(at.y), reach / size.width * m.view.width, grid)
-        }
-        var moved = false
-        var grabbed: Long? = null
-        do {
-            val event = awaitPointerEvent()
-            val fingers = event.changes.count { it.pressed }
-            val finger = event.changes.first().position
-            val travelled = finger - down.position
-            val starting = !moved && fingers == 1 && travelled.getDistance() > viewConfiguration.touchSlop
-            if (starting) grabbed = model.grabGeometry(touch(down.position))
-            if (fingers >= 2) grabbed = null
-            if (fingers >= 2 || starting) moved = true
-            if (moved && fingers > 0) {
-                val pan = if (starting) travelled else event.calculatePan()
-                val target = grabbed
+    coroutineScope {
+        val oneFinger = OneFingerZoom(this)
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            fun map() = Mapping(model.geometry.view, size.width.toFloat(), size.height.toFloat())
+            fun touch(at: Offset): Touch {
                 val m = map()
-                if (target != null) {
-                    val dx = pan.x / m.width * m.view.width
-                    val dy = -pan.y / m.height * m.view.height
-                    if (pan != Offset.Zero) model.dragGeometry(target, touch(finger), dx, dy)
-                } else {
-                    val zoom = event.calculateZoom()
-                    if (pan != Offset.Zero || zoom != 1f) {
-                        val center = event.calculateCentroid(useCurrent = false)
-                        model.changeGeometryView(transformed(m, center, pan, zoom))
-                    }
-                }
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                val marks = ticks(m.view.xmin, m.view.xmax, (size.width / spacing).toInt())
+                val grid = if (marks.size > 1) marks[1].value - marks[0].value else 0.0
+                return Touch(m.x(at.x), m.y(at.y), reach / size.width * m.view.width, grid)
             }
-        } while (event.changes.any { it.pressed })
-        if (!moved) model.tapGeometry(touch(down.position))
+            oneFinger.touched()
+            if (isSecondTap(oneFinger, down)) {
+                zoomAfter(oneFinger, down) { model.changeGeometryView(transformed(map(), down.position, Offset.Zero, it)) }
+                return@awaitEachGesture
+            }
+            var moved = false
+            var grabbed: Long? = null
+            do {
+                val event = awaitPointerEvent()
+                val fingers = event.changes.count { it.pressed }
+                val finger = event.changes.first().position
+                val travelled = finger - down.position
+                val starting = !moved && fingers == 1 && travelled.getDistance() > viewConfiguration.touchSlop
+                if (starting) grabbed = model.grabGeometry(touch(down.position))
+                if (fingers >= 2) grabbed = null
+                if (fingers >= 2 || starting) moved = true
+                if (moved && fingers > 0) {
+                    val pan = if (starting) travelled else event.calculatePan()
+                    val target = grabbed
+                    val m = map()
+                    if (target != null) {
+                        val dx = pan.x / m.width * m.view.width
+                        val dy = -pan.y / m.height * m.view.height
+                        if (pan != Offset.Zero) model.dragGeometry(target, touch(finger), dx, dy)
+                    } else {
+                        val zoom = event.calculateZoom()
+                        if (pan != Offset.Zero || zoom != 1f) {
+                            val center = event.calculateCentroid(useCurrent = false)
+                            model.changeGeometryView(transformed(m, center, pan, zoom))
+                        }
+                    }
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+            if (!moved) {
+                model.tapGeometry(touch(down.position))
+                // With the other tools, every tap counts.
+                if (model.geometryTool == GeometryTool.Move) {
+                    oneFinger.tapped(down, currentEvent)
+                }
+            }
+        }
     }
 }

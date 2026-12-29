@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.GraphView
 import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
 
 /** Converts between the plane and pixels. */
 internal class Mapping(val view: GraphView, val width: Float, val height: Float) {
@@ -155,44 +156,61 @@ private fun toPath(points: FloatArray): Path {
 
 /**
  * One finger moves the trace point if it starts there, and the graph
- * otherwise. Two fingers zoom. A tap picks the nearest curve.
+ * otherwise. Two fingers zoom, and so does a double tap. A tap picks the
+ * nearest curve.
  */
 private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
     val reach = 36.dp.toPx()
-    awaitEachGesture {
-        val down = awaitFirstDown()
-        fun map() = Mapping(model.view, size.width.toFloat(), size.height.toFloat())
-        var tracing = model.trace?.takeIf { t ->
-            t.y != null && (Offset(map().px(t.x), map().py(t.y)) - down.position).getDistance() < reach
-        }?.plot
-        var moved = false
-        do {
-            val event = awaitPointerEvent()
-            val fingers = event.changes.count { it.pressed }
-            if (fingers >= 2) tracing = null
-            val travelled = (event.changes.first().position - down.position).getDistance()
-            val starting = !moved && fingers == 1 && travelled > viewConfiguration.touchSlop
-            if (fingers >= 2 || starting) moved = true
-            if (moved && fingers > 0) {
-                val plot = tracing
-                if (plot != null) {
-                    model.traceAt(plot, map().x(event.changes.first().position.x))
-                } else {
-                    // Catch up with the distance covered before it counted as a
-                    // drag, so the graph stays under the finger.
-                    val pan =
-                        if (starting) event.changes.first().position - down.position
-                        else event.calculatePan()
-                    val zoom = event.calculateZoom()
-                    val center = event.calculateCentroid(useCurrent = false)
-                    if (pan != Offset.Zero || zoom != 1f) {
-                        model.changeView(transformed(map(), center, pan, zoom))
-                    }
-                }
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
+    coroutineScope {
+        val oneFinger = OneFingerZoom(this)
+        var before: TracePoint? = null
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            fun map() = Mapping(model.view, size.width.toFloat(), size.height.toFloat())
+            oneFinger.touched()
+            if (isSecondTap(oneFinger, down)) {
+                // The first tap was only the start of this one.
+                val old = before
+                if (old == null) model.clearTrace() else model.traceAt(old.plot, old.x)
+                zoomAfter(oneFinger, down) { model.changeView(transformed(map(), down.position, Offset.Zero, it)) }
+                return@awaitEachGesture
             }
-        } while (event.changes.any { it.pressed })
-        if (!moved) pick(model, map(), down.position, reach)
+            var tracing = model.trace?.takeIf { t ->
+                t.y != null && (Offset(map().px(t.x), map().py(t.y)) - down.position).getDistance() < reach
+            }?.plot
+            var moved = false
+            do {
+                val event = awaitPointerEvent()
+                val fingers = event.changes.count { it.pressed }
+                if (fingers >= 2) tracing = null
+                val travelled = (event.changes.first().position - down.position).getDistance()
+                val starting = !moved && fingers == 1 && travelled > viewConfiguration.touchSlop
+                if (fingers >= 2 || starting) moved = true
+                if (moved && fingers > 0) {
+                    val plot = tracing
+                    if (plot != null) {
+                        model.traceAt(plot, map().x(event.changes.first().position.x))
+                    } else {
+                        // Catch up with the distance covered before it counted as a
+                        // drag, so the graph stays under the finger.
+                        val pan =
+                            if (starting) event.changes.first().position - down.position
+                            else event.calculatePan()
+                        val zoom = event.calculateZoom()
+                        val center = event.calculateCentroid(useCurrent = false)
+                        if (pan != Offset.Zero || zoom != 1f) {
+                            model.changeView(transformed(map(), center, pan, zoom))
+                        }
+                    }
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+            if (!moved) {
+                before = model.trace
+                pick(model, map(), down.position, reach)
+                oneFinger.tapped(down, currentEvent)
+            }
+        }
     }
 }
 

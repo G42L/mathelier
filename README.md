@@ -69,9 +69,12 @@ These are real screens, drawn by the app's own tests.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
 - **Live results:** mark a calculation *Live* and it follows its variables.
 - **Graphs** of anything in `x`, including calculus such as `diff(f(x),x)`.
-  Drag to move, pinch to zoom, tap a curve to trace it.
+  Drag to move and pinch to zoom, or double-tap to zoom in. With one finger: tap,
+  then touch again and slide down to zoom in or up to zoom out. Tap a curve to
+  trace it.
 - **3D graphs** of `z = f(x, y)`. Drag to turn, use two fingers to move and
-  zoom, tap a surface to read a point. The height adjusts to the surfaces.
+  zoom, or zoom with one finger as above. Tap a surface to read a point. The
+  height adjusts to the surfaces.
 - **Geometry:** points, segments, lines, circles and polygons, midpoints,
   perpendiculars, parallels, perpendicular bisectors and crossings. Drag a point
   and everything built on it follows, with live lengths, areas and angles. Drag a
