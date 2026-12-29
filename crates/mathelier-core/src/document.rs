@@ -266,6 +266,21 @@ pub fn message(error: &CasError) -> String {
     }
 }
 
+/// `[1.0,2.05]` as `[1,2.05]`.
+fn without_zeros(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(".0") {
+        let (before, after) = (&rest[..at], &rest[at + 2..]);
+        out.push_str(before);
+        if after.starts_with(|c: char| c.is_ascii_digit() || matches!(c, 'e' | 'E')) {
+            out.push_str(".0");
+        }
+        rest = after;
+    }
+    out + rest
+}
+
 /// `digits` significant digits, without trailing zeros.
 pub fn format_number(v: f64, digits: usize) -> String {
     if v == 0.0 {
@@ -622,7 +637,8 @@ impl Document {
     /// Puts the units back into a result.
     fn with_units(&self, text: &str, value: Evaluation) -> Result<Evaluation, String> {
         match units::read(text, &value.exact, self.degrees) {
-            None => Ok(value),
+            // `[[1.0,2.0]]` says nothing new about `[[1,2]]`.
+            None => Ok(Evaluation { approx: value.approx.filter(|a| without_zeros(a) != value.exact), ..value }),
             Some(read) => read.map(|(exact, approx)| Evaluation { exact, approx }),
         }
     }

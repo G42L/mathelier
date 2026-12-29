@@ -625,6 +625,13 @@ fn matrices() {
     assert_eq!(error("det(B)"), "This needs as many rows as columns, not a 2×3 matrix");
     assert!(error("B*A").contains("the second needs 3 rows, not 2"));
 
+    let mut approx = |input: &str| match run(&mut s, input) {
+        Outcome::Value { approx, .. } => approx,
+        other => panic!("{input}: {other:?}"),
+    };
+    assert_eq!(approx("A*B"), None);
+    assert_eq!(approx("A/2").as_deref(), Some("[[0.5,1.0],[1.5,2.0]]"));
+
     // A live result whose matrix changes to a size that doesn't fit, and back.
     exact(&mut s, "A*B");
     let id = s.document.history.last().unwrap().id;
