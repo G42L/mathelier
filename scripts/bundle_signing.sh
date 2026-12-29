@@ -149,9 +149,10 @@ echo "Key (SHA-256): $FINGERPRINT"
 LAST_FILE=$(dirname "$KEYSTORE")/last-bundle
 LAST=$(cat "$LAST_FILE" 2> /dev/null || true)
 if [ -n "$LAST" ] && has_history && git merge-base --is-ancestor "$LAST" HEAD 2> /dev/null; then
+    NEW=$(git --no-pager log --no-merges --format='  - %s' "$LAST..HEAD")
     echo
     echo "New since the last bundle, from commit $LAST:"
-    git --no-pager log --no-merges --format='  - %s' "$LAST..HEAD"
+    echo "${NEW:-  nothing}"
 fi
 [ -z "$COMMIT" ] || echo "${COMMIT%+}" > "$LAST_FILE"
 echo
