@@ -57,7 +57,7 @@ import kotlin.math.abs
 fun GraphScreen(model: AppViewModel) {
     val typing = model.keypadOpen && !model.textMode
     val field = if (model.solid) Field.Surface else Field.Graph
-    if (LocalFrame.current.wide) {
+    if (LocalSpace.current.wide) {
         // Only the side changes, so the graph stays as it is.
         Beside(side = { if (typing) FieldKeypad(model, field) else Lists(model, Modifier.fillMaxSize()) }) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -97,14 +97,14 @@ private fun Lists(model: AppViewModel, modifier: Modifier) {
             Tools(model)
             Results(model)
         }
-        val height = if (LocalFrame.current.wide) Modifier.weight(1f) else Modifier.heightIn(max = 220.dp)
+        val height = if (LocalSpace.current.wide) Modifier.weight(1f) else Modifier.heightIn(max = 220.dp)
         Column(height.verticalScroll(rememberScrollState())) {
             val sliders = if (model.solid) model.document.surfaceSliders else model.document.sliders
             sliders.forEach { VariableSlider(it) { v -> model.setVariable(it.name, v) } }
             if (!model.solid) model.document.scatters.forEach { ScatterRow(it, model) }
             val plots = model.document.plots.filter { it.surface == model.solid }
             plots.forEach { PlotRow(it, model) }
-            if (plots.isEmpty() && LocalFrame.current.wide) {
+            if (plots.isEmpty() && LocalSpace.current.wide) {
                 Text("Your graphs are listed here", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

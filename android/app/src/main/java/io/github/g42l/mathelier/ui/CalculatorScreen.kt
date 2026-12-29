@@ -62,7 +62,7 @@ fun CalculatorScreen(model: AppViewModel) {
         if (history.isNotEmpty()) list.animateScrollToItem(history.size)
     }
 
-    val wide = LocalFrame.current.wide
+    val wide = LocalSpace.current.wide
     val keypad: @Composable () -> Unit = { FieldKeypad(model, Field.Calculator) }
     Beside(side = if (wide && model.keypadOpen && !model.textMode) keypad else null) {
         Work(model, list, onClear = { confirming = true })

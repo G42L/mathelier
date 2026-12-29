@@ -80,7 +80,7 @@ fun App(model: AppViewModel) {
     MathelierTheme(model.look.isDark()) {
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints {
-                CompositionLocalProvider(LocalFrame provides Frame(maxWidth, maxHeight)) {
+                CompositionLocalProvider(LocalSpace provides Space(maxWidth, maxHeight)) {
                     Column(Modifier.safeDrawingPadding().imePadding()) {
                         if (model.showSettings) {
                             Centered { SettingsScreen(model) }
@@ -96,7 +96,7 @@ fun App(model: AppViewModel) {
 
 @Composable
 private fun Screens(model: AppViewModel) {
-    if (LocalFrame.current.wide) {
+    if (LocalSpace.current.wide) {
         Row {
             Rail(model)
             VerticalDivider()

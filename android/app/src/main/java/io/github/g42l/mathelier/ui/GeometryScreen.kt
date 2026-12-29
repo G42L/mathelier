@@ -77,7 +77,7 @@ private val GeometryTool.icon: ImageVector
 
 @Composable
 fun GeometryScreen(model: AppViewModel) {
-    if (LocalFrame.current.wide) {
+    if (LocalSpace.current.wide) {
         Beside(side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, 3) } }, sideWidth = 176.dp) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Drawing(model, Modifier.weight(1f))

@@ -1075,8 +1075,8 @@ class AppViewModel @JvmOverloads constructor(
 
     private companion object {
         const val TEXT_MODE = "text_mode"
-private const val GRAPH_SIZE = "graph_size"
-private const val GEOMETRY_SIZE = "geometry_size"
+        private const val GRAPH_SIZE = "graph_size"
+        private const val GEOMETRY_SIZE = "geometry_size"
         const val LOOK = "look"
         const val MAX_FILE = 20_000_000
         const val SCRIPT = "script"

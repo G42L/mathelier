@@ -64,7 +64,7 @@ fun DataScreen(model: AppViewModel) {
         Centered { StatisticsScreen(model) }
         return
     }
-    if (LocalFrame.current.wide) {
+    if (LocalSpace.current.wide) {
         Beside(
             side = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -132,7 +132,7 @@ private fun Grid(model: AppViewModel, modifier: Modifier) {
     val table = model.table
     val selected = model.selected
     // Always some empty space to grow into.
-    val fitting = (LocalFrame.current.width / CellWidth).toInt() + 1
+    val fitting = (LocalSpace.current.width / CellWidth).toInt() + 1
     val columns = maxOf(table.size + 2, selected.column + 2, fitting).coerceAtMost(MAX_COLUMNS)
     val rows = maxOf((table.maxOfOrNull { it.cells.size } ?: 0) + 20, selected.row + 20).coerceAtMost(MAX_ROWS)
     val across = rememberScrollState()

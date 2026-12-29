@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The space for the app, not counting a keyboard, which comes and goes. */
-class Frame(val width: Dp, val height: Dp) {
+class Space(val width: Dp, val height: Dp) {
     /**
      * A phone on its side or a tablet: things go beside each other instead of
      * below each other.
@@ -27,11 +27,11 @@ class Frame(val width: Dp, val height: Dp) {
     val side = (width * 0.42f).coerceIn(300.dp, 460.dp)
 }
 
-val LocalFrame = compositionLocalOf { Frame(411.dp, 891.dp) }
+val LocalSpace = compositionLocalOf { Space(411.dp, 891.dp) }
 
-/** [work] with something beside it. Only for wide frames. */
+/** [work] with something beside it. Only for wide spaces. */
 @Composable
-fun Beside(side: (@Composable () -> Unit)?, sideWidth: Dp = LocalFrame.current.side, work: @Composable RowScope.() -> Unit) {
+fun Beside(side: (@Composable () -> Unit)?, sideWidth: Dp = LocalSpace.current.side, work: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxSize()) {
         work()
         if (side != null) {

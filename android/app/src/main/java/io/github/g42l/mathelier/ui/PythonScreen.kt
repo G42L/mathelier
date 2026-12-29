@@ -78,7 +78,7 @@ private val CodeKeyboard = KeyboardOptions(
 fun PythonScreen(model: AppViewModel) {
     val focus = LocalFocusManager.current
     var editing by remember { mutableStateOf(false) }
-    val wide = LocalFrame.current.wide
+    val wide = LocalSpace.current.wide
     val console: @Composable () -> Unit = { ConsolePanel(model, Modifier.fillMaxSize()) }
     Beside(side = if (wide && model.showConsole) console else null) {
         Column(Modifier.weight(1f).fillMaxHeight()) {

@@ -59,17 +59,17 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
         }
         if (model.textMode) {
             TextButton(onClick = { model.changeTextMode(false) }) { Text("Use the maths keypad") }
-        } else if (model.keypadOpen && !LocalFrame.current.wide) {
+        } else if (model.keypadOpen && !LocalSpace.current.wide) {
             FieldKeypad(model, field)
         }
     }
 }
 
-/** The keypad for a field. In a wide frame it takes the side. */
+/** The keypad for a field. In a wide space it takes the side. */
 @Composable
 fun FieldKeypad(model: AppViewModel, field: Field) {
     BackHandler { model.keypadOpen = false }
-    val frame = LocalFrame.current
+    val frame = LocalSpace.current
     val matrix = model.editor(field).matrix
     BoxWithConstraints(contentAlignment = Alignment.BottomCenter, modifier = if (frame.wide) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
         // Up to seven rows of keys, below the row with the pages. In a tall
@@ -110,8 +110,8 @@ fun FieldKeypad(model: AppViewModel, field: Field) {
 @Composable
 internal fun keypadFolder(model: AppViewModel): () -> Boolean {
     val focus = LocalFocusManager.current
-    // In a wide frame the graph keeps its size.
-    val wide = LocalFrame.current.wide
+    // In a wide space the graph keeps its size.
+    val wide = LocalSpace.current.wide
     return remember(model, focus, wide) {
         {
             val open = model.keypadOpen && !model.textMode && !wide
