@@ -224,6 +224,10 @@ The script uses `release` as the key's name (alias), so keep that.
 4. For the next upload, just run the script again. Google Play wants a higher
    version code each time, and the script takes it from the date and time.
 
+The scripts work in a clone and in a downloaded ZIP. Both know which commit they
+are, which the app shows in its settings. A clone also lists what is new since
+the last bundle, which helps with the release notes.
+
 ### Release on GitHub
 
 Pushing a tag such as `v1.0.0` publishes the APKs, once all tests have passed.

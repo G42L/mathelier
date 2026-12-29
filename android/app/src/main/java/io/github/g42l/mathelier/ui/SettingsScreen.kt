@@ -1,5 +1,6 @@
 package io.github.g42l.mathelier.ui
 
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,7 +117,13 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
 
         Heading("About")
         val context = LocalContext.current
-        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+        val version = remember {
+            val packages = context.packageManager
+            val data = packages.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData
+            // `commit 1a2b3c4`, if the build knew it.
+            val commit = data?.getString("commit")?.trim()?.takeIf { ' ' in it }
+            listOfNotNull(packages.getPackageInfo(context.packageName, 0).versionName, commit).joinToString(", ")
+        }
         Note("${stringResource(R.string.app_name)} $version. Free software under the GNU GPL, version 3 or later, without any warranty.")
         Note("The app has no access to the internet and collects nothing.")
         val links = LocalUriHandler.current

@@ -43,7 +43,8 @@ fi
 [[ $CODE =~ ^[1-9][0-9]{0,8}$ ]] || fail "the version code must be a whole number, not '$CODE'"
 VERSION=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
 [ -n "$VERSION" ] || fail "no versionName in android/app/build.gradle.kts"
-[ -z "$(git status --porcelain 2> /dev/null)" ] || echo "Note: there are changes that aren't committed. They will be part of this build."
+COMMIT=$(commit_name)
+case $COMMIT in *+) echo "Note: there are changes that aren't committed. They will be part of this build." ;; esac
 
 # --- Key ---
 
@@ -90,11 +91,11 @@ FINGERPRINT=$(keytool -list -v -keystore "$KEYSTORE" -alias "$ALIAS" -storepass:
 
 # --- Build ---
 
-echo "Building Mathelier $VERSION, version code $CODE"
+echo "Building Mathelier $VERSION, version code $CODE, from commit ${COMMIT:-unknown}"
 (
     cd android
-    ./gradlew bundleRelease -Pbundle=true "-Pbuild=$CODE"
-    ./gradlew assembleRelease "-Pbuild=$CODE"
+    ./gradlew bundleRelease -Pbundle=true "-Pbuild=$CODE" "-Pcommit=$COMMIT"
+    ./gradlew assembleRelease "-Pbuild=$CODE" "-Pcommit=$COMMIT"
 )
 NAME=mathelier-$VERSION-$CODE
 OUT=android/app/build/outputs
@@ -143,4 +144,15 @@ echo "Signed and checked:"
 ls -lh dist/"$NAME"* | awk '{ print "  " $NF "  (" $5 ")" }'
 echo
 echo "Key (SHA-256): $FINGERPRINT"
+
+# With the history, say what is new: useful for the release notes.
+LAST_FILE=$(dirname "$KEYSTORE")/last-bundle
+LAST=$(cat "$LAST_FILE" 2> /dev/null || true)
+if [ -n "$LAST" ] && has_history && git merge-base --is-ancestor "$LAST" HEAD 2> /dev/null; then
+    echo
+    echo "New since the last bundle, from commit $LAST:"
+    git --no-pager log --no-merges --format='  - %s' "$LAST..HEAD"
+fi
+[ -z "$COMMIT" ] || echo "${COMMIT%+}" > "$LAST_FILE"
+echo
 echo "Upload dist/$NAME.aab in the Google Play Console, under Test and release."

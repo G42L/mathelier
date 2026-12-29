@@ -78,7 +78,7 @@ API=$(get ro.build.version.sdk)
 find_tools "$ABI"
 CODE=$(version_code)
 echo "Building for $ABI. The first time takes long, because it compiles Giac."
-(cd android && ./gradlew assembleDebug "-Pabis=$ABI" "-Pbuild=$CODE")
+(cd android && ./gradlew assembleDebug "-Pabis=$ABI" "-Pbuild=$CODE" "-Pcommit=$(commit_name)")
 
 APK=android/app/build/outputs/apk/debug/app-$ABI-debug.apk
 # -d allows going back to an older version.

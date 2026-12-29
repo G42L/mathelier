@@ -34,5 +34,6 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":python" />
+        <meta-data android:name="commit" android:value="${commit}" />
     </application>
 </manifest>

@@ -79,3 +79,21 @@ Android SDK, SDK Tools, tick Show Package Details, then NDK (Side by side) $NDK_
 # Year, day of the year and minute, such as 263630908. Grows all the time, on
 # any computer, and also in a copy of the project without its history.
 version_code() { date -u +%y%j%H%M; }
+
+# Whether this is a clone, and not a ZIP inside some other repository.
+has_history() {
+    [ "$(git rev-parse --is-inside-work-tree 2> /dev/null)" = true ] && [ -z "$(git rev-parse --show-prefix)" ]
+}
+
+# The commit that this copy of the project is, with a + if files were changed.
+# In a ZIP, GitHub has written it into commit.txt. Nothing if nobody knows.
+commit_name() {
+    local name
+    if has_history; then
+        name=$(git rev-parse --short HEAD) || return 0
+        [ -z "$(git status --porcelain)" ] || name=$name+
+    else
+        name=$(cat scripts/commit.txt 2> /dev/null) || return 0
+    fi
+    case $name in *Format*) ;; *) echo "$name" ;; esac
+}
