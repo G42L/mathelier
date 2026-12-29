@@ -280,7 +280,7 @@ class AppTest {
         compose.onNodeWithText("4.75").assertExists()
         compose.onNodeWithText("Close").performClick()
 
-        compose.onNodeWithText("Cobweb").performClick()
+        compose.onNodeWithText("Cobweb").performScrollTo().performClick()
         assertTrue(model.document.plots.single().sequence!!.web)
         val graph = compose.onNodeWithContentDescription("Graph of", substring = true)
         graph.performTouchInput {
@@ -295,7 +295,7 @@ class AppTest {
         assertEquals("u(0) = -4  u(1) = 1", model.trace!!.label)
         screenshot("cobweb")
 
-        compose.onNodeWithText("Exact formula").performClick()
+        compose.onNodeWithText("Exact formula").performScrollTo().performClick()
         waitFor { !model.running && model.document.history.isNotEmpty() }
         assertEquals("-10*(1/2)^n+6", model.lastValue())
     }

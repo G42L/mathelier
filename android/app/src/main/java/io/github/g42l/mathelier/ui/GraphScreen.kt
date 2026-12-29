@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -183,17 +185,14 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
 }
 
 /** The first terms, the table, the cobweb and the exact formula. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SequenceTools(plot: Plot, model: AppViewModel) {
     val sequence = plot.sequence ?: return
     var editing by remember { mutableStateOf(false) }
     var table by remember { mutableStateOf(false) }
     val names = sequence.first.indices.map { "u(${sequence.begin + it})" }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AssistChip(
             onClick = { editing = true },
             label = {
