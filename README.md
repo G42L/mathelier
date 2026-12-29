@@ -72,12 +72,12 @@ These are real screens, drawn by the app's own tests.
   <tr>
     <th>Equations step by step</th>
     <th>Derivatives step by step</th>
-    <th>In your language</th>
+    <th>Integrals, here in French</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/steps-quadratic.png" width="250" alt="A quadratic equation solved with its discriminant"></td>
     <td align="center"><img src="docs/images/steps-derivative.png" width="250" alt="A derivative with the product rule and the chain rule"></td>
-    <td align="center"><img src="docs/images/steps-french.png" width="250" alt="The same derivative in French"></td>
+    <td align="center"><img src="docs/images/steps-french.png" width="250" alt="An integral by parts, explained in French"></td>
   </tr>
   <tr>
     <th>Loans and savings</th>
