@@ -293,7 +293,7 @@ class AppTest {
             Outcome.Error("This needs as many rows as columns, not a 2×3 matrix"),
             model.document.history.last().outcome,
         )
-        press("Page [ ]", "Transpose", "A", "Right", "Times", "Matrix, 2 by 2", "1")
+        press("Page [ ]", "Transpose", "A", "Right", "Times", "Matrix, 2 by 2", "A")
         screenshot("matrices")
     }
 

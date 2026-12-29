@@ -126,7 +126,7 @@ private val MatrixKeys = listOf(
         call("trace"), call("lu"), call("qr"),
     ),
     listOf(call("dot"), call("cross"), call("norm"), call("identity"), call("ker")),
-    listOf(char("A"), char("B"), char("C"), char("="), Key(":=", "Define", Edit.type("≔"))),
+    listOf(char("A"), char("B"), char("C"), Key("×", "Times", Edit.type("·")), Key(":=", "Define", Edit.type("≔"))),
 )
 
 /** The largest matrix that the size picker offers. Buttons make it larger. */
