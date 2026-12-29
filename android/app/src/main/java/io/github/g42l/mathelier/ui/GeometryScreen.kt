@@ -54,6 +54,7 @@ import io.github.g42l.mathelier.core.DrawnKind
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Touch
+import io.github.g42l.mathelier.core.tr
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlinx.coroutines.coroutineScope
@@ -103,17 +104,17 @@ private fun Drawing(model: AppViewModel, modifier: Modifier) {
                 .padding(8.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
         ) {
-            IconAction(MathelierIcons.Undo, "Undo", onClick = model::undoGeometry)
+            IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoGeometry)
             IconAction(
                 MathelierIcons.Recenter,
-                "Reset view",
+                tr("Reset view"),
                 onClick = {
                     val v = model.geometry.view
                     val half = 10 * v.height / v.width
                     model.changeGeometryView(GraphView(-10.0, 10.0, -half, half))
                 },
             )
-            IconAction(MathelierIcons.Close, "Clear all", onClick = model::clearGeometry)
+            IconAction(MathelierIcons.Close, tr("Clear all"), onClick = model::clearGeometry)
         }
     }
 }
@@ -197,8 +198,8 @@ private fun GeometryCanvas(model: AppViewModel) {
             }
             .semantics {
                 contentDescription =
-                    if (geometry.objects.isEmpty()) "Empty drawing"
-                    else "Drawing: " + geometry.objects.joinToString { it.text }
+                    if (geometry.objects.isEmpty()) tr("Empty drawing")
+                    else tr("Drawing: {0}", geometry.objects.joinToString { it.text })
             }
             .geometryGestures(model),
     ) {

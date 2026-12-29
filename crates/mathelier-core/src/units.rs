@@ -136,7 +136,7 @@ fn find(name: &str, degrees: bool) -> Result<Unit, String> {
         "deg" | "°" => return Ok(Unit { factor: if degrees { "1" } else { "pi/180" }.into(), dimension: NONE }),
         "%" => return Ok(Unit { factor: "1/100".into(), dimension: NONE }),
         _ if TEMPERATURES.contains(&name) => {
-            return Err("°C and °F can only be converted, as in 20_degC -> _degF. Calculate with _K".into());
+            return Err(tr!("°C and °F can only be converted, as in 20_degC -> _degF. Calculate with _K"));
         }
         _ => {}
     }
@@ -149,7 +149,7 @@ fn find(name: &str, degrees: bool) -> Result<Unit, String> {
             return Ok(Unit { factor: times(scale, u.1), dimension: u.2 });
         }
     }
-    Err(format!("There is no unit _{name}"))
+    Err(tr!("There is no unit _{0}", name))
 }
 
 /// A unit by its name, or a formula of units such as `km/h`.
@@ -181,7 +181,7 @@ fn measure(text: &str, degrees: bool) -> Option<Unit> {
 }
 
 fn find_constant(name: &str) -> Result<Unit, String> {
-    let c = CONSTANTS.iter().find(|c| c.0 == name).ok_or(format!("There is no constant _{name}_"))?;
+    let c = CONSTANTS.iter().find(|c| c.0 == name).ok_or(tr!("There is no constant _{0}_", name))?;
     Ok(Unit { factor: c.2.into(), dimension: c.3 })
 }
 
@@ -285,7 +285,7 @@ struct Translated {
 /// Reads the unit at the start of `text`, which follows an underscore.
 fn unit(text: &str, degrees: bool, typed: &mut Vec<String>) -> Result<(String, usize), String> {
     if text.starts_with('(') {
-        let end = closing(text).ok_or("missing ')' after a unit")?;
+        let end = closing(text).ok_or_else(|| tr!("missing ')' after a unit"))?;
         let mut out = String::new();
         let mut rest = &text[..end];
         while let Some(c) = rest.chars().next() {
@@ -308,7 +308,7 @@ fn unit(text: &str, degrees: bool, typed: &mut Vec<String>) -> Result<(String, u
     let length = name_length(text);
     let name = &text[..length];
     if name.is_empty() {
-        return Err("A unit is missing after _".into());
+        return Err(tr!("A unit is missing after _"));
     }
     if text[length..].starts_with('_') {
         return Ok((find_constant(name)?.text(), length + 1));
@@ -411,7 +411,7 @@ fn temperature(value: &str, to: &str, degrees: bool) -> Option<Result<String, St
     }
     let number = number.trim_end().trim_end_matches('*');
     if translate(number, degrees).is_ok_and(|t| t.is_some()) || number.is_empty() {
-        return Some(Err("Convert one temperature at a time, such as 20_degC -> _degF".into()));
+        return Some(Err(tr!("Convert one temperature at a time, such as 20_degC -> _degF")));
     }
     let kelvin = match from {
         "C" => format!("(({number})+27315/100)"),
@@ -484,24 +484,24 @@ fn value_of(text: &str) -> Option<f64> {
     constant(&ast, &known).ok().filter(|v| v.is_finite() && *v != 0.0)
 }
 
-const MIXED: &str = "The units don't go together";
+const MIXED: &str = crate::words::word("The units don't go together");
 
 /// Exponents of the base units, found by comparing results.
 fn dimension(one: &str, twos: &[&str], primes: &str) -> Result<[f64; 7], String> {
-    let base = value_of(one).ok_or("The unit of the result isn't clear")?;
+    let base = value_of(one).ok_or_else(|| tr!("The unit of the result isn't clear"))?;
     let mut all = [0.0; 7];
     let mut expected = 1.0;
     for i in 0..7 {
-        let ratio = value_of(twos[i]).ok_or(MIXED)? / base;
+        let ratio = value_of(twos[i]).ok_or_else(|| tr!(MIXED))? / base;
         let power = (12.0 * ratio.log2()).round() / 12.0;
         if !((ratio.log2() - power).abs() < 1e-9) {
-            return Err(MIXED.into());
+            return Err(tr!(MIXED));
         }
         all[i] = power;
         expected *= f64::from(PRIMES[i]).powf(power);
     }
-    let ratio = value_of(primes).ok_or(MIXED)? / base;
-    if (ratio / expected - 1.0).abs() < 1e-8 { Ok(all) } else { Err(MIXED.into()) }
+    let ratio = value_of(primes).ok_or_else(|| tr!(MIXED))? / base;
+    if (ratio / expected - 1.0).abs() < 1e-8 { Ok(all) } else { Err(tr!(MIXED)) }
 }
 
 /// `m/s^2`, or `None` for a plain number.
@@ -568,7 +568,7 @@ fn one(parts: &[&str], typed: &[String], to: Option<&str>, degrees: bool) -> Res
     if !zero {
         let powers = dimension(&value, &parts[2..9], parts[9])?;
         match (base_text(&powers), &unit) {
-            (Some(left), Some(unit)) => return Err(format!("{unit} doesn't fit here: {left} is left over")),
+            (Some(left), Some(unit)) => return Err(tr!("{0} doesn't fit here: {1} is left over", unit, left)),
             (None, _) => {}
             (Some(base), None) => {
                 let exact: Dimension = std::array::from_fn(|i| powers[i] as i8);
@@ -628,7 +628,7 @@ pub fn read(text: &str, exact: &str, degrees: bool) -> Option<Result<(String, Op
         return Some(Ok((with_unit(parts[1], &unit), approx)));
     }
     if parts.len() != 11 {
-        return Some(Err("The unit of the result isn't clear".into()));
+        return Some(Err(tr!("The unit of the result isn't clear")));
     }
     let typed = translate(value, degrees).ok().flatten().map(|t| t.typed).unwrap_or_default();
     let parts = &parts[1..];
@@ -639,7 +639,7 @@ pub fn read(text: &str, exact: &str, degrees: bool) -> Option<Result<(String, Op
     let Some(lists) = lists else { return Some(one(parts, &typed, to, degrees)) };
     let count = lists[0].len();
     if lists.iter().any(|l| l.len() != count) {
-        return Some(Err("The unit of the result isn't clear".into()));
+        return Some(Err(tr!("The unit of the result isn't clear")));
     }
     if count == 1 && lists[0][0].is_empty() {
         return Some(Ok(("[]".into(), None)));

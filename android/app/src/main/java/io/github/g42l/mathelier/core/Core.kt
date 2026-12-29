@@ -287,6 +287,9 @@ class Core {
             Feature(it.getLong("plot"), it.getString("kind"), it.getDouble("x"), it.getDouble("y"), it.getString("label"))
         }
 
+    /** Translations of the messages. They count for the whole app. */
+    fun setWords(words: Map<String, String>) = run { call("set_words", "words" to JSONObject(words)) }
+
     fun render(text: String): MathRow = MathRow.parse(call("render", "text" to text) as JSONArray)
 
     fun edit(field: Field, action: Edit): EditorState =

@@ -68,12 +68,9 @@ fn replace(ast: Ast, lead: i64, order: &mut i64) -> Result<Ast, String> {
                 [a] => offset(a),
                 _ => None,
             };
-            let back = lead - k.ok_or("Write earlier terms as u(n) or u(n-1)")?;
+            let back = lead - k.ok_or_else(|| tr!("Write earlier terms as u(n) or u(n-1)"))?;
             if !(1..=MAX_ORDER).contains(&back) {
-                return Err(format!(
-                    "u({}) can only use the two terms before it: u({}) and u({})",
-                    index(lead), index(lead - 1), index(lead - 2),
-                ));
+                return Err(tr!("u({0}) can only use the two terms before it: u({1}) and u({2})", index(lead), index(lead - 1), index(lead - 2)));
             }
             *order = back.max(*order);
             Ast::Name(BACK[back as usize - 1].into())
@@ -107,12 +104,12 @@ pub fn recognise(text: &str) -> Option<Result<String, String>> {
 
 impl Rule {
     pub fn read(text: &str) -> Result<Self, String> {
-        let (left, right) = text.split_once('=').ok_or("A sequence needs an =")?;
-        let lead = parse(left).ok().and_then(|a| term(&a)).ok_or("A sequence starts with u(n) =")?;
+        let (left, right) = text.split_once('=').ok_or_else(|| tr!("A sequence needs an ="))?;
+        let lead = parse(left).ok().and_then(|a| term(&a)).ok_or_else(|| tr!("A sequence starts with u(n) ="))?;
         let mut order = 0;
         let ast = parse(right).map_err(|e| e.0)?;
         if names(right).iter().any(|n| n == "x") {
-            return Err("In a sequence the variable is n, not x".into());
+            return Err(tr!("In a sequence the variable is n, not x"));
         }
         let right_ast = replace(ast, lead, &mut order)?;
         Ok(Self { lead, order: order as usize, right: right_ast, right_text: right.into() })
@@ -189,7 +186,7 @@ impl Sequence {
         let map = if web && rule.has_web() { Some(compile_with(&rule.right, d, BACK[0])?) } else { None };
         let first = first.iter().copied().take(rule.order).collect::<Vec<_>>();
         if first.len() < rule.order {
-            return Err(CompileError::Other("The first terms are missing".into()));
+            return Err(CompileError::Other(tr!("The first terms are missing")));
         }
         Ok(Self { lead: rule.lead, begin, first, next, map })
     }

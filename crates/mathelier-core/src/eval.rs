@@ -77,8 +77,8 @@ pub enum CompileError {
 impl std::fmt::Display for CompileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Undefined(names) => write!(f, "{} has no value", names.join(", ")),
-            Self::UnknownFunction(name) => write!(f, "{name}() cannot be plotted"),
+            Self::Undefined(names) => f.write_str(&tr!("{0} has no value", names.join(", "))),
+            Self::UnknownFunction(name) => f.write_str(&tr!("{0}() cannot be plotted", name)),
             Self::Other(m) => f.write_str(m),
         }
     }
@@ -327,7 +327,7 @@ impl Compiler<'_> {
     fn node(&mut self, ast: &Ast, scope: &BTreeMap<String, Node>) -> Compiled {
         self.nodes += 1;
         if self.nodes > MAX_NODES {
-            return Err(CompileError::Other("expression too large to plot".into()));
+            return Err(CompileError::Other(tr!("expression too large to plot")));
         }
         let mut sub = |a: &Ast| self.node(a, scope).map(Box::new);
         let node = match ast {
@@ -349,7 +349,7 @@ impl Compiler<'_> {
         match name {
             "pi" => return Ok(Node::Const(std::f64::consts::PI)),
             "e" => return Ok(Node::Const(std::f64::consts::E)),
-            "i" => return Err(CompileError::Other("complex values cannot be plotted".into())),
+            "i" => return Err(CompileError::Other(tr!("complex values cannot be plotted"))),
             _ => {}
         }
         let definitions = self.definitions;
@@ -366,7 +366,7 @@ impl Compiler<'_> {
                     (exact, _) => exact,
                 }
             }
-            Some(_) => Err(CompileError::Other(format!("{name} is a function: write {name}(x)"))),
+            Some(_) => Err(CompileError::Other(tr!("{0} is a function: write {0}(x)", name))),
             None => {
                 if !self.undefined.iter().any(|n| n == name) {
                     self.undefined.push(name.to_string());
@@ -379,7 +379,7 @@ impl Compiler<'_> {
     fn inline(&mut self, name: &str, body: &str, scope: &BTreeMap<String, Node>) -> Compiled {
         self.calls += 1;
         if self.calls > MAX_CALLS {
-            return Err(CompileError::Other(format!("{name} refers to itself")));
+            return Err(CompileError::Other(tr!("{0} refers to itself", name)));
         }
         let ast = parse(body).map_err(|e| CompileError::Other(format!("{name}: {}", e.0)))?;
         let node = self.node(&ast, scope)?;
@@ -393,10 +393,10 @@ impl Compiler<'_> {
         // A user definition wins, as it does in the CAS.
         if let Some(d) = definitions.get(name) {
             if d.params.is_empty() {
-                return Err(CompileError::Other(format!("{name} is not a function: write {name}*(...)")));
+                return Err(CompileError::Other(tr!("{0} is not a function: write {0}*(...)", name)));
             }
             if d.params.len() != args.len() {
-                return Err(CompileError::Other(format!("{name} takes {} argument(s)", d.params.len())));
+                return Err(CompileError::Other(tr!("{0} takes {1} argument(s)", name, d.params.len())));
             }
             for a in args {
                 nodes.push(self.node(a, scope)?);
@@ -439,7 +439,7 @@ impl Compiler<'_> {
                 }
                 result
             }
-            _ => return Err(CompileError::Other(format!("wrong number of arguments for {name}()"))),
+            _ => return Err(CompileError::Other(tr!("wrong number of arguments for {0}()", name))),
         };
         Ok(fold(node))
     }

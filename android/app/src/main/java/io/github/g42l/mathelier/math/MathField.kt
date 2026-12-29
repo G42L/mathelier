@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.EditorState
+import io.github.g42l.mathelier.core.tr
 
 /** An editable formula. Keys come from the keypad; touch moves the cursor. */
 @Composable
@@ -100,7 +101,7 @@ fun MathField(
             .heightIn(min = 60.dp, max = 180.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
-                onClick(label = "Edit") {
+                onClick(label = tr("Edit")) {
                     onActivate()
                     true
                 }

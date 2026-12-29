@@ -23,9 +23,9 @@ use Shape::{List, Matrix, Number, Unknown};
 impl std::fmt::Display for Shape {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Number => f.write_str("a number"),
-            List(n) => write!(f, "a list of {n}"),
-            Matrix(r, c) => write!(f, "a {r}×{c} matrix"),
+            Number => f.write_str(&tr!("a number")),
+            List(n) => f.write_str(&tr!("a list of {0}", n)),
+            Matrix(r, c) => f.write_str(&tr!("a {0}×{1} matrix", r, c)),
             Unknown => f.write_str("something"),
         }
     }
@@ -99,7 +99,7 @@ fn sum(a: Shape, b: Shape) -> Checked {
         // Giac adds a number to the diagonal, like other calculators do.
         (Matrix(r, c), Number) | (Number, Matrix(r, c)) if r == c => Ok(Matrix(r, c)),
         _ if a == b => Ok(a),
-        _ => Err(format!("The sizes don't fit: {a} and {b} can't be added or subtracted")),
+        _ => Err(tr!("The sizes don't fit: {0} and {1} can't be added or subtracted", a, b)),
     }
 }
 
@@ -111,17 +111,15 @@ fn product(a: Shape, b: Shape) -> Checked {
         (Matrix(r, c), List(n)) if c == n => Ok(List(r)),
         (List(n), Matrix(r, c)) if n == r => Ok(List(c)),
         (Matrix(r, c), Matrix(s, d)) if c == s => Ok(Matrix(r, d)),
-        (Matrix(_, c), Matrix(r, _)) => Err(format!(
-            "The sizes don't fit: the first matrix has {c} columns, so the second needs {c} rows, not {r}"
-        )),
-        _ => Err(format!("The sizes don't fit: {a} can't be multiplied by {b}")),
+        (Matrix(_, c), Matrix(r, _)) => Err(tr!("The sizes don't fit: the first matrix has {0} columns, so the second needs {0} rows, not {1}", c, r)),
+        _ => Err(tr!("The sizes don't fit: {0} can't be multiplied by {1}", a, b)),
     }
 }
 
 fn quotient(a: Shape, b: Shape) -> Checked {
     match (a, b) {
-        (_, Matrix(..)) => Err("Can't divide by a matrix. Multiply by its inverse instead: A·B^(-1)".into()),
-        (_, List(_)) => Err("Can't divide by a list".into()),
+        (_, Matrix(..)) => Err(tr!("Can't divide by a matrix. Multiply by its inverse instead: A·B^(-1)")),
+        (_, List(_)) => Err(tr!("Can't divide by a list")),
         (_, Number) => Ok(a),
         _ => Ok(Unknown),
     }
@@ -137,7 +135,7 @@ fn power(a: Shape, b: Shape) -> Checked {
 }
 
 fn square(shape: Shape) -> String {
-    format!("This needs as many rows as columns, not {shape}")
+    tr!("This needs as many rows as columns, not {0}", shape)
 }
 
 fn call(name: &str, args: &[Ast], shapes: &[Shape]) -> Checked {
@@ -161,7 +159,7 @@ fn call(name: &str, args: &[Ast], shapes: &[Shape]) -> Checked {
             _ => Unknown,
         },
         ("dot" | "cross", [List(n), List(m)]) if n != m => {
-            return Err(format!("The sizes don't fit: a list of {n} and a list of {m}"));
+            return Err(tr!("The sizes don't fit: a list of {0} and a list of {1}", n, m));
         }
         ("dot", [List(_), List(_)]) => Number,
         ("cross", [List(_), List(_)]) => List(3),

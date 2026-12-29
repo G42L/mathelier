@@ -41,15 +41,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.AxisLabel
 import io.github.g42l.mathelier.core.View3
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import io.github.g42l.mathelier.core.tr
 import java.nio.ByteBuffer
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private class Frame(val image: ImageBitmap, val labels: List<AxisLabel>, /** Screen pixels per image pixel. */ val scale: Float)
 
@@ -115,8 +116,8 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             .onSizeChanged { size = it }
             .semantics {
                 contentDescription =
-                    if (surfaces.isEmpty()) "Empty 3D graph"
-                    else "3D graph of " + surfaces.joinToString { it.expr }
+                    if (surfaces.isEmpty()) tr("Empty 3D graph")
+                    else tr("3D graph of {0}", surfaces.joinToString { it.expr })
             },
     ) {
         Canvas(Modifier.fillMaxSize().surfaceGestures(model, keypadFolder(model))) {

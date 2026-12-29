@@ -37,6 +37,7 @@ import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
+import io.github.g42l.mathelier.core.Language
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.python.EventQueue
@@ -391,6 +392,59 @@ class AppTest {
         val shorter = resized(moved, upright, IntSize(1080, 900))
         assertEquals(moved.xmin, shorter.xmin, 0.0)
         assertEquals(1.0, unit(shorter, IntSize(1080, 900)), 1e-9)
+    }
+
+    @Test
+    fun languages() {
+        val model = start()
+        press("Settings")
+        compose.onNodeWithText("Français").performScrollTo().performClick()
+        compose.onNodeWithText("Réglages").assertExists()
+        screenshot("french-settings")
+        press("Retour")
+        model.enter("inv([[1,2],[2,4]])")
+        assertEquals(Outcome.Error("Cette matrice n'a pas d'inverse"), model.document.history.last().outcome)
+        model.enter("A:=[[1,2,3],[4,5,6]]")
+        model.enter("det(A)")
+        assertEquals(
+            Outcome.Error("Il faut autant de lignes que de colonnes, pas une matrice 2×3"),
+            model.document.history.last().outcome,
+        )
+        screenshot("french-calculator")
+        press("Géométrie")
+        compose.onNodeWithText("Déplacer: Choisissez un outil pour commencer").assertExists()
+
+        // Every language fits, also where there is little space.
+        for (language in Language.entries) {
+            compose.runOnUiThread {
+                model.changeLanguage(language)
+                model.openScreen(Screen.Graphs)
+                if (model.document.plots.isEmpty()) model.addPlot("u(n+1)=u(n)/2+3")
+            }
+            screenshot("graphs-${language.code}")
+            compose.runOnUiThread {
+                model.openScreen(Screen.Data)
+                model.paste("1\t2\n3\t4\n5\t7")
+                model.showStatistics = true
+            }
+            assertEquals(10, model.statistics(0)!!.lines.size)
+            screenshot("statistics-${language.code}")
+            compose.runOnUiThread { model.showStatistics = false }
+        }
+        compose.runOnUiThread { model.changeLanguage(null) }
+        assertEquals(Language.English, model.language)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "sv-rSE-w360dp-h640dp-xhdpi")
+    fun followsThePhonesLanguage() {
+        val model = start()
+        assertEquals(Language.Swedish, model.language)
+        press("Data")
+        compose.onNodeWithText("Statistik").assertExists()
+        press("Python")
+        screenshot("swedish-python")
+        assertTrue(model.code.text.startsWith("# Tryck på triangeln"))
     }
 
     @Test

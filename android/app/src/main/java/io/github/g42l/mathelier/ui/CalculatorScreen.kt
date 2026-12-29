@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Entry
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathText
 
 @Composable
@@ -82,7 +83,7 @@ private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () 
             item {
                 if (history.isEmpty()) Help()
                 else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconAction(MathelierIcons.Delete, "Clear history", onClick = onClear)
+                    IconAction(MathelierIcons.Delete, tr("Clear history"), onClick = onClear)
                 }
             }
             items(history, key = { it.id }) { HistoryItem(it, model) }
@@ -91,7 +92,7 @@ private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () 
         model.inputError?.let {
             Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
-        InputBar(model, Field.Calculator, label = "Expression", action = "Calculate", icon = MathelierIcons.Enter)
+        InputBar(model, Field.Calculator, label = tr("Expression"), action = tr("Calculate"), icon = MathelierIcons.Enter)
     }
 }
 
@@ -100,24 +101,24 @@ private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () 
 private fun ClearHistoryDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Clear the history?") },
-        text = { Text("Variables, functions and graphs stay.") },
+        title = { Text(tr("Clear the history?")) },
+        text = { Text(tr("Variables, functions and graphs stay.")) },
         confirmButton = {
             TextButton(
                 onClick = {
                     onConfirm()
                     onDismiss()
                 },
-            ) { Text("Clear") }
+            ) { Text(tr("Clear")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
 @Composable
 private fun Help() {
     Text(
-        "Type a formula below. Define a variable with a := 3, or a function with f(x) := a·x².",
+        tr("Type a formula below. Define a variable with a := 3, or a function with f(x) := a·x²."),
         Modifier.padding(top = 16.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -137,7 +138,7 @@ private fun Definitions(model: AppViewModel) {
                 onClick = { model.changeDegrees(!degrees) },
                 label = { Text(if (degrees) "deg" else "rad") },
                 modifier = Modifier.semantics {
-                    contentDescription = if (degrees) "Angles in degrees" else "Angles in radians"
+                    contentDescription = if (degrees) tr("Angles in degrees") else tr("Angles in radians")
                 },
             )
         }
@@ -157,7 +158,7 @@ private fun Definitions(model: AppViewModel) {
                 trailingIcon = {
                     Icon(
                         MathelierIcons.Close,
-                        "Delete ${definition.name}",
+                        tr("Delete {0}", definition.name),
                         Modifier
                             .clickable { model.deleteDefinition(definition.name) }
                             .padding(6.dp)
@@ -178,7 +179,7 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
                 entry.input,
                 Modifier
                     .horizontalScroll(rememberScrollState())
-                    .clickable(onClickLabel = "Edit again") { model.reuse(entry.input) },
+                    .clickable(onClickLabel = tr("Edit again")) { model.reuse(entry.input) },
                 fontSize = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -187,24 +188,24 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
                     Result(outcome, model)
                     if (entry.degrees) {
                         Text(
-                            "in degrees",
+                            tr("in degrees"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                is Outcome.Defined -> Text("Defined")
+                is Outcome.Defined -> Text(tr("Defined"))
                 is Outcome.Error -> Text(outcome.message, color = MaterialTheme.colorScheme.error)
             }
         }
         (entry.outcome as? Outcome.Defined)?.call?.let { call ->
-            IconAction(MathelierIcons.Plot, "Plot $call", onClick = { model.plotFromCalculator(call) })
+            IconAction(MathelierIcons.Plot, tr("Plot {0}", call), onClick = { model.plotFromCalculator(call) })
         }
         if (entry.linked) {
             FilterChip(
                 selected = entry.live,
                 onClick = { model.setLive(entry.id, !entry.live) },
-                label = { Text("Live") },
+                label = { Text(tr("Live")) },
             )
         }
     }
@@ -222,8 +223,8 @@ private fun Result(value: Outcome.Value, model: AppViewModel) {
         Modifier
             .horizontalScroll(rememberScrollState())
             .combinedClickable(
-                onClickLabel = "Use this result",
-                onLongClickLabel = "Copy",
+                onClickLabel = tr("Use this result"),
+                onLongClickLabel = tr("Copy"),
                 onLongClick = { clipboard.setText(AnnotatedString(value.exact)) },
                 onClick = { model.insertResult(value.exact) },
             ),

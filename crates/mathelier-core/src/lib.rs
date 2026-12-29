@@ -1,3 +1,5 @@
+#[macro_use]
+pub mod words;
 pub mod analysis;
 pub mod chance;
 pub mod curves;

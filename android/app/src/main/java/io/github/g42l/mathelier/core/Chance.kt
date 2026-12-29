@@ -1,15 +1,17 @@
 package io.github.g42l.mathelier.core
 
 /** Distributions; [names] and [usual] are those of the parameters. */
-enum class Family(val key: String, val label: String, val names: List<String>, val usual: List<String>) {
-    Normal("normal", "Normal", listOf("μ", "σ"), listOf("0", "1")),
+enum class Family(val key: String, private val english: String, val names: List<String>, val usual: List<String>) {
+    Normal("normal", word("Normal"), listOf("μ", "σ"), listOf("0", "1")),
     Student("student", "t", listOf("df"), listOf("10")),
     ChiSquare("chi_square", "χ²", listOf("df"), listOf("5")),
     F("f", "F", listOf("df₁", "df₂"), listOf("5", "10")),
-    Binomial("binomial", "Binomial", listOf("n", "p"), listOf("10", "0.5")),
-    Poisson("poisson", "Poisson", listOf("λ"), listOf("4")),
-    Geometric("geometric", "Geometric", listOf("p"), listOf("0.2")),
-    Exponential("exponential", "Exponential", listOf("λ"), listOf("1")),
+    Binomial("binomial", word("Binomial"), listOf("n", "p"), listOf("10", "0.5")),
+    Poisson("poisson", word("Poisson"), listOf("λ"), listOf("4")),
+    Geometric("geometric", word("Geometric"), listOf("p"), listOf("0.2")),
+    Exponential("exponential", word("Exponential"), listOf("λ"), listOf("1"));
+
+    val label get() = tr(english)
 }
 
 /** Less, greater or both: the direction of a test, and the place of an area. */
@@ -33,15 +35,17 @@ data class Chance(
     val top: Double,
 )
 
-enum class Procedure(val key: String, val label: String) {
-    Mean("mean", "Mean"),
-    TwoMeans("two_means", "Two means"),
-    Paired("paired", "Pairs"),
-    Proportion("proportion", "Proportion"),
-    TwoProportions("two_proportions", "Two proportions"),
-    Independence("independence", "Independence"),
-    Goodness("goodness", "Goodness of fit"),
-    Correlation("correlation", "Correlation"),
+enum class Procedure(val key: String, private val english: String) {
+    Mean("mean", word("Mean")),
+    TwoMeans("two_means", word("Two means")),
+    Paired("paired", word("Pairs")),
+    Proportion("proportion", word("Proportion")),
+    TwoProportions("two_proportions", word("Two proportions")),
+    Independence("independence", word("Independence")),
+    Goodness("goodness", word("Goodness of fit")),
+    Correlation("correlation", word("Correlation"));
+
+    val label get() = tr(english)
 }
 
 /** A column of the table, or typed values. */

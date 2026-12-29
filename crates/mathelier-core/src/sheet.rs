@@ -66,7 +66,7 @@ fn number(text: &str) -> Option<f64> {
 impl Sheet {
     fn column_mut(&mut self, column: usize) -> Result<&mut Column, String> {
         if column >= MAX_COLUMNS {
-            return Err(format!("The table has at most {MAX_COLUMNS} columns"));
+            return Err(tr!("The table has at most {0} columns", MAX_COLUMNS));
         }
         if self.columns.len() <= column {
             self.columns.resize(column + 1, Column::default());
@@ -100,14 +100,14 @@ impl Sheet {
 
     pub fn set_cell(&mut self, (column, row): At, text: &str) -> Result<(), String> {
         if row >= MAX_ROWS {
-            return Err(format!("The table has at most {MAX_ROWS} rows"));
+            return Err(tr!("The table has at most {0} rows", MAX_ROWS));
         }
         if text.len() > MAX_CELL_BYTES {
-            return Err("Too long for a cell".into());
+            return Err(tr!("Too long for a cell"));
         }
         let c = self.column_mut(column)?;
         if !c.formula.is_empty() {
-            return Err(format!("Column {} is calculated", letter(column)));
+            return Err(tr!("Column {0} is calculated", letter(column)));
         }
         if c.cells.len() <= row {
             c.cells.resize(row + 1, String::new());
@@ -247,7 +247,7 @@ impl Sheet {
             waiting.insert(*at, count);
             if links > MAX_LINKS {
                 for (c, r) in jobs.keys() {
-                    values[*c][*r] = Value::Error("The table is too large to calculate".into());
+                    values[*c][*r] = Value::Error(tr!("The table is too large to calculate"));
                 }
                 return values;
             }
@@ -266,7 +266,7 @@ impl Sheet {
             }
         }
         for (c, r) in waiting.into_keys() {
-            values[c][r] = Value::Error("Refers to itself".into());
+            values[c][r] = Value::Error(tr!("Refers to itself"));
         }
         values
     }
@@ -413,10 +413,10 @@ impl Formula {
             .and_then(|ast| constant(&ast, definitions).map_err(Problem::Message));
         match result {
             Ok(v) if v.is_finite() => Value::Number(v),
-            Ok(_) => Value::Error("Undefined".into()),
+            Ok(_) => Value::Error(tr!("Undefined")),
             // A gap in the data is a gap in the calculated column.
             Err(Problem::Blank(_)) if row.is_some() => Value::Empty,
-            Err(Problem::Blank(at)) => Value::Error(format!("{} is empty", cell_name(at))),
+            Err(Problem::Blank(at)) => Value::Error(tr!("{0} is empty", cell_name(at))),
             Err(Problem::Message(m)) => Value::Error(m),
         }
     }
@@ -478,8 +478,8 @@ fn substitute(
     let read = |at: At| match values.get(at.0).and_then(|c| c.get(at.1)).unwrap_or(&Value::Empty) {
         Value::Number(v) => Ok(*v),
         Value::Empty => Err(Problem::Blank(at)),
-        Value::Text(_) => Err(Problem::Message(format!("{} is not a number", cell_name(at)))),
-        Value::Error(_) => Err(Problem::Message(format!("{} has an error", cell_name(at)))),
+        Value::Text(_) => Err(Problem::Message(tr!("{0} is not a number", cell_name(at)))),
+        Value::Error(_) => Err(Problem::Message(tr!("{0} has an error", cell_name(at)))),
     };
     Ok(match ast {
         Ast::Num(_) => ast.clone(),
@@ -494,11 +494,11 @@ fn substitute(
                 None => {
                     let name = sheet.columns.get(c).map(|c| c.name.clone()).filter(|n| !n.is_empty());
                     let name = name.unwrap_or_else(|| letter(c).to_string());
-                    return Err(Problem::Message(format!("{name} is a whole column: try mean({name})")));
+                    return Err(Problem::Message(tr!("{0} is a whole column: try mean({0})", name)));
                 }
             },
             Some(Reference::Range(..)) => {
-                return Err(Problem::Message("A range needs a function, such as sum(A1:A9)".into()));
+                return Err(Problem::Message(tr!("A range needs a function, such as sum(A1:A9)")));
             }
         },
         Ast::Call(name, args) if TOTALS.contains(&name.as_str()) => {
@@ -539,7 +539,7 @@ fn total(name: &str, v: &[f64]) -> Result<f64, String> {
     match name {
         "count" => return Ok(v.len() as f64),
         "sum" => return Ok(v.iter().sum()),
-        _ if v.is_empty() => return Err("There are no numbers".into()),
+        _ if v.is_empty() => return Err(tr!("There are no numbers")),
         _ => {}
     }
     Ok(match name {
@@ -550,7 +550,7 @@ fn total(name: &str, v: &[f64]) -> Result<f64, String> {
         // As in Giac: stddev and variance divide by n, stddevp by n-1.
         "variance" => stats::variance(v, 0).expect("not empty"),
         "stddev" => stats::variance(v, 0).expect("not empty").sqrt(),
-        _ => stats::variance(v, 1).ok_or("Needs two numbers")?.sqrt(),
+        _ => stats::variance(v, 1).ok_or_else(|| tr!("Needs two numbers"))?.sqrt(),
     })
 }
 

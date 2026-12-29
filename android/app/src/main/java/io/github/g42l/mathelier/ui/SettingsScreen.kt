@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,9 +39,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.R
+import io.github.g42l.mathelier.core.Language
+import io.github.g42l.mathelier.core.tr
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 const val SOURCE_CODE = "https://github.com/G42L/mathelier"
 private const val PRIVACY = "$SOURCE_CODE/blob/main/PRIVACY.md"
@@ -53,15 +57,16 @@ fun SettingsScreen(model: AppViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(
                 MathelierIcons.Back,
-                "Back",
+                tr("Back"),
                 onClick = { if (licences) licences = false else model.showSettings = false },
             )
-            Text(if (licences) "Licences" else "Settings", style = MaterialTheme.typography.titleLarge)
+            Text(if (licences) tr("Licences") else tr("Settings"), style = MaterialTheme.typography.titleLarge)
         }
         if (licences) Licences() else Settings(model, onLicences = { licences = true })
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
     var question by remember { mutableStateOf<Question?>(null) }
@@ -76,38 +81,43 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         AlertDialog(
             onDismissRequest = { question = null },
             title = { Text(q.title) },
-            text = { Text("It replaces what is open now. You can go back to that once, here in the settings.") },
+            text = { Text(tr("It replaces what is open now. You can go back to that once, here in the settings.")) },
             confirmButton = {
                 TextButton(onClick = {
                     question = null
                     q.action()
                 }) { Text(q.button) }
             },
-            dismissButton = { TextButton(onClick = { question = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { question = null }) { Text(tr("Cancel")) } },
         )
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-        Heading("Angles")
+        Heading(tr("Angles"))
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice("Radians", !model.document.degrees) { model.changeDegrees(false) }
-            Choice("Degrees", model.document.degrees) { model.changeDegrees(true) }
+            Choice(tr("Radians"), !model.document.degrees) { model.changeDegrees(false) }
+            Choice(tr("Degrees"), model.document.degrees) { model.changeDegrees(true) }
         }
-        Note("For the calculator, graphs and table. Variables keep their values. Python always uses radians, and geometry shows degrees.")
+        Note(tr("For the calculator, graphs and table. Variables keep their values. Python always uses radians, and geometry shows degrees."))
 
-        Heading("Colours")
+        Heading(tr("Language"))
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice(tr("Like the phone"), model.chosenLanguage == null) { model.changeLanguage(null) }
+            for (l in Language.entries) Choice(l.title, model.chosenLanguage == l) { model.changeLanguage(l) }
+        }
+        Heading(tr("Colours"))
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (look in Look.entries) Choice(look.label, model.look == look) { model.changeLook(look) }
         }
 
-        Heading("Document")
-        Note("Everything in the app is one document. It is saved automatically.")
-        Line(MathelierIcons.Save, "Save a copy") { save.launch("calculator-${LocalDate.now()}.json") }
-        Line(MathelierIcons.Open, "Open a file") {
-            question = Question("Open a file?", "Choose a file") { open.launch(arrayOf(JSON, "text/*", "application/octet-stream")) }
+        Heading(tr("Document"))
+        Note(tr("Everything in the app is one document. It is saved automatically."))
+        Line(MathelierIcons.Save, tr("Save a copy")) { save.launch("mathelier-${LocalDate.now()}.json") }
+        Line(MathelierIcons.Open, tr("Open a file")) {
+            question = Question(tr("Open a file?"), tr("Choose a file")) { open.launch(arrayOf(JSON, "text/*", "application/octet-stream")) }
         }
-        Line(MathelierIcons.Add, "New document") { question = Question("Start a new document?", "Start", model::newDocument) }
-        if (model.hasPrevious) Line(MathelierIcons.Undo, "Go back to the previous document", model::openPrevious)
+        Line(MathelierIcons.Add, tr("New document")) { question = Question(tr("Start a new document?"), tr("Start"), model::newDocument) }
+        if (model.hasPrevious) Line(MathelierIcons.Undo, tr("Go back to the previous document"), model::openPrevious)
         model.fileMessage?.let {
             Text(
                 it.text,
@@ -116,7 +126,7 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
             )
         }
 
-        Heading("About")
+        Heading(tr("About"))
         val context = LocalContext.current
         val version = remember {
             val packages = context.packageManager
@@ -125,12 +135,12 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
             val commit = data?.getString("commit")?.trim()?.takeIf { ' ' in it }
             listOfNotNull(packages.getPackageInfo(context.packageName, 0).versionName, commit).joinToString(", ")
         }
-        Note("${stringResource(R.string.app_name)} $version. Free software under the GNU GPL, version 3 or later, without any warranty.")
-        Note("The app has no access to the internet and collects nothing.")
+        Note(tr("{0} {1}. Free software under the GNU GPL, version 3 or later, without any warranty.", stringResource(R.string.app_name), version))
+        Note(tr("The app has no access to the internet and collects nothing."))
         val links = LocalUriHandler.current
-        Line(MathelierIcons.Code, "Source code") { links.openUri(SOURCE_CODE) }
-        Line(MathelierIcons.Shield, "Privacy policy") { links.openUri(PRIVACY) }
-        Line(MathelierIcons.Text, "Licences", onLicences)
+        Line(MathelierIcons.Code, tr("Source code")) { links.openUri(SOURCE_CODE) }
+        Line(MathelierIcons.Shield, tr("Privacy policy")) { links.openUri(PRIVACY) }
+        Line(MathelierIcons.Text, tr("Licences"), onLicences)
     }
 }
 

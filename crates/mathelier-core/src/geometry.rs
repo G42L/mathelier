@@ -1,6 +1,7 @@
 //! Constructions: objects that depend on earlier ones and follow when a point
 //! is dragged.
 
+use crate::words::word;
 use crate::document::format_number;
 use crate::plot::View;
 use serde::{Deserialize, Serialize};
@@ -391,13 +392,13 @@ impl Geometry {
                     Value::Text { text: show(b.minus(*a).length()), at: center(&[*a, *b]), angle: None }
                 }
                 Value::Circle { center, radius } => Value::Text {
-                    text: format!("r = {}\narea = {}", show(*radius), show(std::f64::consts::PI * radius * radius)),
+                    text: tr!("r = {0}\narea = {1}", show(*radius), show(std::f64::consts::PI * radius * radius)),
                     at: center.plus(P::new(0.0, -0.5), *radius),
                     angle: None,
                 },
                 Value::Polygon(p) => {
                     let (area, around) = polygon_size(p);
-                    let text = format!("area = {}\nperimeter = {}", show(area), show(around));
+                    let text = tr!("area = {0}\nperimeter = {1}", show(area), show(around));
                     Value::Text { text, at: center(p), angle: None }
                 }
                 _ => return None,
@@ -417,7 +418,7 @@ impl Geometry {
             return Ok(o.id);
         }
         if self.objects.len() >= MAX_OBJECTS {
-            return Err(format!("At most {MAX_OBJECTS} objects"));
+            return Err(tr!("At most {0} objects", MAX_OBJECTS));
         }
         let name = if shape.is_point() { self.free_name() } else { String::new() };
         let id = self.next_id;
@@ -552,17 +553,17 @@ impl Geometry {
         let name = |id: &Id| self.objects.iter().find(|o| o.id == *id).map_or("", |o| &o.name);
         match (&o.shape, value) {
             (_, Value::Text { text, .. }) => text.clone(),
-            (_, Value::Point(p)) => format!("Point {} at {}, {}", o.name, show(p.x), show(p.y)),
-            (Shape::Segment { a, b }, _) => format!("Segment {}{}", name(a), name(b)),
-            (Shape::Line { a, b }, _) => format!("Line {}{}", name(a), name(b)),
-            (Shape::Perpendicular { point, .. }, _) => format!("Perpendicular through {}", name(point)),
-            (Shape::Parallel { point, .. }, _) => format!("Parallel through {}", name(point)),
-            (Shape::Bisector { a, b }, _) => format!("Perpendicular bisector of {}{}", name(a), name(b)),
+            (_, Value::Point(p)) => tr!("Point {0} at {1}, {2}", o.name, show(p.x), show(p.y)),
+            (Shape::Segment { a, b }, _) => tr!("Segment {0}{1}", name(a), name(b)),
+            (Shape::Line { a, b }, _) => tr!("Line {0}{1}", name(a), name(b)),
+            (Shape::Perpendicular { point, .. }, _) => tr!("Perpendicular through {0}", name(point)),
+            (Shape::Parallel { point, .. }, _) => tr!("Parallel through {0}", name(point)),
+            (Shape::Bisector { a, b }, _) => tr!("Perpendicular bisector of {0}{1}", name(a), name(b)),
             (Shape::Circle { center, through }, _) => {
-                format!("Circle around {} through {}", name(center), name(through))
+                tr!("Circle around {0} through {1}", name(center), name(through))
             }
             (Shape::Polygon { corners }, _) => {
-                format!("Polygon {}", corners.iter().map(name).collect::<String>())
+                tr!("Polygon {0}", corners.iter().map(name).collect::<String>())
             }
             _ => String::new(),
         }
@@ -645,33 +646,34 @@ impl Workshop {
     }
 
     /// What to do next.
-    pub fn hint(&self, g: &Geometry) -> &'static str {
+    pub fn hint(&self, g: &Geometry) -> String {
         let n = self.chosen.len();
         let first_is_point = self.chosen.first().and_then(|id| g.shape(*id)).is_some_and(Shape::is_point);
-        match (self.tool, n) {
-            (Tool::Move, _) if g.objects.is_empty() => "Choose a tool to start drawing",
-            (Tool::Move, _) => "Drag points and shapes, or the background",
-            (Tool::Point, _) => "Tap to place a point",
-            (Tool::Segment | Tool::Line, 0) => "Tap the first point",
-            (Tool::Segment | Tool::Line, _) => "Tap the second point",
-            (Tool::Circle, 0) => "Tap the centre",
-            (Tool::Circle, _) => "Tap a point on the circle",
-            (Tool::Polygon, 0) => "Tap the first corner",
-            (Tool::Polygon, 1 | 2) => "Tap the next corner",
-            (Tool::Polygon, _) => "Tap the next corner, or the first one to finish",
-            (Tool::Midpoint, 0) => "Tap a segment, or two points",
-            (Tool::Bisector, 0) => "Tap a segment, or two points",
-            (Tool::Midpoint | Tool::Bisector, _) => "Tap the second point",
-            (Tool::Perpendicular | Tool::Parallel, 0) => "Tap a line and a point",
-            (Tool::Perpendicular | Tool::Parallel, _) if first_is_point => "Now tap a line",
-            (Tool::Perpendicular | Tool::Parallel, _) => "Now tap a point",
-            (Tool::Measure, 0) => "Tap a shape, or two points",
-            (Tool::Measure, _) => "Tap the second point",
-            (Tool::Angle, 0) => "Tap a point on the first side",
-            (Tool::Angle, 1) => "Tap the corner of the angle",
-            (Tool::Angle, _) => "Tap a point on the second side",
-            (Tool::Delete, _) => "Tap what to delete",
-        }
+        let hint = match (self.tool, n) {
+            (Tool::Move, _) if g.objects.is_empty() => word("Choose a tool to start drawing"),
+            (Tool::Move, _) => word("Drag points and shapes, or the background"),
+            (Tool::Point, _) => word("Tap to place a point"),
+            (Tool::Segment | Tool::Line, 0) => word("Tap the first point"),
+            (Tool::Segment | Tool::Line, _) => word("Tap the second point"),
+            (Tool::Circle, 0) => word("Tap the centre"),
+            (Tool::Circle, _) => word("Tap a point on the circle"),
+            (Tool::Polygon, 0) => word("Tap the first corner"),
+            (Tool::Polygon, 1 | 2) => word("Tap the next corner"),
+            (Tool::Polygon, _) => word("Tap the next corner, or the first one to finish"),
+            (Tool::Midpoint, 0) => word("Tap a segment, or two points"),
+            (Tool::Bisector, 0) => word("Tap a segment, or two points"),
+            (Tool::Midpoint | Tool::Bisector, _) => word("Tap the second point"),
+            (Tool::Perpendicular | Tool::Parallel, 0) => word("Tap a line and a point"),
+            (Tool::Perpendicular | Tool::Parallel, _) if first_is_point => word("Now tap a line"),
+            (Tool::Perpendicular | Tool::Parallel, _) => word("Now tap a point"),
+            (Tool::Measure, 0) => word("Tap a shape, or two points"),
+            (Tool::Measure, _) => word("Tap the second point"),
+            (Tool::Angle, 0) => word("Tap a point on the first side"),
+            (Tool::Angle, 1) => word("Tap the corner of the angle"),
+            (Tool::Angle, _) => word("Tap a point on the second side"),
+            (Tool::Delete, _) => word("Tap what to delete"),
+        };
+        tr!(hint)
     }
 
     fn remember(&mut self, before: Vec<Object>) {
@@ -747,7 +749,7 @@ impl Workshop {
                 // nearer; the second is whatever is still missing.
                 let wants_line = if self.chosen.is_empty() { existing.is_none() && line.is_some() } else { has_point };
                 let id = if wants_line {
-                    line.ok_or("There is no line here")?
+                    line.ok_or_else(|| tr!("There is no line here"))?
                 } else {
                     g.point_at(touch)?
                 };
@@ -775,7 +777,7 @@ impl Workshop {
             return Ok(());
         }
         if self.chosen.contains(&id) {
-            return Err("Choose another point".into());
+            return Err(tr!("Choose another point"));
         }
         self.chosen.push(id);
         let shape = match (self.tool, &self.chosen[..]) {

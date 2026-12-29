@@ -15,9 +15,11 @@ use crate::plot::View;
 use crate::sequence::Rule;
 use crate::surface::{self, View3};
 use crate::units::tidy;
+use crate::words::set_words;
 use cas_core::{CasError, Evaluation};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 
 type CasResult = Result<Evaluation, CasError>;
 
@@ -85,6 +87,8 @@ enum Request {
     /// Stores a value from a script.
     Put { name: String, value: String },
     Features { kind: FeatureSet },
+    /// Translations of the messages; none for English.
+    SetWords { words: HashMap<String, String> },
     /// Formula for a line of text.
     Render { text: String },
     Table,
@@ -359,15 +363,15 @@ impl Session {
                     "" => Ok(None),
                     text => d.number(name, text).map(Some),
                 };
-                let (from, to) = (end("From", &from)?, end("To", &to)?);
+                let (from, to) = (end(&tr!("From"), &from)?, end(&tr!("To"), &to)?);
                 let p = distribution.between(from.unwrap_or(f64::NEG_INFINITY), to.unwrap_or(f64::INFINITY));
                 chance(&distribution, p, &[(from, to)])
             }
             Request::Quantile { family, params, area, side } => {
                 let distribution = distribution(d, family, &params)?;
-                let p = d.number("The probability", &area)?;
+                let p = d.number(&tr!("The probability"), &area)?;
                 if !(p > 0.0 && p < 1.0) {
-                    return Err("The probability has to be between 0 and 1".into());
+                    return Err(tr!("The probability has to be between 0 and 1"));
                 }
                 let rest = (1.0 - p) / 2.0;
                 let left = |p: f64| Some(distribution.quantile(Tails { left: p, right: 1.0 - p }));
@@ -392,6 +396,10 @@ impl Session {
             }
             Request::DeleteScatter { id } => {
                 d.scatters.retain(|s| s.id != id);
+                done
+            }
+            Request::SetWords { words } => {
+                set_words(words);
                 done
             }
             Request::Render { text } => to_json(&tidy(pretty(&text)), None),
@@ -566,7 +574,7 @@ fn snapshot(d: &Document) -> Value {
                 | PlotState::Slope(_) | PlotState::Sequence(_) => ("ready", None, Vec::new()),
                 PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
                 PlotState::Undefined(names) => {
-                    ("undefined", Some(format!("{} has no value", names.join(", "))), names)
+                    ("undefined", Some(tr!("{0} has no value", names.join(", "))), names)
                 }
                 PlotState::Error(m) => ("error", Some(m), Vec::new()),
             };
@@ -605,7 +613,7 @@ fn snapshot(d: &Document) -> Value {
         .map(|s| {
             json!({
                 "id": s.id, "color": s.color, "visible": s.visible, "points": d.pairs(s.x, s.y),
-                "title": format!("{} against {}", d.column_title(s.y), d.column_title(s.x)),
+                "title": tr!("{0} against {1}", d.column_title(s.y), d.column_title(s.x)),
             })
         })
         .collect();
@@ -661,26 +669,26 @@ fn chance(distribution: &Distribution, p: f64, areas: &[Area]) -> Value {
 
 fn infer(d: &Document, w: Inference) -> Result<Value, String> {
     let sample = |i: usize| -> Result<Sample, String> {
-        match w.samples.get(i).ok_or("Choose the values to test")? {
+        match w.samples.get(i).ok_or_else(|| tr!("Choose the values to test"))? {
             Measured::Column { column } => Sample::of(&d.numbers(*column)),
             Measured::Known { n, mean, sd } => Sample {
                 n: d.number("n", n)?,
-                mean: d.number("The mean", mean)?,
-                sd: d.number("The standard deviation", sd)?,
+                mean: d.number(&tr!("The mean"), mean)?,
+                sd: d.number(&tr!("The standard deviation"), sd)?,
             }
             .checked(),
         }
     };
     let count = |i: usize| -> Result<Count, String> {
-        let (hits, n) = w.counts.get(i).ok_or("Type successes and trials")?;
-        Count { hits: d.number("Successes", hits)?, n: d.number("Trials", n)? }.checked()
+        let (hits, n) = w.counts.get(i).ok_or_else(|| tr!("Type successes and trials"))?;
+        Count { hits: d.number(&tr!("Successes"), hits)?, n: d.number(&tr!("Trials"), n)? }.checked()
     };
     let pairs = || match w.columns[..] {
         [x, y] if x != y => Ok(d.pairs(x, y)),
-        _ => Err("Choose two different columns"),
+        _ => Err(tr!("Choose two different columns")),
     };
-    let supposed = || d.number("The supposed value", &w.supposed);
-    let level = d.number("The confidence level", &w.level)? / 100.0;
+    let supposed = || d.number(&tr!("The supposed value"), &w.supposed);
+    let level = d.number(&tr!("The confidence level"), &w.level)? / 100.0;
     let found: Findings = match w.test {
         Procedure::Mean => {
             let sigma = if w.sigma.trim().is_empty() { None } else { Some(d.number("σ", &w.sigma)?) };
@@ -701,15 +709,15 @@ fn infer(d: &Document, w: Inference) -> Result<Value, String> {
     let percent = |v: f64| format_number(100.0 * v, 4);
     // Careful words: a test never proves the hypothesis.
     let verdict = if found.p < alpha {
-        format!("Evidence against the hypothesis at the {} % level.", percent(alpha))
+        tr!("Evidence against the hypothesis at the {0} % level.", percent(alpha))
     } else {
-        format!("Not enough evidence against the hypothesis at the {} % level.", percent(alpha))
+        tr!("Not enough evidence against the hypothesis at the {0} % level.", percent(alpha))
     };
     let lines: Vec<Value> =
         found.lines.iter().map(|(name, v)| json!({ "name": name, "value": format_number(*v, 6) })).collect();
     let interval = found.interval.map(|(about, low, high)| {
         json!({
-            "about": format!("{about}, {} % confidence", percent(level)),
+            "about": tr!("{0}, {1} % confidence", about, percent(level)),
             "from": format_number(low, 6), "to": format_number(high, 6),
         })
     });
@@ -738,21 +746,21 @@ fn copy(d: &Document) -> String {
 }
 
 fn statistics(v: &[f64]) -> Result<Value, String> {
-    let s = summary(v).ok_or("There are no numbers in this column")?;
+    let s = summary(v).ok_or_else(|| tr!("There are no numbers in this column"))?;
     let label = |v: f64| format_number(v, 8);
     let mut lines = vec![
-        ("Count", s.n.to_string()),
-        ("Mean", label(s.mean)),
-        ("Sum", label(s.sum)),
-        ("Standard deviation, sample", s.sample_sd.map_or("needs two values".into(), label)),
-        ("Standard deviation, population", label(s.population_sd)),
+        (tr!("Count"), s.n.to_string()),
+        (tr!("Mean"), label(s.mean)),
+        (tr!("Sum"), label(s.sum)),
+        (tr!("Standard deviation, sample"), s.sample_sd.map_or(tr!("needs two values"), label)),
+        (tr!("Standard deviation, population"), label(s.population_sd)),
     ];
     lines.extend([
-        ("Minimum", label(s.min)),
-        ("First quartile", label(s.q1)),
-        ("Median", label(s.median)),
-        ("Third quartile", label(s.q3)),
-        ("Maximum", label(s.max)),
+        (tr!("Minimum"), label(s.min)),
+        (tr!("First quartile"), label(s.q1)),
+        (tr!("Median"), label(s.median)),
+        (tr!("Third quartile"), label(s.q3)),
+        (tr!("Maximum"), label(s.max)),
     ]);
     let lines: Value = lines.into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
     Ok(json!({

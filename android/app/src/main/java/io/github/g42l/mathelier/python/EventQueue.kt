@@ -1,8 +1,8 @@
 package io.github.g42l.mathelier.python
 
+import java.util.concurrent.LinkedBlockingQueue
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.LinkedBlockingQueue
 
 /**
  * Collects what a script does, so that it reaches the screen in batches. A

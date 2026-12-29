@@ -108,7 +108,7 @@ pub fn is_word(c: char) -> bool {
 const POWER_NAMES: &[&str] =
     &["sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "ln", "log"];
 
-pub const EMPTY: &str = "Fill in the empty box";
+pub const EMPTY: &str = crate::words::word("Fill in the empty box");
 
 /// What the text so far ends with.
 #[derive(Clone, Copy, PartialEq)]
@@ -126,7 +126,7 @@ enum End {
 /// The formula as Giac text, or what is missing.
 pub fn linear(row: &[Node]) -> Result<String, String> {
     if row.is_empty() {
-        return Err(EMPTY.into());
+        return Err(tr!(EMPTY));
     }
     let mut out = String::new();
     let mut end = End::Open;
@@ -228,7 +228,7 @@ pub fn linear(row: &[Node]) -> Result<String, String> {
         match kind {
             Kind::Sup => {
                 if end == End::Open {
-                    return Err("The exponent needs a base".into());
+                    return Err(tr!("The exponent needs a base"));
                 }
                 let exponent = grouped(&slots[0])?;
                 // sin²(x) means (sin(x))², and sin⁻¹(x) means asin(x).

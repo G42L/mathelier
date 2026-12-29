@@ -62,11 +62,11 @@ pub fn classify(text: &str) -> Result<(Kind, String), String> {
     let items = split_items(inner.unwrap_or(text));
     if items.len() > 1 {
         let &[x, y] = items.as_slice() else {
-            return Err("Write two formulas with a comma in between: x(t), y(t)".into());
+            return Err(tr!("Write two formulas with a comma in between: x(t), y(t)"));
         };
         let (x, y) = (after_equals(x, "x").unwrap_or(x.trim()), after_equals(y, "y").unwrap_or(y.trim()));
         if x.is_empty() || y.is_empty() {
-            return Err("Write two formulas with a comma in between: x(t), y(t)".into());
+            return Err(tr!("Write two formulas with a comma in between: x(t), y(t)"));
         }
         return Ok((Kind::Parametric, format!("({x},{y})")));
     }
@@ -109,11 +109,11 @@ pub fn for_cas(kind: Kind, text: &str) -> Result<String, String> {
         Kind::Parametric => format!("[{}]", &text[1..text.len() - 1]),
         Kind::Sequence => match text.split_once('=') {
             Some((_, right)) if !right.contains("u(") => right.into(),
-            _ => return Err("Only functions with a value for every number work in a recurrence".into()),
+            _ => return Err(tr!("Only functions with a value for every number work in a recurrence")),
         },
         Kind::Equation => {
             let one = parse(text).is_ok_and(|a| !matches!(a, Ast::Bin(Op::And | Op::Or, ..) | Ast::Not(_)));
-            let (a, b) = sides(text).filter(|_| one).ok_or("Calculus works in a single equation, without and/or")?;
+            let (a, b) = sides(text).filter(|_| one).ok_or_else(|| tr!("Calculus works in a single equation, without and/or"))?;
             format!("[{a},{b}]")
         }
     })
@@ -228,7 +228,7 @@ struct Pen<'a> {
 impl Path {
     pub fn compile(kind: Kind, text: &str, d: &Definitions, from: f64, to: f64) -> Result<Self, CompileError> {
         if names(text).iter().any(|n| n == "x" || n == "y") {
-            return Err(CompileError::Other(format!("here the variable is {PARAMETER}, not x or y")));
+            return Err(CompileError::Other(tr!("here the variable is {0}, not x or y", PARAMETER)));
         }
         let shape = if kind == Kind::Polar {
             let unit = if d.degrees { 1f64.to_radians() } else { 1.0 };
@@ -236,7 +236,7 @@ impl Path {
         } else {
             let inner = text.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(text);
             let &[x, y] = split_items(inner).as_slice() else {
-                return Err(CompileError::Other("a curve needs x(t) and y(t)".into()));
+                return Err(CompileError::Other(tr!("a curve needs x(t) and y(t)")));
             };
             Shape::Xy(compile_t(x, d)?, compile_t(y, d)?)
         };
@@ -492,7 +492,7 @@ impl Relation {
     pub fn compile(text: &str, d: &Definitions) -> Result<Self, CompileError> {
         let ast = parse(text).map_err(|e| CompileError::Other(e.0))?;
         if !names(text).iter().any(|n| n == "x" || n == "y") {
-            return Err(CompileError::Other("an equation needs x or y".into()));
+            return Err(CompileError::Other(tr!("an equation needs x or y")));
         }
         let minus = |a: &Ast, b: &Ast| {
             compile_ast2(&Ast::Bin(Op::Sub, Box::new(a.clone()), Box::new(b.clone())), d)
@@ -509,7 +509,7 @@ impl Relation {
                 Ast::Bin(Op::Ge, a, b) => Condition::Positive(minus(a, b)?, false),
                 Ast::Bin(Op::And, a, b) => Condition::Both(build(a, minus)?.into(), build(b, minus)?.into()),
                 Ast::Bin(Op::Or, a, b) => Condition::Either(build(a, minus)?.into(), build(b, minus)?.into()),
-                _ => return Err(CompileError::Other("combine inequalities with < ≤ > ≥, and, or".into())),
+                _ => return Err(CompileError::Other(tr!("combine inequalities with < ≤ > ≥, and, or"))),
             })
         }
         build(&ast, &minus).map(|c| Self::Inequality(Region(c)))

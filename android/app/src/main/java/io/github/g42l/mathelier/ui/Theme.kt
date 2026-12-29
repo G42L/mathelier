@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import io.github.g42l.mathelier.core.tr
+import io.github.g42l.mathelier.core.word
 
 // Ink, paper and amber, from the app icon.
 private val Light = lightColorScheme(
@@ -47,7 +49,11 @@ private val Dark = darkColorScheme(
 private val LightCurves = listOf(0xFF1F5FAE, 0xFFC8372D, 0xFF1E8449, 0xFF8E44AD, 0xFFA8650A, 0xFF117A8B).map(::Color)
 private val DarkCurves = listOf(0xFF7DB3F5, 0xFFFF8A7E, 0xFF6FD394, 0xFFD29BEA, 0xFFF2B22E, 0xFF63CFE0).map(::Color)
 
-enum class Look(val label: String) { System("Like the phone"), Light("Light"), Dark("Dark") }
+enum class Look(private val english: String) {
+    System(word("Like the phone")), Light(word("Light")), Dark(word("Dark"));
+
+    val label get() = tr(english)
+}
 
 @Composable
 fun Look.isDark() = when (this) {

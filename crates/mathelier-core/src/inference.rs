@@ -1,5 +1,6 @@
 //! Hypothesis tests with their confidence intervals.
 
+use crate::words::word;
 use crate::chance::{Area, Distribution, Family, Side, Tails};
 use crate::document::format_number;
 use crate::stats::{mean, variance};
@@ -14,16 +15,16 @@ pub struct Sample {
 
 impl Sample {
     pub fn of(v: &[f64]) -> Result<Self, String> {
-        let square = variance(v, 1).ok_or("A sample needs at least two numbers")?;
+        let square = variance(v, 1).ok_or_else(|| tr!("A sample needs at least two numbers"))?;
         Ok(Self { n: v.len() as f64, mean: mean(v), sd: square.sqrt() })
     }
 
     pub fn checked(self) -> Result<Self, String> {
         if self.n.fract() != 0.0 || !(self.n >= 2.0) {
-            return Err("n has to be a whole number of at least 2".into());
+            return Err(tr!("n has to be a whole number of at least 2"));
         }
         if !(self.sd >= 0.0 && self.sd.is_finite() && self.mean.is_finite()) {
-            return Err("The standard deviation can't be negative".into());
+            return Err(tr!("The standard deviation can't be negative"));
         }
         Ok(self)
     }
@@ -40,7 +41,7 @@ impl Count {
     pub fn checked(self) -> Result<Self, String> {
         let whole = |v: f64| v.fract() == 0.0 && v >= 0.0;
         if !whole(self.hits) || !whole(self.n) || self.n < 1.0 || self.hits > self.n {
-            return Err("Successes and trials have to be whole numbers, with at most as many successes as trials".into());
+            return Err(tr!("Successes and trials have to be whole numbers, with at most as many successes as trials"));
         }
         Ok(self)
     }
@@ -63,7 +64,7 @@ pub struct Findings {
     pub warning: Option<String>,
 }
 
-const SAME: &str = "All values are the same, so there is nothing to test";
+const SAME: &str = word("All values are the same, so there is nothing to test");
 
 /// A statistic that measures an estimate in standard errors.
 struct Measured {
@@ -78,18 +79,18 @@ struct Measured {
 
 fn judge(m: Measured, side: Side, level: f64) -> Result<Findings, String> {
     if !(level > 0.0 && level < 1.0) {
-        return Err("The confidence level has to be between 0 and 100 %".into());
+        return Err(tr!("The confidence level has to be between 0 and 100 %"));
     }
     if !(m.errors.0 > 0.0) {
-        return Err(SAME.into());
+        return Err(tr!(SAME));
     }
     let statistic = (m.estimate - m.supposed) / m.errors.0;
     let (p, areas) = side.p_value(&m.distribution, statistic);
     let tail = (1.0 - level) / 2.0;
     let wide = m.distribution.quantile(Tails { left: 1.0 - tail, right: tail }) * m.errors.1;
     Ok(Findings {
-        lines: vec![(m.about.into(), m.estimate), (m.symbol.into(), statistic)],
-        interval: Some((m.about.into(), m.estimate - wide, m.estimate + wide)),
+        lines: vec![(tr!(m.about), m.estimate), (m.symbol.into(), statistic)],
+        interval: Some((tr!(m.about), m.estimate - wide, m.estimate + wide)),
         distribution: m.distribution,
         statistic,
         p,
@@ -110,18 +111,18 @@ fn normal() -> Distribution {
 pub fn one_mean(s: Sample, supposed: f64, sigma: Option<f64>, side: Side, level: f64) -> Result<Findings, String> {
     let error = sigma.unwrap_or(s.sd) / s.n.sqrt();
     if sigma.is_some_and(|v| !(v > 0.0)) {
-        return Err("σ has to be more than 0".into());
+        return Err(tr!("σ has to be more than 0"));
     }
     let distribution = if sigma.is_some() { normal() } else { student(s.n - 1.0)? };
     let symbol = if sigma.is_some() { "z" } else { "t" };
     let mut f = judge(
-        Measured { symbol, about: "Mean", estimate: s.mean, supposed, errors: (error, error), distribution },
+        Measured { symbol, about: word("Mean"), estimate: s.mean, supposed, errors: (error, error), distribution },
         side,
         level,
     )?;
-    f.lines.insert(1, ("Standard error".into(), error));
+    f.lines.insert(1, (tr!("Standard error"), error));
     if sigma.is_none() {
-        f.lines.push(("Degrees of freedom".into(), s.n - 1.0));
+        f.lines.push((tr!("Degrees of freedom"), s.n - 1.0));
     }
     Ok(f)
 }
@@ -131,13 +132,13 @@ pub fn two_means(a: Sample, b: Sample, supposed: f64, side: Side, level: f64) ->
     let (va, vb) = (a.sd * a.sd / a.n, b.sd * b.sd / b.n);
     let error = (va + vb).sqrt();
     if !(error > 0.0) {
-        return Err(SAME.into());
+        return Err(tr!(SAME));
     }
     let df = (va + vb).powi(2) / (va * va / (a.n - 1.0) + vb * vb / (b.n - 1.0));
     let mut f = judge(
         Measured {
             symbol: "t",
-            about: "Difference of the means",
+            about: word("Difference of the means"),
             estimate: a.mean - b.mean,
             supposed,
             errors: (error, error),
@@ -146,8 +147,8 @@ pub fn two_means(a: Sample, b: Sample, supposed: f64, side: Side, level: f64) ->
         side,
         level,
     )?;
-    f.lines.insert(1, ("Standard error".into(), error));
-    f.lines.push(("Degrees of freedom".into(), df));
+    f.lines.insert(1, (tr!("Standard error"), error));
+    f.lines.push((tr!("Degrees of freedom"), df));
     Ok(f)
 }
 
@@ -155,26 +156,26 @@ pub fn two_means(a: Sample, b: Sample, supposed: f64, side: Side, level: f64) ->
 pub fn paired(pairs: &[(f64, f64)], supposed: f64, side: Side, level: f64) -> Result<Findings, String> {
     let differences: Vec<f64> = pairs.iter().map(|(a, b)| a - b).collect();
     let mut f = one_mean(Sample::of(&differences)?, supposed, None, side, level)?;
-    f.lines[0].0 = "Mean difference".into();
+    f.lines[0].0 = tr!("Mean difference");
     if let Some(i) = &mut f.interval {
-        i.0 = "Mean difference".into();
+        i.0 = tr!("Mean difference");
     }
     Ok(f)
 }
 
 fn few(counts: &[f64]) -> Option<String> {
-    counts.iter().any(|c| *c < 5.0).then(|| "Fewer than 5 of a kind are expected, so this is only a rough estimate.".into())
+    counts.iter().any(|c| *c < 5.0).then(|| tr!("Fewer than 5 of a kind are expected, so this is only a rough estimate."))
 }
 
 pub fn one_proportion(c: Count, supposed: f64, side: Side, level: f64) -> Result<Findings, String> {
     if !(supposed > 0.0 && supposed < 1.0) {
-        return Err("The supposed proportion has to be between 0 and 1".into());
+        return Err(tr!("The supposed proportion has to be between 0 and 1"));
     }
     let p = c.part();
     let error = |p: f64| (p * (1.0 - p) / c.n).sqrt();
     let mut f = judge(
         Measured {
-            symbol: "z", about: "Proportion", estimate: p, supposed,
+            symbol: "z", about: word("Proportion"), estimate: p, supposed,
             errors: (error(supposed), 0.0), distribution: normal(),
         },
         side,
@@ -185,7 +186,7 @@ pub fn one_proportion(c: Count, supposed: f64, side: Side, level: f64) -> Result
     let zz = z * z / c.n;
     let middle = (p + zz / 2.0) / (1.0 + zz);
     let wide = z / (1.0 + zz) * (p * (1.0 - p) / c.n + zz / (4.0 * c.n)).sqrt();
-    f.interval = Some(("Proportion".into(), (middle - wide).max(0.0), (middle + wide).min(1.0)));
+    f.interval = Some((tr!("Proportion"), (middle - wide).max(0.0), (middle + wide).min(1.0)));
     f.warning = few(&[c.n * supposed, c.n * (1.0 - supposed)]);
     Ok(f)
 }
@@ -197,7 +198,7 @@ pub fn two_proportions(a: Count, b: Count, side: Side, level: f64) -> Result<Fin
     let apart = (p * (1.0 - p) / a.n + q * (1.0 - q) / b.n).sqrt();
     let mut f = judge(
         Measured {
-            symbol: "z", about: "Difference of the proportions", estimate: p - q, supposed: 0.0,
+            symbol: "z", about: word("Difference of the proportions"), estimate: p - q, supposed: 0.0,
             errors: (pooled, apart), distribution: normal(),
         },
         side,
@@ -210,17 +211,17 @@ pub fn two_proportions(a: Count, b: Count, side: Side, level: f64) -> Result<Fin
 fn chi_square(cells: impl Iterator<Item = (f64, f64)>, df: f64) -> Result<Findings, String> {
     let cells: Vec<(f64, f64)> = cells.collect();
     if cells.iter().any(|(seen, expected)| !(*seen >= 0.0) || !(*expected > 0.0)) {
-        return Err("Counts can't be negative, and every expected count has to be more than 0".into());
+        return Err(tr!("Counts can't be negative, and every expected count has to be more than 0"));
     }
     if df < 1.0 {
-        return Err("This test needs at least two rows".into());
+        return Err(tr!("This test needs at least two rows"));
     }
     let statistic = cells.iter().map(|(seen, expected)| (seen - expected).powi(2) / expected).sum();
     let distribution = Distribution::new(Family::ChiSquare, &[df])?;
     let (p, areas) = Side::Greater.p_value(&distribution, statistic);
     let expected: Vec<f64> = cells.iter().map(|c| c.1).collect();
     Ok(Findings {
-        lines: vec![("χ²".into(), statistic), ("Degrees of freedom".into(), df)],
+        lines: vec![("χ²".into(), statistic), (tr!("Degrees of freedom"), df)],
         interval: None,
         distribution,
         statistic,
@@ -234,7 +235,7 @@ fn chi_square(cells: impl Iterator<Item = (f64, f64)>, df: f64) -> Result<Findin
 pub fn independence(columns: &[Vec<f64>]) -> Result<Findings, String> {
     let rows = columns.first().map_or(0, Vec::len);
     if columns.len() < 2 || rows < 2 || columns.iter().any(|c| c.len() != rows) {
-        return Err("Choose at least two columns with the same number of rows, and at least two rows".into());
+        return Err(tr!("Choose at least two columns with the same number of rows, and at least two rows"));
     }
     let all: f64 = columns.iter().flatten().sum();
     let by_row: Vec<f64> = (0..rows).map(|r| columns.iter().map(|c| c[r]).sum()).collect();
@@ -249,7 +250,7 @@ pub fn independence(columns: &[Vec<f64>]) -> Result<Findings, String> {
 pub fn goodness(pairs: &[(f64, f64)]) -> Result<Findings, String> {
     let (seen, expected) = pairs.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
     if !(expected > 0.0) {
-        return Err("Choose a column with the counts and one with the expected counts or proportions".into());
+        return Err(tr!("Choose a column with the counts and one with the expected counts or proportions"));
     }
     chi_square(pairs.iter().map(|(s, e)| (*s, e * seen / expected)), pairs.len() as f64 - 1.0)
 }
@@ -258,14 +259,14 @@ pub fn goodness(pairs: &[(f64, f64)]) -> Result<Findings, String> {
 pub fn correlation(pairs: &[(f64, f64)], side: Side, level: f64) -> Result<Findings, String> {
     let n = pairs.len() as f64;
     if n < 4.0 {
-        return Err("This test needs at least four pairs of numbers".into());
+        return Err(tr!("This test needs at least four pairs of numbers"));
     }
     let (x, y): (Vec<f64>, Vec<f64>) = pairs.iter().copied().unzip();
     let (mx, my) = (mean(&x), mean(&y));
     let sum = |f: &dyn Fn(f64, f64) -> f64| pairs.iter().map(|(x, y)| f(x - mx, y - my)).sum::<f64>();
     let r = sum(&|x, y| x * y) / (sum(&|x, _| x * x) * sum(&|_, y| y * y)).sqrt();
     if r.is_nan() {
-        return Err(SAME.into());
+        return Err(tr!(SAME));
     }
     let r = r.clamp(-1.0, 1.0);
     let statistic = r * ((n - 2.0) / ((1.0 - r) * (1.0 + r))).sqrt();
@@ -275,8 +276,8 @@ pub fn correlation(pairs: &[(f64, f64)], side: Side, level: f64) -> Result<Findi
     let z = normal().quantile(Tails { left: (1.0 + level) / 2.0, right: (1.0 - level) / 2.0 });
     let wide = z / (n - 3.0).sqrt();
     Ok(Findings {
-        lines: vec![("Correlation r".into(), r), ("t".into(), statistic), ("Degrees of freedom".into(), n - 2.0)],
-        interval: Some(("Correlation".into(), (r.atanh() - wide).tanh(), (r.atanh() + wide).tanh())),
+        lines: vec![(tr!("Correlation r"), r), ("t".into(), statistic), (tr!("Degrees of freedom"), n - 2.0)],
+        interval: Some((tr!("Correlation"), (r.atanh() - wide).tanh(), (r.atanh() + wide).tanh())),
         distribution,
         statistic,
         p,
@@ -316,7 +317,7 @@ mod tests {
     #[test]
     fn impossible_input_is_explained() {
         let s = Sample::of(&[2.0, 2.0, 2.0]).unwrap();
-        assert_eq!(one_mean(s, 1.0, None, Side::Both, 0.95), Err(SAME.into()));
+        assert_eq!(one_mean(s, 1.0, None, Side::Both, 0.95), Err(tr!(SAME)));
         assert!(Sample::of(&[1.0]).is_err());
         assert!(Count { hits: 5.0, n: 4.0 }.checked().is_err());
         assert!(independence(&[vec![1.0, 2.0]]).is_err());

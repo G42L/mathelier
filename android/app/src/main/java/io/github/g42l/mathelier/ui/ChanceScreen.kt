@@ -40,6 +40,7 @@ import io.github.g42l.mathelier.core.Inference
 import io.github.g42l.mathelier.core.Procedure
 import io.github.g42l.mathelier.core.Sample
 import io.github.g42l.mathelier.core.Side
+import io.github.g42l.mathelier.core.tr
 
 /** One of several, in a row that scrolls. */
 @Composable
@@ -89,7 +90,7 @@ private fun Problem(text: String?) {
 }
 
 private fun interval(from: String?, to: String?) = when {
-    from == null && to == null -> "any X"
+    from == null && to == null -> tr("any X")
     from == null -> "X ≤ $to"
     to == null -> "X ≥ $from"
     else -> "$from ≤ X ≤ $to"
@@ -112,20 +113,20 @@ internal fun Distributions(model: AppViewModel) {
             Triple(name, params[i]) { new: String -> params = ArrayList(params).also { it[i] = new } }
         }.toTypedArray(),
     )
-    Options(listOf(false, true), search, { if (it) "Find an interval" else "Find a probability" }) { search = it }
+    Options(listOf(false, true), search, { if (it) tr("Find an interval") else tr("Find a probability") }) { search = it }
     if (search) {
-        Fields(Triple("Probability", area) { new: String -> area = new })
+        Fields(Triple(tr("Probability"), area) { new: String -> area = new })
         Options(Side.entries, side, {
             when (it) {
-                Side.Less -> "On the left"
-                Side.Both -> "In the middle"
-                Side.Greater -> "On the right"
+                Side.Less -> tr("On the left")
+                Side.Both -> tr("In the middle")
+                Side.Greater -> tr("On the right")
             }
         }) { side = it }
     } else {
         Fields(
-            Triple("From", from) { new: String -> from = new },
-            Triple("To", to) { new: String -> to = new },
+            Triple(tr("From"), from) { new: String -> from = new },
+            Triple(tr("To"), to) { new: String -> to = new },
             hint = "∞",
         )
     }
@@ -139,7 +140,7 @@ internal fun Distributions(model: AppViewModel) {
         style = MaterialTheme.typography.titleLarge,
     )
     ChancePicture(chance)
-    Lines(listOf("Mean" to chance.mean, "Standard deviation" to chance.sd))
+    Lines(listOf(tr("Mean") to chance.mean, tr("Standard deviation") to chance.sd))
 }
 
 /** The curve or bars of a distribution, with the areas that count shaded. */
@@ -152,7 +153,7 @@ private fun ChancePicture(chance: Chance) {
     val style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     Canvas(
         Modifier.fillMaxWidth().height(190.dp).semantics {
-            contentDescription = "Distribution with a shaded area of ${chance.probability}"
+            contentDescription = tr("Distribution with a shaded area of {0}", chance.probability)
         },
     ) {
         val points = chance.points
@@ -207,14 +208,14 @@ private fun ChancePicture(chance: Chance) {
 /** What a hypothesis is about, and what it says. */
 private val Procedure.hypothesis
     get() = when (this) {
-        Procedure.Mean -> "The mean is"
-        Procedure.TwoMeans -> "The means differ by (first − second)"
-        Procedure.Paired -> "The first is larger than the second, on average by"
-        Procedure.Proportion -> "The proportion is"
-        Procedure.TwoProportions -> "Both proportions are the same."
-        Procedure.Independence -> "Rows and columns have nothing to do with each other."
-        Procedure.Goodness -> "The counts follow the expected ones."
-        Procedure.Correlation -> "There is no linear relationship."
+        Procedure.Mean -> tr("The mean is")
+        Procedure.TwoMeans -> tr("The means differ by (first − second)")
+        Procedure.Paired -> tr("The first is larger than the second, on average by")
+        Procedure.Proportion -> tr("The proportion is")
+        Procedure.TwoProportions -> tr("Both proportions are the same.")
+        Procedure.Independence -> tr("Rows and columns have nothing to do with each other.")
+        Procedure.Goodness -> tr("The counts follow the expected ones.")
+        Procedure.Correlation -> tr("There is no linear relationship.")
     }
 
 /** Hypothesis tests, always with a confidence interval if there is one. */
@@ -237,18 +238,18 @@ internal fun Tests(model: AppViewModel) {
     when (procedure) {
         Procedure.Mean -> samples += sampleInput(model, null, columns)
         Procedure.TwoMeans -> {
-            samples += sampleInput(model, "First sample", columns)
-            samples += sampleInput(model, "Second sample", columns)
+            samples += sampleInput(model, tr("First sample"), columns)
+            samples += sampleInput(model, tr("Second sample"), columns)
         }
         Procedure.Proportion -> counts += countInput(null)
         Procedure.TwoProportions -> {
-            counts += countInput("First sample")
-            counts += countInput("Second sample")
+            counts += countInput(tr("First sample"))
+            counts += countInput(tr("Second sample"))
         }
         Procedure.Independence -> {
             used = chosen.filter { it in columns }.sorted()
-            Text("Columns of the table of counts:")
-            if (columns.isEmpty()) Problem("Type the counts in the table first.")
+            Text(tr("Columns of the table of counts:"))
+            if (columns.isEmpty()) Problem(tr("Type the counts in the table first."))
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,11 +267,11 @@ internal fun Tests(model: AppViewModel) {
             var first by rememberSaveable { mutableStateOf(0) }
             var second by rememberSaveable { mutableStateOf(1) }
             val (a, b) = when (procedure) {
-                Procedure.Goodness -> "Counts:" to "Expected counts or proportions:"
+                Procedure.Goodness -> tr("Counts:") to tr("Expected counts or proportions:")
                 Procedure.Correlation -> "x:" to "y:"
-                else -> "First:" to "Second:"
+                else -> tr("First:") to tr("Second:")
             }
-            if (columns.size < 2) Problem("Type two columns of numbers in the table first.")
+            if (columns.size < 2) Problem(tr("Type two columns of numbers in the table first."))
             Text(a)
             Options(columns, first, title) { first = it }
             Text(b)
@@ -280,23 +281,23 @@ internal fun Tests(model: AppViewModel) {
     }
 
     HorizontalDivider()
-    Text("Hypothesis: " + procedure.hypothesis)
+    Text(tr("Hypothesis: {0}", procedure.hypothesis))
     val asksValue = procedure in listOf(Procedure.Mean, Procedure.TwoMeans, Procedure.Paired, Procedure.Proportion)
     val directed = procedure != Procedure.Independence && procedure != Procedure.Goodness
     Fields(
         *listOfNotNull(
-            Triple("Value", supposed) { new: String -> supposed = new }.takeIf { asksValue },
-            Triple("σ, if known", sigma) { new: String -> sigma = new }.takeIf { procedure == Procedure.Mean },
-            Triple("Confidence %", level) { new: String -> level = new },
+            Triple(tr("Value"), supposed) { new: String -> supposed = new }.takeIf { asksValue },
+            Triple(tr("σ, if known"), sigma) { new: String -> sigma = new }.takeIf { procedure == Procedure.Mean },
+            Triple(tr("Confidence %"), level) { new: String -> level = new },
         ).toTypedArray(),
     )
     if (directed) {
-        Text("Look for evidence that it is")
+        Text(tr("Look for evidence that it is"))
         Options(Side.entries, side, {
             when (it) {
-                Side.Less -> "Less"
-                Side.Both -> "Different"
-                Side.Greater -> "More"
+                Side.Less -> tr("Less")
+                Side.Both -> tr("Different")
+                Side.Greater -> tr("More")
             }
         }) { side = it }
     }
@@ -312,26 +313,26 @@ internal fun Tests(model: AppViewModel) {
     Lines(found.lines)
     found.interval?.let {
         Text(it.about, style = MaterialTheme.typography.titleMedium)
-        Text("${it.from} to ${it.to}", fontFamily = FontFamily.Monospace)
+        Text(tr("{0} to {1}", it.from, it.to), fontFamily = FontFamily.Monospace)
     }
 }
 
 /** A column with values, or their number, mean and standard deviation. */
 @Composable
 private fun sampleInput(model: AppViewModel, name: String?, columns: List<Int>): Sample {
-    val first = columns.getOrNull(if (name == "Second sample") 1 else 0) ?: -1
+    val first = columns.getOrNull(if (name == tr("Second sample")) 1 else 0) ?: -1
     var column by rememberSaveable(name) { mutableStateOf(first) }
     var n by rememberSaveable(name) { mutableStateOf("") }
     var mean by rememberSaveable(name) { mutableStateOf("") }
     var sd by rememberSaveable(name) { mutableStateOf("") }
     name?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
     val current = if (column in columns) column else -1
-    Options(columns + -1, current, { if (it < 0) "Type a summary" else model.table[it].title }) { column = it }
+    Options(columns + -1, current, { if (it < 0) tr("Type a summary") else model.table[it].title }) { column = it }
     if (current >= 0) return Sample.Column(current)
     Fields(
         Triple("n", n) { new: String -> n = new },
-        Triple("Mean", mean) { new: String -> mean = new },
-        Triple("Std. dev.", sd) { new: String -> sd = new },
+        Triple(tr("Mean"), mean) { new: String -> mean = new },
+        Triple(tr("Std. dev."), sd) { new: String -> sd = new },
     )
     return Sample.Known(n, mean, sd)
 }
@@ -342,8 +343,8 @@ private fun countInput(name: String?): Pair<String, String> {
     var n by rememberSaveable(name) { mutableStateOf("") }
     name?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
     Fields(
-        Triple("Successes", hits) { new: String -> hits = new },
-        Triple("Trials", n) { new: String -> n = new },
+        Triple(tr("Successes"), hits) { new: String -> hits = new },
+        Triple(tr("Trials"), n) { new: String -> n = new },
     )
     return hits to n
 }

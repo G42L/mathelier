@@ -31,6 +31,7 @@ import io.github.g42l.mathelier.core.Findings
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Inference
+import io.github.g42l.mathelier.core.Language
 import io.github.g42l.mathelier.core.Located
 import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
@@ -43,26 +44,39 @@ import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
 import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.core.View3
+import io.github.g42l.mathelier.core.Words
+import io.github.g42l.mathelier.core.tr
+import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.python.PythonClient
 import io.github.g42l.mathelier.python.ScriptRunner
-import org.json.JSONObject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
-enum class Screen { Calculator, Graphs, Geometry, Data, Python }
+enum class Screen(private val english: String) {
+    Calculator(word("Calculator")),
+    Graphs(word("Graphs")),
+    Geometry(word("Geometry")),
+    Data(word("Data")),
+    Python(word("Python"));
 
-enum class FeatureKind(val label: String, val key: String) {
-    Zeros("Zeros", "zeros"),
-    Extrema("Min/max", "extrema"),
-    Intersections("Intersections", "intersections"),
+    val label get() = tr(english)
+}
+
+enum class FeatureKind(private val english: String, val key: String) {
+    Zeros(word("Zeros"), "zeros"),
+    Extrema(word("Min/max"), "extrema"),
+    Intersections(word("Intersections"), "intersections");
+
+    val label get() = tr(english)
 }
 
 /** A result, or what is missing for one. */
@@ -97,6 +111,12 @@ class AppViewModel @JvmOverloads constructor(
     var keypadPage by mutableStateOf(KeypadPage.Numbers)
 
     // Settings
+    /** The language that somebody chose here, or null for the phone's. */
+    var chosenLanguage by mutableStateOf(Language.entries.find { it.code == settings.getString(LANGUAGE, null) })
+        private set
+    /** The one in use. */
+    var language by mutableStateOf(Language.English)
+        private set
     var showSettings by mutableStateOf(false)
     var look by mutableStateOf(Look.entries.find { it.name == settings.getString(LOOK, null) } ?: Look.System)
         private set
@@ -192,6 +212,7 @@ class AppViewModel @JvmOverloads constructor(
     private var saving: Job? = null
 
     init {
+        loadWords()
         restore()
         loadScripts(settings.getString(SCRIPT, null))
         settle()
@@ -315,11 +336,11 @@ class AppViewModel @JvmOverloads constructor(
             else -> "u(n)=$typed"
         }
         curveKind == CurveKind.Equation && typed.none { it in "=<>" } -> {
-            graphError = "An equation needs =, < or >"
+            graphError = tr("An equation needs =, < or >")
             null
         }
         curveKind == CurveKind.Parametric && ',' !in typed -> {
-            graphError = "Write two formulas with a comma in between: x(t), y(t)"
+            graphError = tr("Write two formulas with a comma in between: x(t), y(t)")
             null
         }
         else -> typed
@@ -562,7 +583,7 @@ class AppViewModel @JvmOverloads constructor(
     private fun loadScripts(name: String? = null) {
         var all = core.scripts()
         if (all.isEmpty()) {
-            core.setScript("main", FIRST_SCRIPT)
+            core.setScript("main", firstScript)
             all = core.scripts()
         }
         scripts = all.map { it.first }
@@ -971,6 +992,34 @@ class AppViewModel @JvmOverloads constructor(
 
     // Settings and files
 
+    fun changeLanguage(new: Language?) {
+        chosenLanguage = new
+        settings.edit().putString(LANGUAGE, new?.code).apply()
+        followLanguage()
+    }
+
+    /** To be called when the phone's language may have changed. */
+    fun followLanguage() {
+        if (wantedLanguage() == language) return
+        loadWords()
+        geometry = core.geometry()
+        inputError = null
+        graphError = null
+        changed()
+    }
+
+    private fun wantedLanguage(): Language = chosenLanguage ?: run {
+        val locales = getApplication<Application>().resources.configuration.locales
+        (0 until locales.size()).firstNotNullOfOrNull { i ->
+            Language.entries.find { it.code == locales[i].language }
+        } ?: Language.English
+    }
+
+    private fun loadWords() {
+        language = wantedLanguage()
+        core.setWords(Words.load(language, getApplication<Application>().assets))
+    }
+
     fun changeLook(new: Look) {
         look = new
         settings.edit().putString(LOOK, new.name).apply()
@@ -988,9 +1037,9 @@ class AppViewModel @JvmOverloads constructor(
                     val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
                     (out ?: throw IOException()).use { it.write(text.toByteArray()) }
                 }
-                FileMessage("Saved.")
+                FileMessage(tr("Saved."))
             } catch (_: Exception) { // Other apps provide the file, so anything can happen.
-                FileMessage("The file could not be written.", failed = true)
+                FileMessage(tr("The file could not be written."), failed = true)
             }
         }
     }
@@ -1003,11 +1052,11 @@ class AppViewModel @JvmOverloads constructor(
                     (input ?: throw IOException()).use { readText(it) }
                 }
             } catch (_: Exception) {
-                fileMessage = FileMessage("The file could not be read.", failed = true)
+                fileMessage = FileMessage(tr("The file could not be read."), failed = true)
                 return@launch
             }
-            if (text == null) fileMessage = FileMessage("This file is too large to be a document.", failed = true)
-            else replace(text, "Opened.")
+            if (text == null) fileMessage = FileMessage(tr("This file is too large to be a document."), failed = true)
+            else replace(text, tr("Opened."))
         }
     }
 
@@ -1025,7 +1074,7 @@ class AppViewModel @JvmOverloads constructor(
     fun newDocument() {
         val blank = Core()
         try {
-            replace(blank.save(), "Started a new document.")
+            replace(blank.save(), tr("Started a new document."))
         } finally {
             blank.close()
         }
@@ -1033,7 +1082,7 @@ class AppViewModel @JvmOverloads constructor(
 
     fun openPrevious() {
         try {
-            replace(previousFile.readFully().decodeToString(), "Went back.")
+            replace(previousFile.readFully().decodeToString(), tr("Went back."))
         } catch (_: IOException) {
             hasPrevious = false
         }
@@ -1078,17 +1127,18 @@ class AppViewModel @JvmOverloads constructor(
         private const val GRAPH_SIZE = "graph_size"
         private const val GEOMETRY_SIZE = "geometry_size"
         const val LOOK = "look"
+        private const val LANGUAGE = "language"
         const val MAX_FILE = 20_000_000
         const val SCRIPT = "script"
         const val MAX_CODE_UNDO = 200
 
-        val FIRST_SCRIPT = """
-            # Tap the triangle to run this script.
+        private val firstScript get() = """
+            # ${tr("Tap the triangle to run this script.")}
             from math import sin
             from mathelier import *
 
             for n in range(1, 4):
-                print(n, "squared is", n ** 2)
+                print(n, "${tr("squared is")}", n ** 2)
 
             graph(sin, -6, 6)
 

@@ -143,17 +143,17 @@ impl Distribution {
     pub fn new(family: Family, parameters: &[f64]) -> Result<Self, String> {
         let names = family.parameters();
         if parameters.len() != names.len() || parameters.iter().any(|p| !p.is_finite()) {
-            return Err(format!("This distribution needs {}", names.join(" and ")));
+            return Err(tr!("This distribution needs {0}", names.join(", ")));
         }
         let (a, b) = (parameters[0], parameters.get(1).copied().unwrap_or(0.0));
         let large = 1e9;
         let positive = |v: f64, name: &str| {
-            if v > 0.0 && v <= large { Ok(()) } else { Err(format!("{name} has to be more than 0, and at most 10⁹")) }
+            if v > 0.0 && v <= large { Ok(()) } else { Err(tr!("{0} has to be more than 0, and at most 10⁹", name)) }
         };
         match family {
             Family::Normal => {
                 if !(b > 0.0) {
-                    return Err("σ has to be more than 0".into());
+                    return Err(tr!("σ has to be more than 0"));
                 }
             }
             Family::Student | Family::ChiSquare => positive(a, "df")?,
@@ -164,15 +164,15 @@ impl Distribution {
             Family::Exponential | Family::Poisson => positive(a, "λ")?,
             Family::Binomial => {
                 if a.fract() != 0.0 || !(1.0..=large).contains(&a) {
-                    return Err("n has to be a whole number from 1 to 10⁹".into());
+                    return Err(tr!("n has to be a whole number from 1 to 10⁹"));
                 }
                 if !(0.0..=1.0).contains(&b) {
-                    return Err("p has to be from 0 to 1".into());
+                    return Err(tr!("p has to be from 0 to 1"));
                 }
             }
             Family::Geometric => {
                 if !(a > 0.0 && a <= 1.0) {
-                    return Err("p has to be more than 0, and at most 1".into());
+                    return Err(tr!("p has to be more than 0, and at most 1"));
                 }
             }
         }

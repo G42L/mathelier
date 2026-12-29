@@ -52,6 +52,7 @@ import io.github.g42l.mathelier.core.CellKind
 import io.github.g42l.mathelier.core.Column as TableColumn
 import io.github.g42l.mathelier.core.MAX_COLUMNS
 import io.github.g42l.mathelier.core.MAX_ROWS
+import io.github.g42l.mathelier.core.tr
 
 private val CellWidth = 96.dp
 private val CellHeight = 44.dp
@@ -107,27 +108,27 @@ private fun TableTools(model: AppViewModel) {
         }
         val space = LocalSpace.current
         if (space.wide && space.side < 360.dp) {
-            IconAction(MathelierIcons.Bars, "Statistics", onClick = open)
+            IconAction(MathelierIcons.Bars, tr("Statistics"), onClick = open)
         } else {
             Button(onClick = open) {
                 SmallIcon(MathelierIcons.Bars, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Statistics")
+                Text(tr("Statistics"))
             }
         }
         Spacer(Modifier.weight(1f))
-        IconAction(MathelierIcons.Undo, "Undo", onClick = model::undoTable)
+        IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoTable)
         IconAction(
             MathelierIcons.Copy,
-            "Copy the table",
+            tr("Copy the table"),
             onClick = { clipboard.setText(AnnotatedString(model.copyTable())) },
         )
         IconAction(
             MathelierIcons.Paste,
-            "Paste at ${model.selected.name}",
+            tr("Paste at {0}", model.selected.name),
             onClick = { clipboard.getText()?.let { model.paste(it.text) } },
         )
-        IconAction(MathelierIcons.Delete, "Clear the table", onClick = model::clearTable)
+        IconAction(MathelierIcons.Delete, tr("Clear the table"), onClick = model::clearTable)
     }
 }
 
@@ -184,8 +185,8 @@ private fun Header(index: Int, column: TableColumn?, onClick: () -> Unit) {
             .height(CellHeight + 8.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-            .clickable(onClickLabel = "Name or formula", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "Column $letter" },
+            .clickable(onClickLabel = tr("Name or formula"), onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = tr("Column {0}", letter) },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -224,7 +225,7 @@ private fun CellBox(at: At, cell: Cell?, selected: Boolean, model: AppViewModel)
         contentAlignment = if (cell?.kind == CellKind.Number) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Text(
-            if (isError) "Error" else text,
+            if (isError) tr("Error") else text,
             color = if (isError) colors.error else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -247,7 +248,7 @@ private fun CellEntry(model: AppViewModel) {
         }
         if (calculated) {
             Text(
-                "Column ${column?.title} is calculated. Tap its heading to change the formula.",
+                tr("Column {0} is calculated. Tap its heading to change the formula.", column?.title),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@Column
@@ -277,7 +278,7 @@ private fun CellEntry(model: AppViewModel) {
                     if (model.cellText.isEmpty()) model.cellText = "="
                 },
             ) { Text(if (words) "abc" else "=") }
-            ActionButton(MathelierIcons.Next, "Next cell", onClick = model::nextCell)
+            ActionButton(MathelierIcons.Next, tr("Next cell"), onClick = model::nextCell)
         }
     }
 }
@@ -294,28 +295,28 @@ private fun ColumnPanel(index: Int, model: AppViewModel) {
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("Column ${'A' + index}", style = MaterialTheme.typography.titleMedium)
+        Text(tr("Column {0}", 'A' + index), style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             name, { name = it },
             Modifier.fillMaxWidth(),
-            label = { Text("Name") },
-            supportingText = { Text("For the calculator, as in mean(name)") },
+            label = { Text(tr("Name")) },
+            supportingText = { Text(tr("For the calculator, as in mean(name)")) },
             singleLine = true,
             keyboardOptions = plain,
         )
         OutlinedTextField(
             formula, { formula = it },
             Modifier.fillMaxWidth(),
-            label = { Text("Formula for every row") },
-            supportingText = { Text("Such as A^2 or B-mean(B). Replaces typed cells.") },
+            label = { Text(tr("Formula for every row")) },
+            supportingText = { Text(tr("Such as A^2 or B-mean(B). Replaces typed cells.")) },
             singleLine = true,
             keyboardOptions = plain,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconAction(MathelierIcons.Delete, "Clear column", onClick = { model.clearColumn(index) })
+            IconAction(MathelierIcons.Delete, tr("Clear column"), onClick = { model.clearColumn(index) })
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { model.editColumn(null) }) { Text("Cancel") }
-            Button(onClick = { model.setUpColumn(index, name, formula) }) { Text("Save") }
+            TextButton(onClick = { model.editColumn(null) }) { Text(tr("Cancel")) }
+            Button(onClick = { model.setUpColumn(index, name, formula) }) { Text(tr("Save")) }
         }
     }
 }

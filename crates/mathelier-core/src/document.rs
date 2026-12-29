@@ -15,6 +15,7 @@ use crate::stats::{self, Fit, Model};
 use crate::surface::{Rgb, Scene, View3};
 use cas_core::{validate, CasError, Evaluation, DEGREES};
 use crate::units;
+use crate::words::word;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -130,7 +131,7 @@ pub enum Shared {
 fn check_script_name(name: &str) -> Result<(), String> {
     let word = name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if !word || name.len() > 30 || name.bytes().next().is_none_or(|b| b.is_ascii_digit()) {
-        return Err("A script's name is made of letters, digits and _, and doesn't start with a digit".into());
+        return Err(tr!("A script's name is made of letters, digits and _, and doesn't start with a digit"));
     }
     Ok(())
 }
@@ -232,10 +233,10 @@ fn parse_statement(input: &str) -> Result<Statement<'_>, String> {
     };
     let (left, body) = (left.trim(), body.trim());
     if body.is_empty() {
-        return Err("Nothing to assign after :=".into());
+        return Err(tr!("Nothing to assign after :="));
     }
     if body.contains(":=") || body.contains(';') {
-        return Err("Write one definition per line".into());
+        return Err(tr!("Write one definition per line"));
     }
     let (name, params) = match left.strip_suffix(')').and_then(|l| l.split_once('(')) {
         Some((name, list)) => (name.trim(), Some(list.split(',').map(str::trim).collect::<Vec<_>>())),
@@ -243,36 +244,51 @@ fn parse_statement(input: &str) -> Result<Statement<'_>, String> {
     };
     for (i, n) in [name].iter().chain(params.iter().flatten()).enumerate() {
         if !is_name(n) {
-            return Err(format!("'{n}' is not a valid name"));
+            return Err(tr!("'{0}' is not a valid name", n));
         }
         if is_reserved(n) {
-            return Err(format!("{n} is already built in"));
+            return Err(tr!("{0} is already built in", n));
         }
         if i > 0 && params.iter().flatten().filter(|p| *p == n).count() > 1 {
-            return Err(format!("{n} appears twice"));
+            return Err(tr!("{0} appears twice", n));
         }
     }
     Ok(Statement::Define { name, params, body })
 }
 
+/// The two mistakes with brackets that the app finds by itself.
+fn syntax(m: &str) -> String {
+    let quoted = |start: &str| m.strip_prefix(start)?.strip_suffix('\'');
+    match (quoted("missing '"), quoted("unexpected '")) {
+        (Some(c), _) => tr!("missing '{0}'", c),
+        (_, Some(c)) => tr!("unexpected '{0}'", c),
+        _ => m.into(),
+    }
+}
+
 pub fn message(error: &CasError) -> String {
     match error {
-        CasError::InvalidInput(m) => m.clone(),
+        CasError::InvalidInput(m) => match m.as_str() {
+            "empty expression" => tr!("The input is empty"),
+            "expression too long" => tr!("The input is too long"),
+            _ => m.clone(),
+        },
+        CasError::Evaluation(m) if m == "Stopped" => tr!("Stopped"),
         CasError::Evaluation(m) => {
             for (theirs, ours) in [
-                ("Not invertible", "This matrix has no inverse"),
-                ("Not diagonalizable", "This matrix can't be diagonalized"),
-                ("Invalid dimension", "The sizes don't fit"),
+                ("Not invertible", word("This matrix has no inverse")),
+                ("Not diagonalizable", word("This matrix can't be diagonalized")),
+                ("Invalid dimension", word("The sizes don't fit")),
             ] {
                 if m.contains(theirs) {
-                    return ours.into();
+                    return tr!(ours);
                 }
             }
             m.replace(" Error: Bad Argument Value", "").trim().into()
         }
-        CasError::Syntax(m) => format!("Syntax error: {m}"),
-        CasError::Timeout => "Stopped: time limit reached".into(),
-        CasError::Crashed => "The engine stopped unexpectedly".into(),
+        CasError::Syntax(m) => tr!("Syntax error: {0}", syntax(m)),
+        CasError::Timeout => tr!("Stopped: time limit reached"),
+        CasError::Crashed => tr!("The engine stopped unexpectedly"),
     }
 }
 
@@ -314,7 +330,7 @@ pub fn format_number(v: f64, digits: usize) -> String {
     }
 }
 
-const NOT_A_DOCUMENT: &str = "This file isn't a document of this app, or it is damaged";
+const NOT_A_DOCUMENT: &str = word("This file isn't a document of this app, or it is damaged");
 
 impl Document {
     /// Makes the most of unusual values that a file may contain.
@@ -341,13 +357,13 @@ impl Document {
     }
 
     pub fn load(json: &str) -> Result<Self, String> {
-        let file: serde_json::Value = serde_json::from_str(json).map_err(|_| NOT_A_DOCUMENT)?;
+        let file: serde_json::Value = serde_json::from_str(json).map_err(|_| tr!(NOT_A_DOCUMENT))?;
         match file.get("version").and_then(|v| v.as_u64()) {
             Some(1) => {}
-            Some(_) => return Err("This document needs a newer version of the app".into()),
-            None => return Err(NOT_A_DOCUMENT.into()),
+            Some(_) => return Err(tr!("This document needs a newer version of the app")),
+            None => return Err(tr!(NOT_A_DOCUMENT)),
         }
-        let mut document: Self = serde_json::from_value(file).map_err(|_| NOT_A_DOCUMENT)?;
+        let mut document: Self = serde_json::from_value(file).map_err(|_| tr!(NOT_A_DOCUMENT))?;
         // Files can come from anywhere, so nothing is assumed about them.
         document.repair();
         document.definitions.degrees = document.degrees;
@@ -454,19 +470,19 @@ impl Document {
     pub fn prepare_name(&self, column: usize, name: &str) -> Result<CasRequest, String> {
         let name = name.trim();
         if !is_name(name) {
-            return Err("Use letters and digits, starting with a letter".into());
+            return Err(tr!("Use letters and digits, starting with a letter"));
         }
         if is_reserved(name) || name == "x" {
-            return Err(format!("{name} has another meaning: choose a longer name"));
+            return Err(tr!("{0} has another meaning: choose a longer name", name));
         }
         if name.len() == 1 && name.chars().all(|c| c.is_ascii_uppercase()) {
-            return Err("Single capitals are the columns themselves".into());
+            return Err(tr!("Single capitals are the columns themselves"));
         }
         if self.definitions.contains_key(name) {
-            return Err(format!("{name} is already defined in the calculator"));
+            return Err(tr!("{0} is already defined in the calculator", name));
         }
         if self.sheet.named(name).is_some_and(|c| c != column) {
-            return Err(format!("Another column is called {name}"));
+            return Err(tr!("Another column is called {0}", name));
         }
         Ok(CasRequest { setup: Vec::new(), input: format!("{name}:=[1,2]") })
     }
@@ -481,7 +497,7 @@ impl Document {
         if !name.is_empty() {
             self.prepare_name(column, name)?;
             if !matches!(&result, Some(Ok(v)) if v.exact == "[1,2]") {
-                return Err(format!("{name} is a command in the CAS: choose another name"));
+                return Err(tr!("{0} is a command in the CAS: choose another name", name));
             }
         }
         self.sheet.set_name(column, name)?;
@@ -494,7 +510,7 @@ impl Document {
     pub fn show_data(&mut self, x: usize, y: usize, model: Option<Model>) -> Result<(), String> {
         let points = self.pairs(x, y);
         if points.is_empty() {
-            return Err("There are no pairs of numbers".into());
+            return Err(tr!("There are no pairs of numbers"));
         }
         let color = match self.scatters.iter_mut().find(|s| (s.x, s.y) == (x, y)) {
             Some(s) => {
@@ -513,7 +529,7 @@ impl Document {
             // One curve per pair of columns: a new model replaces the old one.
             self.plots.retain(|p| !matches!(p.fit, Some(f) if (f.x, f.y) == (x, y)));
             if self.plots.len() >= MAX_PLOTS {
-                return Err(format!("At most {MAX_PLOTS} graphs"));
+                return Err(tr!("At most {0} graphs", MAX_PLOTS));
             }
             let id = self.id();
             self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false, kind: Kind::Function, range: None, starts: Vec::new(), begin: 0, first: Vec::new(), web: false });
@@ -621,7 +637,7 @@ impl Document {
             Statement::Define { name, params: None, body } => {
                 let value = self.with_units(body, value)?;
                 if value.exact.len() > MAX_VALUE_BYTES {
-                    return Err("The value is too long to store".into());
+                    return Err(tr!("The value is too long to store"));
                 }
                 let definition = Definition {
                     params: Vec::new(),
@@ -635,10 +651,10 @@ impl Document {
             && (names(&definition.body).iter().any(|n| n == name)
                 || self.dependencies(&definition.body).contains(name))
         {
-            return Err(format!("{name} would be defined in terms of itself"));
+            return Err(tr!("{0} would be defined in terms of itself", name));
         }
         if self.sheet.named(name).is_some() {
-            return Err(format!("{name} is a column of the table"));
+            return Err(tr!("{0} is a column of the table", name));
         }
         self.definitions.insert(name.into(), definition);
         self.sheet_changed();
@@ -775,13 +791,13 @@ impl Document {
             None => is_number(value),
         };
         if !ok {
-            return Err(format!("{name}: only numbers and lists of numbers can be stored"));
+            return Err(tr!("{0}: only numbers and lists of numbers can be stored", name));
         }
         if name == "x" || name == "y" {
-            return Err(format!("{name} is kept free for graphs and calculus; use another name"));
+            return Err(tr!("{0} is kept free for graphs and calculus; use another name", name));
         }
         if value.len() > MAX_VALUE_BYTES {
-            return Err(format!("{name}: this list is too long to be stored"));
+            return Err(tr!("{0}: this list is too long to be stored", name));
         }
         self.store(name, value.into())
     }
@@ -817,14 +833,14 @@ impl Document {
     /// Changes a script, or adds it.
     pub fn set_script(&mut self, name: &str, source: &str) -> Result<(), String> {
         if source.len() > MAX_SCRIPT {
-            return Err("This script is too long".into());
+            return Err(tr!("This script is too long"));
         }
         if let Some(s) = self.scripts.iter_mut().find(|s| s.name == name) {
             s.source = source.into();
             return Ok(());
         }
         if self.scripts.len() >= MAX_SCRIPTS {
-            return Err(format!("At most {MAX_SCRIPTS} scripts"));
+            return Err(tr!("At most {0} scripts", MAX_SCRIPTS));
         }
         check_script_name(name)?;
         self.scripts.push(Script { name: name.into(), source: source.into() });
@@ -837,7 +853,7 @@ impl Document {
         }
         check_script_name(to)?;
         if self.scripts.iter().any(|s| s.name == to) {
-            return Err(format!("There is already a script {to}"));
+            return Err(tr!("There is already a script {0}", to));
         }
         let script = self.scripts.iter_mut().find(|s| s.name == from).ok_or("no such script")?;
         script.name = to.into();
@@ -846,13 +862,13 @@ impl Document {
 
     fn store(&mut self, name: &str, body: String) -> Result<(), String> {
         if !is_name(name) || is_reserved(name) {
-            return Err(format!("{name} can't be the name of a variable"));
+            return Err(tr!("{0} can't be the name of a variable", name));
         }
         if self.definitions.get(name).is_some_and(|d| !d.params.is_empty()) {
-            return Err(format!("{name} is a function"));
+            return Err(tr!("{0} is a function", name));
         }
         if self.sheet.named(name).is_some() {
-            return Err(format!("{name} is a column of the table"));
+            return Err(tr!("{0} is a column of the table", name));
         }
         self.definitions.insert(name.into(), Definition { params: Vec::new(), body, approx: None });
         if self.sheet.has_formulas() {
@@ -865,7 +881,7 @@ impl Document {
     pub fn add_plot(&mut self, expr: &str, surface: bool) -> Result<u64, String> {
         let text = validate(expr).map_err(|e| message(&e))?;
         if units::has_units(text) {
-            return Err("Graphs can't have units; divide by the unit first".into());
+            return Err(tr!("Graphs can't have units; divide by the unit first"));
         }
         let (kind, text) = if surface {
             let right = text.strip_prefix('z').and_then(|t| t.trim_start().strip_prefix('='));
@@ -888,7 +904,7 @@ impl Document {
             return Ok(p.id);
         }
         if self.plots.len() >= MAX_PLOTS {
-            return Err(format!("At most {MAX_PLOTS} graphs"));
+            return Err(tr!("At most {0} graphs", MAX_PLOTS));
         }
         let color = self.free_color();
         let id = self.id();
@@ -909,13 +925,13 @@ impl Document {
     /// The value of what somebody typed into a small field, such as `1/6`.
     pub fn number(&self, name: &str, text: &str) -> Result<f64, String> {
         if text.trim().is_empty() {
-            return Err(format!("{name} is missing"));
+            return Err(tr!("{0} is missing", name));
         }
         // Many phones offer a decimal comma.
         let text = if text.contains('(') { text.to_string() } else { text.replace(',', ".") };
         let ast = parse(&text).map_err(|e| format!("{name}: {}", e.0))?;
         let v = constant(&ast, &self.definitions).map_err(|m| format!("{name}: {m}"))?;
-        if v.is_finite() { Ok(v) } else { Err(format!("{name} isn't a number")) }
+        if v.is_finite() { Ok(v) } else { Err(tr!("{0} isn't a number", name)) }
     }
 
     /// Variables stay symbolic, so moving a slider needs no new request.
@@ -980,7 +996,7 @@ impl Document {
             Kind::Slope => Slope::compile(text, d).map(PlotState::Slope),
             Kind::Sequence => {
                 let first: Result<Vec<f64>, String> =
-                    self.first_terms(plot).iter().map(|t| self.number("The first term", t)).collect();
+                    self.first_terms(plot).iter().map(|t| self.number(&tr!("The first term"), t)).collect();
                 let first = first.map_err(CompileError::Other)?;
                 Sequence::compile(text, d, plot.begin, &first, plot.web).map(PlotState::Sequence)
             }
@@ -1001,7 +1017,7 @@ impl Document {
         let old = self.plot(id)?;
         let n = self.number("n", begin)?;
         if n.fract() != 0.0 || n.abs() > 1e6 {
-            return Err("n has to be a whole number".into());
+            return Err(tr!("n has to be a whole number"));
         }
         let mut tidy = Vec::new();
         for (i, text) in first.iter().enumerate() {
@@ -1062,7 +1078,7 @@ impl Document {
         };
         let (a, b) = (value(&from)?, value(&to)?);
         if !(a.is_finite() && b.is_finite() && a < b) {
-            return Err(format!("{PARAMETER} has to go from a smaller to a larger number"));
+            return Err(tr!("{0} has to go from a smaller to a larger number", PARAMETER));
         }
         Ok((a, b))
     }
@@ -1080,11 +1096,11 @@ impl Document {
     pub fn set_start(&mut self, id: u64, index: Option<usize>, x: f64, y: f64) -> Result<usize, String> {
         let plot = self.plots.iter_mut().find(|p| p.id == id && p.kind == Kind::Slope).ok_or("no such equation")?;
         if !(x.abs() < 1e12 && y.abs() < 1e12) {
-            return Err("This point is too far away".into());
+            return Err(tr!("This point is too far away"));
         }
         match index {
             Some(i) => *plot.starts.get_mut(i).ok_or("no such solution")? = (x, y),
-            None if plot.starts.len() >= MAX_STARTS => return Err(format!("At most {MAX_STARTS} solutions")),
+            None if plot.starts.len() >= MAX_STARTS => return Err(tr!("At most {0} solutions", MAX_STARTS)),
             None => plot.starts.push((x, y)),
         }
         Ok(index.unwrap_or(plot.starts.len() - 1))

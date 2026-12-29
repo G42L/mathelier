@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.MathBox
 import io.github.g42l.mathelier.core.MathRow
+import io.github.g42l.mathelier.core.tr
+import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.math.MathText
 
 enum class KeypadPage(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km"), Matrices("[ ]") }
@@ -46,7 +48,14 @@ val LocalKeyHeight = compositionLocalOf { 46.dp }
 private const val USUAL = 0
 
 /** A key that shows either text or a small formula. */
-private class Key(val label: String, val name: String, val edit: Edit, val formula: MathRow? = null)
+private class Key(
+    val label: String,
+    val name: String,
+    val edit: Edit,
+    val formula: MathRow? = null,
+    /** The name as it is read aloud. */
+    val spoken: () -> String = { tr(name) },
+)
 
 private fun char(c: String, name: String = c) = Key(c, name, Edit.type(c))
 
@@ -60,52 +69,52 @@ private fun template(id: String, name: String, vararg formula: Any) =
 private val NumberKeys = listOf(
     listOf(
         char("x"),
-        template("frac", "Fraction", MathBox("frac", listOf(Gap, Gap))),
-        template("power", "Power", "x", MathBox("sup", listOf(Gap))),
-        template("sqrt", "Square root", MathBox("sqrt", listOf(Gap))),
-        template("paren", "Brackets", MathBox("paren", listOf(Gap))),
+        template("frac", word("Fraction"), MathBox("frac", listOf(Gap, Gap))),
+        template("power", word("Power"), "x", MathBox("sup", listOf(Gap))),
+        template("sqrt", word("Square root"), MathBox("sqrt", listOf(Gap))),
+        template("paren", word("Brackets"), MathBox("paren", listOf(Gap))),
     ),
-    listOf(char("7"), char("8"), char("9"), Key("×", "Times", Edit.type("·")), char(",", "Comma")),
-    listOf(char("4"), char("5"), char("6"), char("−", "Minus"), char("=", "Equals")),
-    listOf(char("1"), char("2"), char("3"), char("+", "Plus"), Key(":=", "Define", Edit.type("≔"))),
-    listOf(char("0"), char(".", "Point"), char("π", "Pi"), Key("e", "Euler's number", Edit.type("ℯ"))),
+    listOf(char("7"), char("8"), char("9"), Key("×", word("Times"), Edit.type("·")), char(",", word("Comma"))),
+    listOf(char("4"), char("5"), char("6"), char("−", word("Minus")), char("=", word("Equals"))),
+    listOf(char("1"), char("2"), char("3"), char("+", word("Plus")), Key(":=", word("Define"), Edit.type("≔"))),
+    listOf(char("0"), char(".", word("Decimal point")), char("π", word("Pi")), Key("e", word("Euler's number"), Edit.type("ℯ"))),
 )
 
 private val FunctionKeys = listOf(
     listOf(
         call("sin"), call("cos"), call("tan"), call("ln"),
-        template("root", "Root", MathBox("root", listOf(MathRow.of("n"), Gap))),
+        template("root", word("Root"), MathBox("root", listOf(MathRow.of("n"), Gap))),
     ),
     listOf(
-        call("asin"), call("acos"), call("atan"), Key("log₁₀", "Logarithm, base 10", Edit.call("log10")),
-        template("abs", "Absolute value", MathBox("abs", listOf(Gap))),
+        call("asin"), call("acos"), call("atan"), Key("log₁₀", word("Logarithm, base 10"), Edit.call("log10")),
+        template("abs", word("Absolute value"), MathBox("abs", listOf(Gap))),
     ),
     listOf(
-        template("integral", "Integral", MathBox("integral", listOf(Gap, MathRow.of("x")))),
-        template("definite", "Definite integral", MathBox("definite", listOf(MathRow.of("a"), MathRow.of("b"), Gap, MathRow.of("x")))),
-        template("derivative", "Derivative", MathBox("frac", listOf(MathRow.of("d"), MathRow.of("dx")))),
-        template("sum", "Sum", MathBox("sum", listOf(MathRow.of("k"), MathRow.of("a"), MathRow.of("b"), Gap))),
-        template("limit", "Limit", "lim"),
+        template("integral", word("Integral"), MathBox("integral", listOf(Gap, MathRow.of("x")))),
+        template("definite", word("Definite integral"), MathBox("definite", listOf(MathRow.of("a"), MathRow.of("b"), Gap, MathRow.of("x")))),
+        template("derivative", word("Derivative"), MathBox("frac", listOf(MathRow.of("d"), MathRow.of("dx")))),
+        template("sum", word("Sum"), MathBox("sum", listOf(MathRow.of("k"), MathRow.of("a"), MathRow.of("b"), Gap))),
+        template("limit", word("Limit"), "lim"),
     ),
     listOf(
-        char("′", "Prime"), call("desolve", ",y"), call("evalf"), call("ifactor"), call("gcd"),
+        char("′", word("Prime")), call("desolve", ",y"), call("evalf"), call("ifactor"), call("gcd"),
     ),
-    listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", "Factorial")),
+    listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", word("Factorial"))),
     listOf(
-        template("list", "List", MathBox("list", listOf(Gap))),
+        template("list", word("List"), MathBox("list", listOf(Gap))),
         call("partfrac", ",x"), call("binomial"),
-        Key("i", "Imaginary unit", Edit.type("ⅈ")),
-        char("∞", "Infinity"),
+        Key("i", word("Imaginary unit"), Edit.type("ⅈ")),
+        char("∞", word("Infinity")),
     ),
 )
 
 private val LetterRows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 private val SymbolKeys = listOf(
-    char("_", "Underscore"), char("<", "Less than"), char(">", "Greater than"),
-    char("≤", "At most"), char("≥", "At least"), char("≠", "Not equal"),
+    char("_", word("Underscore")), char("<", word("Less than")), char(">", word("Greater than")),
+    char("≤", word("At most")), char("≥", word("At least")), char("≠", word("Not equal")),
 )
 
-private fun unit(name: String, label: String = name) = Key(label, "Unit $name", Edit.type("_$name"))
+private fun unit(name: String, label: String = name) = Key(label, "Unit $name", Edit.type("_$name")) { tr("Unit {0}", name) }
 
 private fun constant(name: String, label: String, what: String) = Key(label, what, Edit.type("_${name}_"))
 
@@ -114,24 +123,24 @@ private val UnitKeys = listOf(
     listOf(unit("g"), unit("kg"), unit("lb"), unit("L"), unit("ha"), unit("mol")),
     listOf(unit("s"), unit("min"), unit("h"), unit("Hz"), unit("deg", "°"), unit("K")),
     listOf(unit("N"), unit("J"), unit("kWh"), unit("W"), unit("Pa"), unit("bar")),
-    listOf(unit("V"), unit("A"), unit("ohm", "Ω"), unit("degC", "°C"), unit("degF", "°F"), char("→", "Convert to")),
+    listOf(unit("V"), unit("A"), unit("ohm", "Ω"), unit("degC", "°C"), unit("degF", "°F"), char("→", word("Convert to"))),
     listOf(
-        constant("c", "c", "Speed of light"), constant("g", "g₀", "Gravity on Earth"),
-        constant("G", "G", "Gravitational constant"), constant("h", "ℎ", "Planck constant"),
-        constant("k", "kʙ", "Boltzmann constant"), constant("NA", "Nₐ", "Avogadro constant"),
+        constant("c", "c", word("Speed of light")), constant("g", "g₀", word("Gravity on Earth")),
+        constant("G", "G", word("Gravitational constant")), constant("h", "ℎ", word("Planck constant")),
+        constant("k", "kʙ", word("Boltzmann constant")), constant("NA", "Nₐ", word("Avogadro constant")),
     ),
 )
 
 private val MatrixKeys = listOf(
     listOf(
-        call("det"), call("inv"), Key("Aᵀ", "Transpose", Edit.call("tran")), call("rref"), call("rank"),
+        call("det"), call("inv"), Key("Aᵀ", word("Transpose"), Edit.call("tran")), call("rref"), call("rank"),
     ),
     listOf(
-        Key("eigval", "Eigenvalues", Edit.call("eigenvals")), Key("eigvec", "Eigenvectors", Edit.call("eigenvects")),
+        Key("eigval", word("Eigenvalues"), Edit.call("eigenvals")), Key("eigvec", word("Eigenvectors"), Edit.call("eigenvects")),
         call("trace"), call("lu"), call("qr"),
     ),
     listOf(call("dot"), call("cross"), call("norm"), call("identity"), call("ker")),
-    listOf(char("A"), char("B"), char("C"), Key("×", "Times", Edit.type("·")), Key(":=", "Define", Edit.type("≔"))),
+    listOf(char("A"), char("B"), char("C"), Key("×", word("Times"), Edit.type("·")), Key(":=", word("Define"), Edit.type("≔"))),
 )
 
 /** The largest matrix that the size picker offers. Buttons make it larger. */
@@ -141,7 +150,7 @@ private const val PICKER_SIDE = 6
 private fun replacement(text: String) =
     if ("(" in text) Key(text, text, Edit.put(text)) else char(text, SymbolNames[text] ?: text)
 
-private val SymbolNames = mapOf("<" to "Less than", ">" to "Greater than")
+private val SymbolNames = mapOf("<" to word("Less than"), ">" to word("Greater than"))
 
 @Composable
 fun Keypad(
@@ -175,18 +184,18 @@ fun Keypad(
         if (matrix != null) MatrixRow(matrix, onEdit)
         KeyRow {
             for (p in KeypadPage.entries) {
-                TextKey(p.label, "Page ${p.label}", if (p == page) strong else Color.Transparent, 36) { onPage(p) }
+                TextKey(p.label, tr("Page {0}", p.label), if (p == page) strong else Color.Transparent, 36) { onPage(p) }
             }
-            IconKey(MathelierIcons.Keyboard, "Type as text", Color.Transparent, 36, onClick = onText)
-            IconKey(MathelierIcons.HideKeyboard, "Hide keypad", Color.Transparent, 36, onClick = onHide)
+            IconKey(MathelierIcons.Keyboard, tr("Type as text"), Color.Transparent, 36, onClick = onText)
+            IconKey(MathelierIcons.HideKeyboard, tr("Hide keypad"), Color.Transparent, 36, onClick = onHide)
         }
         KeyRow {
-            IconKey(MathelierIcons.Left, "Left", plain) { onEdit(Edit.Left) }
-            IconKey(MathelierIcons.Right, "Right", plain) { onEdit(Edit.Right) }
-            IconKey(MathelierIcons.Up, "Up", plain) { onEdit(Edit.Up) }
-            IconKey(MathelierIcons.Down, "Down", plain) { onEdit(Edit.Down) }
-            IconKey(MathelierIcons.Undo, "Undo", plain) { onEdit(Edit.Undo) }
-            IconKey(MathelierIcons.Backspace, "Delete", plain, longName = "Clear", onLong = { onEdit(Edit.Clear) }) {
+            IconKey(MathelierIcons.Left, tr("Left"), plain) { onEdit(Edit.Left) }
+            IconKey(MathelierIcons.Right, tr("Right"), plain) { onEdit(Edit.Right) }
+            IconKey(MathelierIcons.Up, tr("Up"), plain) { onEdit(Edit.Up) }
+            IconKey(MathelierIcons.Down, tr("Down"), plain) { onEdit(Edit.Down) }
+            IconKey(MathelierIcons.Undo, tr("Undo"), plain) { onEdit(Edit.Undo) }
+            IconKey(MathelierIcons.Backspace, tr("Delete"), plain, longName = tr("Clear"), onLong = { onEdit(Edit.Clear) }) {
                 onEdit(Edit.Backspace)
             }
         }
@@ -197,7 +206,7 @@ fun Keypad(
                         .forEach { KeyButton(it, if (it.name.length == 1) Color.Transparent else plain, onEdit) }
                     if (i == NumberKeys.lastIndex) {
                         IconKey(
-                            MathelierIcons.Enter, "Enter", MaterialTheme.colorScheme.primary,
+                            MathelierIcons.Enter, tr("Enter"), MaterialTheme.colorScheme.primary,
                             ink = MaterialTheme.colorScheme.onPrimary, onClick = onEnter,
                         )
                     }
@@ -212,16 +221,16 @@ fun Keypad(
             KeypadPage.Matrices -> {
                 KeyRow {
                     for ((rows, columns) in listOf(2 to 2, 3 to 3, 2 to 1, 3 to 1)) {
-                        TextKey("$rows×$columns", "Matrix, $rows by $columns", plain) { onEdit(Edit.matrix(rows, columns)) }
+                        TextKey("$rows×$columns", tr("Matrix, {0} by {1}", rows, columns), plain) { onEdit(Edit.matrix(rows, columns)) }
                     }
-                    TextKey("m×n", "Matrix of any size", plain) { picking = true }
+                    TextKey("m×n", tr("Matrix of any size"), plain) { picking = true }
                 }
                 MatrixKeys.forEach { keys -> KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } } }
             }
             KeypadPage.Letters -> {
                 LetterRows.forEachIndexed { i, letters ->
                     KeyRow {
-                        if (i == 2) TextKey("⇧", "Shift", if (shift) strong else plain) { shift = !shift }
+                        if (i == 2) TextKey("⇧", tr("Shift"), if (shift) strong else plain) { shift = !shift }
                         letters.forEach { c ->
                             val letter = if (shift) c.uppercase() else c.toString()
                             TextKey(letter, letter, Color.Transparent) {
@@ -233,11 +242,11 @@ fun Keypad(
                 }
                 KeyRow { SymbolKeys.forEach { KeyButton(it, plain, onEdit) } }
                 KeyRow {
-                    KeyButton(Key("( )", "Brackets", Edit.insert("paren")), plain, onEdit)
-                    KeyButton(char(",", "Comma"), plain, onEdit)
-                    KeyButton(Key(":=", "Define", Edit.type("≔")), plain, onEdit)
+                    KeyButton(Key("( )", word("Brackets"), Edit.insert("paren")), plain, onEdit)
+                    KeyButton(char(",", word("Comma")), plain, onEdit)
+                    KeyButton(Key(":=", word("Define"), Edit.type("≔")), plain, onEdit)
                     IconKey(
-                        MathelierIcons.Enter, "Enter", MaterialTheme.colorScheme.primary,
+                        MathelierIcons.Enter, tr("Enter"), MaterialTheme.colorScheme.primary,
                         ink = MaterialTheme.colorScheme.onPrimary, onClick = onEnter,
                     )
                 }
@@ -255,10 +264,10 @@ private fun MatrixRow(size: Pair<Int, Int>, onEdit: (Edit) -> Unit) {
         Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
             Text("${size.first} × ${size.second}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
         }
-        IconKey(MathelierIcons.AddRow, "Add a row", color, 36, ink) { onEdit(Edit.AddRow) }
-        IconKey(MathelierIcons.RemoveRow, "Remove the row", color, 36, ink) { onEdit(Edit.RemoveRow) }
-        IconKey(MathelierIcons.AddColumn, "Add a column", color, 36, ink) { onEdit(Edit.AddColumn) }
-        IconKey(MathelierIcons.RemoveColumn, "Remove the column", color, 36, ink) { onEdit(Edit.RemoveColumn) }
+        IconKey(MathelierIcons.AddRow, tr("Add a row"), color, 36, ink) { onEdit(Edit.AddRow) }
+        IconKey(MathelierIcons.RemoveRow, tr("Remove the row"), color, 36, ink) { onEdit(Edit.RemoveRow) }
+        IconKey(MathelierIcons.AddColumn, tr("Add a column"), color, 36, ink) { onEdit(Edit.AddColumn) }
+        IconKey(MathelierIcons.RemoveColumn, tr("Remove the column"), color, 36, ink) { onEdit(Edit.RemoveColumn) }
     }
 }
 
@@ -267,14 +276,14 @@ private fun MatrixRow(size: Pair<Int, Int>, onEdit: (Edit) -> Unit) {
 private fun SizePicker(onDismiss: () -> Unit, onPick: (Int, Int) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Size of the matrix") },
+        title = { Text(tr("Size of the matrix")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Touch the last cell. Rows and columns can be added later.")
+                Text(tr("Touch the last cell. Rows and columns can be added later."))
                 for (row in 1..PICKER_SIDE) {
                     KeyRow {
                         for (column in 1..PICKER_SIDE) {
-                            TextKey("$row×$column", "$row by $column", MaterialTheme.colorScheme.secondaryContainer, 40) {
+                            TextKey("$row×$column", tr("{0} by {1}", row, column), MaterialTheme.colorScheme.secondaryContainer, 40) {
                                 onPick(row, column)
                             }
                         }
@@ -282,7 +291,7 @@ private fun SizePicker(onDismiss: () -> Unit, onPick: (Int, Int) -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -293,7 +302,7 @@ private fun KeyRow(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 private fun RowScope.KeyButton(key: Key, color: Color, onEdit: (Edit) -> Unit) {
-    KeyFace(key.name, color, onClick = { onEdit(key.edit) }) {
+    KeyFace(key.spoken(), color, onClick = { onEdit(key.edit) }) {
         if (key.formula != null) {
             // The key itself is already described.
             MathText(key.formula, "", fontSize = 15.sp)

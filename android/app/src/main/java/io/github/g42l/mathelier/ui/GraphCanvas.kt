@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.GraphView
+import io.github.g42l.mathelier.core.tr
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
@@ -88,8 +89,8 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             }
             .semantics {
                 contentDescription =
-                    if (plots.isEmpty() && scatters.isEmpty()) "Empty graph"
-                    else "Graph of " + (plots.map { it.expr } + scatters.map { it.title }).joinToString()
+                    if (plots.isEmpty() && scatters.isEmpty()) tr("Empty graph")
+                    else tr("Graph of {0}", (plots.map { it.expr } + scatters.map { it.title }).joinToString())
             },
     ) {
         Canvas(Modifier.fillMaxSize().graphGestures(model, keypadFolder(model))) {

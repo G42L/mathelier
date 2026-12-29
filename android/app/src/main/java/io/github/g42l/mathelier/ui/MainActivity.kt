@@ -31,6 +31,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,12 +41,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.g42l.mathelier.core.tr
 
 class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        model.followLanguage()
         setContent {
             val dark = model.look.isDark()
             // Readable icons in the system bars, also if the app's colours
@@ -82,10 +85,13 @@ fun App(model: AppViewModel) {
             BoxWithConstraints {
                 CompositionLocalProvider(LocalSpace provides Space(maxWidth, maxHeight)) {
                     Column(Modifier.safeDrawingPadding().imePadding()) {
-                        if (model.showSettings) {
-                            Centered { SettingsScreen(model) }
-                        } else {
-                            Screens(model)
+                        // Another language builds everything again.
+                        key(model.language) {
+                            if (model.showSettings) {
+                                Centered { SettingsScreen(model) }
+                            } else {
+                                Screens(model)
+                            }
                         }
                     }
                 }
@@ -124,15 +130,15 @@ private fun Rail(model: AppViewModel) {
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                     .selectable(chosen, role = Role.Tab) { model.openScreen(tab) }
-                    .semantics(mergeDescendants = true) { contentDescription = tab.name }
+                    .semantics(mergeDescendants = true) { contentDescription = tab.label }
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 SmallIcon(tab.icon, null)
-                Text(tab.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(tab.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
-        IconAction(MathelierIcons.Settings, "Settings", onClick = { model.showSettings = true })
+        IconAction(MathelierIcons.Settings, tr("Settings"), onClick = { model.showSettings = true })
     }
 }
 
@@ -144,17 +150,17 @@ private fun Tabs(model: AppViewModel) {
                 Tab(
                     selected = model.tab == tab,
                     onClick = { model.openScreen(tab) },
-                    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = tab.name },
+                    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = tab.label },
                 ) {
                     // Five names side by side only fit in small print.
                     Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SmallIcon(tab.icon, null)
-                        Text(tab.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(tab.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
             }
         }
-        IconAction(MathelierIcons.Settings, "Settings", onClick = { model.showSettings = true })
+        IconAction(MathelierIcons.Settings, tr("Settings"), onClick = { model.showSettings = true })
     }
 }
 

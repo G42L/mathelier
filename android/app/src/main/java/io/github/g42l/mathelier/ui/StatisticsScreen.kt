@@ -38,9 +38,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Statistics
+import io.github.g42l.mathelier.core.tr
+import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.math.MathText
 
-private enum class Part { Columns, Distributions, Tests }
+private enum class Part(private val english: String) {
+    Columns(word("Columns")), Distributions(word("Distributions")), Tests(word("Tests"));
+
+    val label get() = tr(english)
+}
 
 @Composable
 fun StatisticsScreen(model: AppViewModel) {
@@ -55,11 +61,11 @@ fun StatisticsScreen(model: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(MathelierIcons.Back, "Back to the table", onClick = { model.showStatistics = false })
-            Text("Statistics", style = MaterialTheme.typography.titleLarge)
+            IconAction(MathelierIcons.Back, tr("Back to the table"), onClick = { model.showStatistics = false })
+            Text(tr("Statistics"), style = MaterialTheme.typography.titleLarge)
         }
         var part by rememberSaveable { mutableStateOf(if (usable.isEmpty()) Part.Distributions else Part.Columns) }
-        Options(Part.entries, part, { it.name }) { part = it }
+        Options(Part.entries, part, { it.label }) { part = it }
         if (part == Part.Distributions) {
             Distributions(model)
             return@Column
@@ -69,10 +75,10 @@ fun StatisticsScreen(model: AppViewModel) {
             return@Column
         }
         if (column == null) {
-            Text("Type some numbers in the table first.")
+            Text(tr("Type some numbers in the table first."))
             return@Column
         }
-        Choice("Column", usable, column, model) { chosen = it }
+        Choice(tr("Column"), usable, column, model) { chosen = it }
         model.statistics(column)?.let { stats ->
             Distribution(stats, model.table[column].title)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -86,9 +92,9 @@ fun StatisticsScreen(model: AppViewModel) {
         }
         if (usable.size > 1) {
             HorizontalDivider()
-            Text("Relationship", style = MaterialTheme.typography.titleMedium)
+            Text(tr("Relationship"), style = MaterialTheme.typography.titleMedium)
             Text(
-                "${model.table[column].title} is x. Choose y:",
+                tr("{0} is x. Choose y:", model.table[column].title),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Choice(null, usable - column, against, model) { other = it }
@@ -141,7 +147,7 @@ private fun Relationship(x: Int, y: Int, model: AppViewModel) {
     ) {
         SmallIcon(MathelierIcons.Plot, null)
         Spacer(Modifier.width(8.dp))
-        Text(if (expr == null) "Show points on the graph" else "Show on the graph")
+        Text(if (expr == null) tr("Show points on the graph") else tr("Show on the graph"))
     }
 }
 
@@ -156,10 +162,10 @@ private fun Distribution(stats: Statistics, title: String) {
     val style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val bars = stats.histogram
     val box = stats.box
-    val median = stats.lines.first { it.first == "Median" }.second
+    val median = stats.lines.first { it.first == tr("Median") }.second
     Canvas(
         Modifier.fillMaxWidth().height(230.dp).semantics {
-            contentDescription = "Histogram and box plot of $title: ${bars.counts.joinToString()} values per bar, median $median"
+            contentDescription = tr("Histogram and box plot of {0}: {1} values per bar, median {2}", title, bars.counts.joinToString(), median)
         },
     ) {
         val left = 28.dp.toPx()

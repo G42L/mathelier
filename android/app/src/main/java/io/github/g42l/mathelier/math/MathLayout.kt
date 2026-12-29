@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.Density
 import io.github.g42l.mathelier.core.MathBox
 import io.github.g42l.mathelier.core.MathChar
 import io.github.g42l.mathelier.core.MathRow
+import io.github.g42l.mathelier.core.word
 import kotlin.math.abs
 import kotlin.math.max
 

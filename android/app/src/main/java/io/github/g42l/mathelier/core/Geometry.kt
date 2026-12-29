@@ -1,19 +1,21 @@
 package io.github.g42l.mathelier.core
 
-enum class GeometryTool(val key: String, val label: String) {
-    Move("move", "Move"),
-    Point("point", "Point"),
-    Segment("segment", "Segment"),
-    Line("line", "Line"),
-    Circle("circle", "Circle"),
-    Polygon("polygon", "Polygon"),
-    Midpoint("midpoint", "Midpoint"),
-    Perpendicular("perpendicular", "Perpendicular"),
-    Parallel("parallel", "Parallel"),
-    Bisector("bisector", "Perpendicular bisector"),
-    Measure("measure", "Measure"),
-    Angle("angle", "Angle"),
-    Delete("delete", "Delete"),
+enum class GeometryTool(val key: String, private val english: String) {
+    Move("move", word("Move")),
+    Point("point", word("Point")),
+    Segment("segment", word("Segment")),
+    Line("line", word("Line")),
+    Circle("circle", word("Circle")),
+    Polygon("polygon", word("Polygon")),
+    Midpoint("midpoint", word("Midpoint")),
+    Perpendicular("perpendicular", word("Perpendicular")),
+    Parallel("parallel", word("Parallel")),
+    Bisector("bisector", word("Perpendicular bisector")),
+    Measure("measure", word("Measure")),
+    Angle("angle", word("Angle")),
+    Delete("delete", word("Delete"));
+
+    val label get() = tr(english)
 }
 
 enum class DrawnKind { Point, Line, Circle, Polygon, Text, Angle }

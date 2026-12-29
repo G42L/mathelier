@@ -151,7 +151,7 @@ fn polynomial(x: &[f64], y: &[f64], degree: usize) -> Result<Vec<f64>, String> {
     let mut distinct = sorted(x);
     distinct.dedup();
     if distinct.len() <= degree {
-        return Err(format!("Needs at least {} different x values", degree + 1));
+        return Err(tr!("Needs at least {0} different x values", degree + 1));
     }
     // Centred and scaled, so years such as 2026^3 cause no rounding trouble.
     let center = mean(x);
@@ -169,7 +169,7 @@ fn polynomial(x: &[f64], y: &[f64], degree: usize) -> Result<Vec<f64>, String> {
     for c in 0..columns {
         let norm = a[c..].iter().map(|r| r[c] * r[c]).sum::<f64>().sqrt();
         if norm < 1e-13 {
-            return Err("The data doesn't determine this curve".into());
+            return Err(tr!("The data doesn't determine this curve"));
         }
         let alpha = if a[c][c] > 0.0 { -norm } else { norm };
         let mut v: Vec<f64> = a[c..].iter().map(|r| r[c]).collect();
@@ -240,7 +240,7 @@ fn polynomial_text(c: &[f64], digits: usize) -> String {
 
 fn logs(v: &[f64], axis: &str) -> Result<Vec<f64>, String> {
     if v.iter().any(|v| *v <= 0.0) {
-        return Err(format!("Needs {axis} values above 0"));
+        return Err(tr!("Needs {0} values above 0", axis));
     }
     Ok(v.iter().map(|v| v.ln()).collect())
 }

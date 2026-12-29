@@ -12,10 +12,12 @@ import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
-import org.json.JSONArray
-import org.json.JSONObject
+import io.github.g42l.mathelier.core.tr
+import io.github.g42l.mathelier.core.word
 import java.io.IOException
 import kotlin.concurrent.thread
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Runs one script at a time. Use it from the main thread only. */
 interface ScriptRunner {
@@ -112,7 +114,7 @@ class PythonClient(context: Context) : ScriptRunner {
         } catch (_: RemoteException) {
             // Already gone.
         }
-        lost("Stopped")
+        lost(tr("Stopped"))
     }
 
     override fun close() {
@@ -141,7 +143,7 @@ class PythonClient(context: Context) : ScriptRunner {
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                if (connection === this) lost(DIED)
+                if (connection === this) lost(tr(DIED))
             }
         }
         connection = connecting
@@ -153,7 +155,7 @@ class PythonClient(context: Context) : ScriptRunner {
         try {
             service?.send(message)
         } catch (_: RemoteException) {
-            lost(DIED)
+            lost(tr(DIED))
         }
     }
 
@@ -176,6 +178,6 @@ class PythonClient(context: Context) : ScriptRunner {
         const val MAX_RETRIES = 4
         const val RETRY_MILLIS = 100L
         const val PAUSE_MILLIS = 50L
-        const val DIED = "Python stopped unexpectedly. The script may have used too much memory."
+        val DIED = word("Python stopped unexpectedly. The script may have used too much memory.")
     }
 }

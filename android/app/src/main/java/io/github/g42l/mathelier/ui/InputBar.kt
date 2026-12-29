@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Field
+import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathField
 
 /** Where expressions are entered: a formula with the keypad, or plain text. */
@@ -52,13 +53,13 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
                 )
             }
             if (model.running) {
-                ActionButton(MathelierIcons.Stop, "Stop", onClick = model::stop)
+                ActionButton(MathelierIcons.Stop, tr("Stop"), onClick = model::stop)
             } else {
                 ActionButton(icon, action, enabled = !model.isEmpty(field)) { model.enter(field) }
             }
         }
         if (model.textMode) {
-            TextButton(onClick = { model.changeTextMode(false) }) { Text("Use the maths keypad") }
+            TextButton(onClick = { model.changeTextMode(false) }) { Text(tr("Use the maths keypad")) }
         } else if (model.keypadOpen && !LocalSpace.current.wide) {
             FieldKeypad(model, field)
         }

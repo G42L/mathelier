@@ -60,7 +60,7 @@ fn tokenize(text: &str) -> Result<Vec<Token>, ParseError> {
     while let Some(c) = rest.chars().next() {
         let len = if c.is_ascii_digit() || c == '.' {
             let len = number_length(rest);
-            let value = rest[..len].parse().map_err(|_| ParseError(format!("bad number '{}'", &rest[..len])))?;
+            let value = rest[..len].parse().map_err(|_| ParseError(tr!("bad number '{0}'", &rest[..len])))?;
             tokens.push(Token::Num(value));
             len
         } else if is_name_start(c) {
@@ -71,7 +71,7 @@ fn tokenize(text: &str) -> Result<Vec<Token>, ParseError> {
             tokens.push(Token::Sym(s));
             s.len()
         } else {
-            return Err(ParseError(format!("'{c}' cannot be plotted")));
+            return Err(ParseError(tr!("'{0}' cannot be plotted", c)));
         };
         rest = rest[len..].trim_start();
     }
@@ -155,7 +155,7 @@ fn parse_with(text: &str, lists: bool) -> Parsed {
     let ast = p.ternary()?;
     match p.tokens.get(p.pos) {
         None => Ok(ast),
-        Some(t) => Err(ParseError(format!("unexpected {}", describe(t)))),
+        Some(t) => Err(ParseError(tr!("unexpected {0}", describe(t)))),
     }
 }
 
@@ -200,7 +200,7 @@ impl Parser {
     fn deeper(&mut self) -> Result<(), ParseError> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(ParseError("expression too long to plot".into()));
+            return Err(ParseError(tr!("expression too long to plot")));
         }
         Ok(())
     }
@@ -354,7 +354,7 @@ impl Parser {
                 Ok(Ast::Call(name, self.items(")")?))
             }
             Some(Token::Sym("[")) if self.lists => Ok(Ast::Call(LIST.into(), self.items("]")?)),
-            Some(Token::Sym(s @ ("[" | "]"))) if !self.lists => Err(ParseError(format!("'{s}' cannot be plotted"))),
+            Some(Token::Sym(s @ ("[" | "]"))) if !self.lists => Err(ParseError(tr!("'{0}' cannot be plotted", s))),
             Some(Token::Sym("(")) => {
                 let inner = self.ternary()?;
                 self.expect(")")?;
@@ -364,8 +364,8 @@ impl Parser {
                 self.deeper()?;
                 Ok(Ast::Call("sqrt".into(), vec![self.atom()?]))
             }
-            Some(t) => Err(ParseError(format!("unexpected {}", describe(&t)))),
-            None => Err(ParseError("the expression is incomplete".into())),
+            Some(t) => Err(ParseError(tr!("unexpected {0}", describe(&t)))),
+            None => Err(ParseError(tr!("the expression is incomplete"))),
         }
     }
 }

@@ -50,6 +50,7 @@ import io.github.g42l.mathelier.core.Plot
 import io.github.g42l.mathelier.core.Scatter
 import io.github.g42l.mathelier.core.Variable
 import io.github.g42l.mathelier.core.View3
+import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathText
 import kotlin.math.abs
 
@@ -105,7 +106,7 @@ private fun Lists(model: AppViewModel, modifier: Modifier) {
             val plots = model.document.plots.filter { it.surface == model.solid }
             plots.forEach { PlotRow(it, model) }
             if (plots.isEmpty() && LocalSpace.current.wide) {
-                Text("Your graphs are listed here", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Your graphs are listed here"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -121,7 +122,7 @@ private fun Entry(model: AppViewModel, field: Field, typing: Boolean) {
         model,
         field,
         label = if (model.solid) "z =" else model.curveKind.label,
-        action = "Plot",
+        action = tr("Plot"),
         icon = if (model.solid) MathelierIcons.Cube else MathelierIcons.Plot,
     )
 }
@@ -131,9 +132,9 @@ private val CurveKind.label
         CurveKind.Function -> "y ="
         CurveKind.Parametric -> "x(t), y(t)"
         CurveKind.Polar -> "r ="
-        CurveKind.Equation -> "Equation"
+        CurveKind.Equation -> tr("Equation")
         CurveKind.Slope -> "y′ ="
-        CurveKind.Sequence -> "u(n), or u(n+1) from u(n)"
+        CurveKind.Sequence -> tr("u(n), or u(n+1) from u(n)")
     }
 
 /** What is typed below: a function of x, or another kind of curve. */
@@ -152,10 +153,10 @@ private fun CurveKinds(model: AppViewModel) {
             CurveKind.Sequence to "u(n)",
         )) {
             val name = when (kind) {
-                CurveKind.Equation -> "Equations and inequalities"
-                CurveKind.Slope -> "Differential equations"
-                CurveKind.Sequence -> "Sequences"
-                else -> "Curves $text"
+                CurveKind.Equation -> tr("Equations and inequalities")
+                CurveKind.Slope -> tr("Differential equations")
+                CurveKind.Sequence -> tr("Sequences")
+                else -> tr("Curves {0}", text)
             }
             FilterChip(
                 selected = model.curveKind == kind,
@@ -175,7 +176,7 @@ private fun Range(plot: Plot, model: AppViewModel) {
     val nice = { text: String -> text.replace("*", "").replace("pi", "π") }
     TextButton(onClick = { editing = true }) { Text("${nice(from)} ≤ t ≤ ${nice(to)}") }
     if (editing) {
-        TwoValues("Range of t", "From" to from, "To" to to, onClose = { editing = false }) { a, b ->
+        TwoValues(tr("Range of t"), tr("From") to from, tr("To") to to, onClose = { editing = false }) { a, b ->
             model.setRange(plot.id, a, b)
         }
     }
@@ -186,7 +187,7 @@ private fun Range(plot: Plot, model: AppViewModel) {
 private fun Solutions(plot: Plot, model: AppViewModel) {
     if (plot.kind != CurveKind.Slope) return
     if (plot.starts.isEmpty()) {
-        Text("Tap the graph for a solution through that point", style = MaterialTheme.typography.bodySmall)
+        Text(tr("Tap the graph for a solution through that point"), style = MaterialTheme.typography.bodySmall)
     }
     var edited by remember { mutableStateOf<Int?>(null) }
     Row(
@@ -194,7 +195,7 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AssistChip(onClick = { model.solveSlope(plot) }, label = { Text("Solve exactly") })
+        AssistChip(onClick = { model.solveSlope(plot) }, label = { Text(tr("Solve exactly")) })
         plot.starts.forEachIndexed { i, start ->
             InputChip(
                 selected = false,
@@ -202,7 +203,7 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
                 label = { Text(start.label, fontFamily = FontFamily.Monospace) },
                 trailingIcon = {
                     IconButton(onClick = { model.removeStart(plot.id, i) }, Modifier.size(24.dp)) {
-                        SmallIcon(MathelierIcons.Close, "Delete the solution through ${start.label}")
+                        SmallIcon(MathelierIcons.Close, tr("Delete the solution through {0}", start.label))
                     }
                 },
             )
@@ -210,7 +211,7 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
     }
     val index = edited ?: return
     val start = plot.starts.getOrNull(index) ?: return
-    TwoValues("A point of the solution", "x" to start.texts.first, "y" to start.texts.second, onClose = { edited = null }) { a, b ->
+    TwoValues(tr("A point of the solution"), "x" to start.texts.first, "y" to start.texts.second, onClose = { edited = null }) { a, b ->
         model.typeStart(plot.id, index, a, b)
     }
 }
@@ -230,18 +231,18 @@ private fun SequenceTools(plot: Plot, model: AppViewModel) {
                 val first = names.zip(sequence.first) { name, value -> "$name = $value" }
                 Text(first.joinToString().ifEmpty { "n ≥ ${sequence.begin}" }, fontFamily = FontFamily.Monospace)
             },
-            modifier = Modifier.semantics { contentDescription = "First terms" },
+            modifier = Modifier.semantics { contentDescription = tr("First terms") },
         )
-        AssistChip(onClick = { table = true }, label = { Text("Table") })
+        AssistChip(onClick = { table = true }, label = { Text(tr("Table")) })
         if (sequence.canWeb) {
-            FilterChip(sequence.web, onClick = { model.setWeb(plot.id, !sequence.web) }, label = { Text("Cobweb") })
+            FilterChip(sequence.web, onClick = { model.setWeb(plot.id, !sequence.web) }, label = { Text(tr("Cobweb")) })
         }
-        sequence.formula?.let { AssistChip(onClick = { model.findFormula(it) }, label = { Text("Exact formula") }) }
+        sequence.formula?.let { AssistChip(onClick = { model.findFormula(it) }, label = { Text(tr("Exact formula")) }) }
     }
     if (editing) {
-        val fields = listOf("First n" to sequence.begin.toString()) +
-            sequence.first.mapIndexed { i, value -> (if (i == 0) "First term" else "Second term") to value }
-        Values("Start of the sequence", fields, onClose = { editing = false }) {
+        val fields = listOf(tr("First n") to sequence.begin.toString()) +
+            sequence.first.mapIndexed { i, value -> (if (i == 0) tr("First term") else tr("Second term")) to value }
+        Values(tr("Start of the sequence"), fields, onClose = { editing = false }) {
             model.setFirst(plot.id, it.first(), it.drop(1))
         }
     }
@@ -264,7 +265,7 @@ private fun TermsTable(plot: Plot, model: AppViewModel, onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onClose) { Text(tr("Close")) } },
     )
 }
 
@@ -309,7 +310,7 @@ private fun Values(
                 },
             ) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel")) } },
     )
 }
 
@@ -318,13 +319,13 @@ private fun ViewActions(model: AppViewModel, modifier: Modifier) {
     Row(modifier) {
         IconAction(
             if (model.solid) MathelierIcons.Plot else MathelierIcons.Cube,
-            if (model.solid) "Flat graphs" else "3D graphs",
+            if (model.solid) tr("Flat graphs") else tr("3D graphs"),
             onClick = { model.showSolid(!model.solid) },
         )
-        if (!model.solid) IconAction(MathelierIcons.FitHeight, "Fit height", onClick = model::fitView)
+        if (!model.solid) IconAction(MathelierIcons.FitHeight, tr("Fit height"), onClick = model::fitView)
         IconAction(
             MathelierIcons.Recenter,
-            "Reset view",
+            tr("Reset view"),
             onClick = {
                 if (model.solid) model.changeView3(View3.Default) else model.resetView()
             },
@@ -354,7 +355,7 @@ private fun Results(model: AppViewModel) {
     val kind = model.featureKind ?: return
     if (model.features.isEmpty()) {
         Text(
-            "None in this part of the graph",
+            tr("None in this part of the graph"),
             Modifier.padding(vertical = 8.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -368,7 +369,7 @@ private fun Results(model: AppViewModel) {
             val plot = model.document.plots.first { it.id == model.features.first().plot }
             AssistChip(
                 onClick = { model.solveExactly(plot.expr) },
-                label = { Text("Solve exactly") },
+                label = { Text(tr("Solve exactly")) },
             )
         }
         model.features.forEach { feature ->
@@ -402,7 +403,7 @@ private fun VariableSlider(variable: Variable, onChange: (Double) -> Unit) {
             value = variable.value.toFloat(),
             onValueChange = { onChange(Math.round(it / limit * 100) * limit / 100) },
             valueRange = -limit.toFloat()..limit.toFloat(),
-            modifier = Modifier.weight(1f).semantics { contentDescription = "Value of ${variable.name}" },
+            modifier = Modifier.weight(1f).semantics { contentDescription = tr("Value of {0}", variable.name) },
         )
     }
 }
@@ -415,11 +416,11 @@ private fun RowActions(name: String, visible: Boolean, onShow: (Boolean) -> Unit
     Row {
         IconAction(
             if (visible) MathelierIcons.Shown else MathelierIcons.Hidden,
-            if (visible) "Hide $name" else "Show $name",
+            if (visible) tr("Hide {0}", name) else tr("Show {0}", name),
             onClick = { onShow(!visible) },
             tint = if (visible) null else MaterialTheme.colorScheme.outline,
         )
-        IconAction(MathelierIcons.Delete, "Delete $name", onClick = onDelete)
+        IconAction(MathelierIcons.Delete, tr("Delete {0}", name), onClick = onDelete)
     }
 }
 
@@ -457,13 +458,13 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
             Range(plot, model)
             Solutions(plot, model)
             SequenceTools(plot, model)
-            if (plot.fit) Text("Fitted to the table", style = MaterialTheme.typography.bodySmall)
-            if (plot.needsCas) Text("Calculating…", style = MaterialTheme.typography.bodySmall)
+            if (plot.fit) Text(tr("Fitted to the table"), style = MaterialTheme.typography.bodySmall)
+            if (plot.needsCas) Text(tr("Calculating…"), style = MaterialTheme.typography.bodySmall)
             plot.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             plot.undefined.forEach { name ->
-                TextButton(onClick = { model.setVariable(name, 1.0) }) { Text("Add a slider for $name") }
+                TextButton(onClick = { model.setVariable(name, 1.0) }) { Text(tr("Add a slider for {0}", name)) }
             }
         }
         RowActions(

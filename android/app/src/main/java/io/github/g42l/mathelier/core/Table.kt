@@ -36,13 +36,15 @@ data class Histogram(val start: Double, val width: Double, val counts: List<Int>
 
 data class Statistics(val lines: List<Pair<String, String>>, val box: BoxPlot, val histogram: Histogram)
 
-enum class Model(val key: String, val label: String) {
-    Linear("linear", "Linear"),
-    Quadratic("quadratic", "Quadratic"),
-    Cubic("cubic", "Cubic"),
-    Exponential("exponential", "Exponential"),
-    Logarithmic("logarithmic", "Logarithmic"),
-    Power("power", "Power"),
+enum class Model(val key: String, private val english: String) {
+    Linear("linear", word("Linear")),
+    Quadratic("quadratic", word("Quadratic")),
+    Cubic("cubic", word("Cubic")),
+    Exponential("exponential", word("Exponential")),
+    Logarithmic("logarithmic", word("Logarithmic")),
+    Power("power", word("Power"));
+
+    val label get() = tr(english)
 }
 
 data class Comparison(
