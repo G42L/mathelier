@@ -193,7 +193,6 @@ class DeviceTest {
         }
         compose.waitUntil(30_000) { onMain { model.document.plots.none { it.needsCas } } }
         onMain { assertEquals(listOf(null, null, null), model.document.plots.map { it.error }) }
-        press("Hide keypad")
         compose.onAllNodesWithText("0 ≤ t ≤ 2π")[0].performScrollTo().performClick()
         compose.onNodeWithText("2*pi").performTextReplacement("pi/3")
         compose.onNodeWithText("OK").performClick()

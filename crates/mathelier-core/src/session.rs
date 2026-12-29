@@ -51,6 +51,11 @@ enum Request {
     SetRange { id: u64, from: String, to: String },
     SetView { view: View },
     FitView,
+    /// A point that a solution of a differential equation goes through.
+    SetStart { id: u64, index: Option<usize>, x: f64, y: f64 },
+    /// The same with typed values, such as `1/3`.
+    TypeStart { id: u64, index: usize, x: String, y: String },
+    RemoveStart { id: u64, index: usize },
     Trace { id: u64, x: f64 },
     /// The closest point of a curve that isn't a function of `x`.
     Nearest { id: u64, x: f64, y: f64, width: f64, height: f64 },
@@ -475,6 +480,15 @@ impl Session {
                 d.set_range(id, &from, &to)?;
                 done
             }
+            Request::SetStart { id, index, x, y } => json!(d.set_start(id, index, x, y)?),
+            Request::TypeStart { id, index, x, y } => {
+                let (x, y) = (d.number("x", &x)?, d.number("y", &y)?);
+                json!(d.set_start(id, Some(index), x, y)?)
+            }
+            Request::RemoveStart { id, index } => {
+                d.remove_start(id, index);
+                done
+            }
             Request::SetView { view } => {
                 if view.is_valid() {
                     d.view = view;
@@ -526,7 +540,8 @@ fn snapshot(d: &Document) -> Value {
         .iter()
         .map(|p| {
             let (state, error, undefined) = match d.plot_state(p) {
-                PlotState::Ready(_) | PlotState::Surface(_) | PlotState::Path(_) | PlotState::Relation(_) => ("ready", None, Vec::new()),
+                PlotState::Ready(_) | PlotState::Surface(_) | PlotState::Path(_) | PlotState::Relation(_)
+                | PlotState::Slope(_) => ("ready", None, Vec::new()),
                 PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
                 PlotState::Undefined(names) => {
                     ("undefined", Some(format!("{} has no value", names.join(", "))), names)
@@ -536,6 +551,9 @@ fn snapshot(d: &Document) -> Value {
             json!({
                 "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "surface": p.surface,
                 "shown": p.fit.and_then(|f| d.regression(f).ok()).map(|f| f.short), "color": p.color, "visible": p.visible,
+                "starts": p.starts.iter().map(|(x, y)| json!({
+                    "x": x, "y": y, "label": format!("({}, {})", format_number(*x, 4), format_number(*y, 4)),
+                })).collect::<Vec<_>>(),
                 "kind": p.kind, "range": d.range_text(p).map(|(from, to)| [from, to]),
                 "state": state, "error": error, "undefined": undefined,
             })

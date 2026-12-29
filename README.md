@@ -80,6 +80,10 @@ These are real screens, drawn by the app's own tests.
   equations such as `x^2+y^2=9`, and inequalities such as `y<x^2 and x>0` with
   their region shaded. Pick the kind above the keypad; the range of `t` is below
   the formula.
+- **Differential equations** such as `y' = x-y`: the field of slopes, with
+  solutions through the points you tap. Drag a point and its solution follows.
+  *Solve exactly* asks Giac for the formula, and `desolve` also takes equations
+  of higher order.
 - **3D graphs** of `z = f(x, y)`. Drag to turn, use two fingers to move and
   zoom, or zoom with one finger as above. Tap a surface to read a point. The
   height adjusts to the surfaces.

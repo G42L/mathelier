@@ -504,11 +504,13 @@ mod tests {
             ("x1*y", "x1*y"),
             ("-(-x)", "-(-x)"),
             ("a*-b", "a*(-b)"),
+            ("f'(x)*2", "f'(x)*2"),
+            ("y''+y", "y''+y"),
         ] {
             assert_eq!(linear(&try_pretty(text).expect(text)).as_deref(), Ok(back), "{text}");
         }
         // Not understood: shown and passed on unchanged.
-        for text in ["a{b}", "x$k", "f'(x)", "for k from 1", "2+"] {
+        for text in ["a{b}", "x$k", "for k from 1", "2+"] {
             assert!(try_pretty(text).is_none(), "{text}");
             assert_eq!(linear(&pretty(text)).as_deref(), Ok(text));
         }

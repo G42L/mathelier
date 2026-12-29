@@ -80,6 +80,9 @@ private val FunctionKeys = listOf(
         template("sum", "Sum", MathBox("sum", listOf(MathRow.of("k"), MathRow.of("a"), MathRow.of("b"), Gap))),
         template("limit", "Limit", "lim"),
     ),
+    listOf(
+        char("′", "Prime"), call("desolve", ",y"), call("evalf"), call("ifactor"), call("gcd"),
+    ),
     listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", "Factorial")),
     listOf(
         template("list", "List", MathBox("list", listOf(Gap))),

@@ -18,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -94,6 +96,7 @@ private val CurveKind.label
         CurveKind.Parametric -> "x(t), y(t)"
         CurveKind.Polar -> "r ="
         CurveKind.Equation -> "Equation"
+        CurveKind.Slope -> "y′ ="
     }
 
 /** What is typed below: a function of x, or another kind of curve. */
@@ -108,8 +111,13 @@ private fun CurveKinds(model: AppViewModel) {
             CurveKind.Parametric to "x(t), y(t)",
             CurveKind.Polar to "r(t)",
             CurveKind.Equation to "= < >",
+            CurveKind.Slope to "y′",
         )) {
-            val name = if (kind == CurveKind.Equation) "Equations and inequalities" else "Curves $text"
+            val name = when (kind) {
+                CurveKind.Equation -> "Equations and inequalities"
+                CurveKind.Slope -> "Differential equations"
+                else -> "Curves $text"
+            }
             FilterChip(
                 selected = model.curveKind == kind,
                 onClick = { model.curveKind = kind },
@@ -127,29 +135,78 @@ private fun Range(plot: Plot, model: AppViewModel) {
     var editing by remember { mutableStateOf(false) }
     val nice = { text: String -> text.replace("*", "").replace("pi", "π") }
     TextButton(onClick = { editing = true }) { Text("${nice(from)} ≤ t ≤ ${nice(to)}") }
-    if (!editing) return
-    var start by remember { mutableStateOf(from) }
-    var end by remember { mutableStateOf(to) }
+    if (editing) {
+        TwoValues("Range of t", "From" to from, "To" to to, onClose = { editing = false }) { a, b ->
+            model.setRange(plot.id, a, b)
+        }
+    }
+}
+
+/** The solutions of a differential equation; a tap changes a starting point. */
+@Composable
+private fun Solutions(plot: Plot, model: AppViewModel) {
+    if (plot.kind != CurveKind.Slope) return
+    if (plot.starts.isEmpty()) {
+        Text("Tap the graph for a solution through that point", style = MaterialTheme.typography.bodySmall)
+    }
+    var edited by remember { mutableStateOf<Int?>(null) }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AssistChip(onClick = { model.solveSlope(plot) }, label = { Text("Solve exactly") })
+        plot.starts.forEachIndexed { i, start ->
+            InputChip(
+                selected = false,
+                onClick = { edited = i },
+                label = { Text(start.label, fontFamily = FontFamily.Monospace) },
+                trailingIcon = {
+                    IconButton(onClick = { model.removeStart(plot.id, i) }, Modifier.size(24.dp)) {
+                        SmallIcon(MathelierIcons.Close, "Delete the solution through ${start.label}")
+                    }
+                },
+            )
+        }
+    }
+    val index = edited ?: return
+    val start = plot.starts.getOrNull(index) ?: return
+    TwoValues("A point of the solution", "x" to start.x.toString(), "y" to start.y.toString(), onClose = { edited = null }) { a, b ->
+        model.typeStart(plot.id, index, a, b)
+    }
+}
+
+/** A dialog for two short values. [onDone] returns what is wrong, if anything. */
+@Composable
+private fun TwoValues(
+    title: String,
+    first: Pair<String, String>,
+    second: Pair<String, String>,
+    onClose: () -> Unit,
+    onDone: (String, String) -> String?,
+) {
+    var start by remember { mutableStateOf(first.second) }
+    var end by remember { mutableStateOf(second.second) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
-        onDismissRequest = { editing = false },
-        title = { Text("Range of t") },
+        onDismissRequest = onClose,
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(start, { start = it }, label = { Text("From") }, singleLine = true)
-                OutlinedTextField(end, { end = it }, label = { Text("To") }, singleLine = true)
+                OutlinedTextField(start, { start = it }, label = { Text(first.first) }, singleLine = true)
+                OutlinedTextField(end, { end = it }, label = { Text(second.first) }, singleLine = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    error = model.setRange(plot.id, start, end)
-                    if (error == null) editing = false
+                    error = onDone(start, end)
+                    if (error == null) onClose()
                 },
             ) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
 }
 
@@ -295,6 +352,7 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
                 fontSize = 18.sp,
             )
             Range(plot, model)
+            Solutions(plot, model)
             if (plot.fit) Text("Fitted to the table", style = MaterialTheme.typography.bodySmall)
             if (plot.needsCas) Text("Calculating…", style = MaterialTheme.typography.bodySmall)
             plot.error?.let {

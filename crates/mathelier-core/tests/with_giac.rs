@@ -561,3 +561,38 @@ fn exact_again(s: &mut Session, text: &str) -> String {
         other => panic!("{typed}: {other:?}"),
     }
 }
+
+#[test]
+fn differential_equations() {
+    let mut s = Session::default();
+    exact(&mut s, "k:=2");
+    // Primes survive the formula editor.
+    for (typed, solution) in [
+        ("desolve([y'=x-y,y(0)=2],y)", "3*exp(-x)+x-1"),
+        ("desolve([y''+y=0,y(0)=1,y'(0)=0],y)", "cos(x)"),
+    ] {
+        assert_eq!(linear(&pretty(typed)).unwrap(), typed);
+        assert_eq!(exact(&mut s, typed), solution);
+    }
+    let d = &mut s.document;
+    let id = d.add_plot("y' = k*x-y", false).unwrap();
+    assert_eq!(d.plots[0].expr, "y'=k*x-y");
+    assert!(matches!(d.plot_state(&d.plots[0]), PlotState::Slope(_)));
+    assert_eq!(d.sliders(false), [("k".to_string(), 2.0)]);
+    assert!(d.nearest(id, 1.0, 1.0, 500.0, 500.0).is_err(), "no solution yet");
+    assert_eq!(d.set_start(id, None, 0.0, 1.0), Ok(0));
+    // y = 3 exp(-x) + 2x - 2
+    let near = d.nearest(id, 3.0, 4.2, 500.0, 500.0).unwrap().0;
+    assert!((near.y - (3.0 * (-near.x).exp() + 2.0 * near.x - 2.0)).abs() < 1e-3, "{near:?}");
+    d.set_start(id, Some(0), 1.0, 5.0).unwrap();
+    assert_eq!(d.plots[0].starts, [(1.0, 5.0)]);
+    assert!(d.set_start(id, Some(3), 1.0, 5.0).is_err());
+    assert!(d.set_start(id, None, f64::NAN, 5.0).is_err());
+    assert_eq!(*d, Document::load(&d.save()).unwrap());
+    d.remove_start(id, 0);
+    assert!(d.plots[0].starts.is_empty());
+    let id = d.add_plot("y'=diff(x^2*y,x)", false).unwrap();
+    let r = d.prepare_plot(id).unwrap();
+    d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
+    assert!(matches!(d.plot_state(&d.plots[1]), PlotState::Slope(_)), "{:?}", d.plot_state(&d.plots[1]));
+}

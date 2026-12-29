@@ -7,6 +7,7 @@ use crate::eval::{compile, compile2, about_angles, change_unit, constant, is_res
 use crate::geometry::Geometry;
 use crate::parse::{names, parse};
 use crate::plot::{sample, View};
+use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
 use crate::surface::{Rgb, Scene, View3};
@@ -17,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_HISTORY: usize = 300;
 const MAX_PLOTS: usize = 12;
+const MAX_STARTS: usize = 12;
 const MAX_VALUE_BYTES: usize = 8_000;
 pub const COLORS: u8 = 6;
 const DEFAULT_VIEW: View = View { xmin: -10.0, xmax: 10.0, ymin: -10.0, ymax: 10.0 };
@@ -67,6 +69,9 @@ pub struct Plot {
     /// Where the parameter starts and ends, if not at the usual values.
     #[serde(default)]
     range: Option<(String, String)>,
+    /// Points that solutions of a differential equation go through.
+    #[serde(default)]
+    pub starts: Vec<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -171,6 +176,7 @@ pub enum PlotState {
     Surface(Function2),
     Path(Path),
     Relation(Relation),
+    Slope(Slope),
     /// Ask the CAS for a form that can be drawn.
     NeedsCas,
     Undefined(Vec<String>),
@@ -283,6 +289,10 @@ impl Document {
         self.sheet.repair();
         self.definitions.retain(|n, d| is_name(n) && !is_reserved(n) && d.params.iter().all(|p| is_name(p)));
         self.plots.truncate(MAX_PLOTS);
+        for p in &mut self.plots {
+            p.starts.retain(|(x, y)| x.abs() < 1e12 && y.abs() < 1e12);
+            p.starts.truncate(MAX_STARTS);
+        }
         self.scatters.truncate(MAX_PLOTS);
         self.scripts.retain(|s| check_script_name(&s.name).is_ok() && s.source.len() <= MAX_SCRIPT);
         self.scripts.truncate(MAX_SCRIPTS);
@@ -467,7 +477,7 @@ impl Document {
                 return Err(format!("At most {MAX_PLOTS} graphs"));
             }
             let id = self.id();
-            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false, kind: Kind::Function, range: None });
+            self.plots.push(Plot { id, expr: String::new(), color, visible: true, reduced: None, fit: Some(source), surface: false, kind: Kind::Function, range: None, starts: Vec::new() });
         }
         let range = |v: Vec<f64>| {
             let (low, high) = v.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
@@ -800,6 +810,7 @@ impl Document {
         validate(&text).map_err(|e| message(&e))?;
         let plot = Plot {
             id: 0, expr: text, color: 0, visible: true, reduced: None, fit: None, surface, kind, range: None,
+            starts: Vec::new(),
         };
         match self.compile_plot(&plot, &plot.expr) {
             Err(CompileError::Other(m)) => return Err(m),
@@ -900,6 +911,7 @@ impl Document {
         match plot.kind {
             Kind::Function => compile(text, d).map(PlotState::Ready),
             Kind::Equation => Relation::compile(text, d).map(PlotState::Relation),
+            Kind::Slope => Slope::compile(text, d).map(PlotState::Slope),
             Kind::Polar | Kind::Parametric => {
                 let (from, to) = self.range(plot).map_err(CompileError::Other)?;
                 Path::compile(plot.kind, text, d, from, to).map(PlotState::Path)
@@ -935,9 +947,30 @@ impl Document {
         Ok(())
     }
 
+    /// Moves a solution's starting point, or adds one.
+    pub fn set_start(&mut self, id: u64, index: Option<usize>, x: f64, y: f64) -> Result<usize, String> {
+        let plot = self.plots.iter_mut().find(|p| p.id == id && p.kind == Kind::Slope).ok_or("no such equation")?;
+        if !(x.abs() < 1e12 && y.abs() < 1e12) {
+            return Err("This point is too far away".into());
+        }
+        match index {
+            Some(i) => *plot.starts.get_mut(i).ok_or("no such solution")? = (x, y),
+            None if plot.starts.len() >= MAX_STARTS => return Err(format!("At most {MAX_STARTS} solutions")),
+            None => plot.starts.push((x, y)),
+        }
+        Ok(index.unwrap_or(plot.starts.len() - 1))
+    }
+
+    pub fn remove_start(&mut self, id: u64, index: usize) {
+        if let Some(p) = self.plots.iter_mut().find(|p| p.id == id).filter(|p| index < p.starts.len()) {
+            p.starts.remove(index);
+        }
+    }
+
     /// Pixels for the screen; see [`crate::plot::sample`]. The parts of an
     /// inequality follow each other with a pair of infinities in between:
-    /// lines, dashed lines, and stripes of three numbers.
+    /// lines, dashed lines, stripes of three numbers, and single short lines of
+    /// four numbers for a field of slopes.
     pub fn curve(&self, id: u64, width: f64, height: f64) -> Vec<f32> {
         match self.plot(id).map(|p| self.plot_state(p)) {
             Ok(PlotState::Ready(f)) => sample(&f, self.view, width, height),
@@ -951,16 +984,25 @@ impl Document {
                 }
                 all
             }
+            Ok(PlotState::Slope(s)) => {
+                let starts = &self.plot(id).expect("found above").starts;
+                let mut all = s.draw(self.view, width, height, starts);
+                all.extend([f32::INFINITY; 6]);
+                all.extend(s.field(self.view, width, height));
+                all
+            }
             _ => Vec::new(),
         }
     }
 
     /// The closest point of a curve that isn't a function of `x`.
     pub fn nearest(&self, id: u64, x: f64, y: f64, width: f64, height: f64) -> Result<(Near, String), String> {
-        let state = self.plot_state(self.plot(id)?);
+        let plot = self.plot(id)?;
+        let state = self.plot_state(plot);
         let near = match &state {
             PlotState::Path(p) => p.nearest(self.view, width, height, x, y),
             PlotState::Relation(r) => r.nearest(self.view, width, height, x, y),
+            PlotState::Slope(s) => s.nearest(self.view, width, height, &plot.starts, x, y),
             _ => None,
         };
         let mut near = near.ok_or("nothing to trace")?;
@@ -1043,7 +1085,7 @@ impl Document {
                 used.extend(self.dependencies(&from));
                 used.extend(self.dependencies(&to));
             }
-            if p.kind == Kind::Equation {
+            if matches!(p.kind, Kind::Equation | Kind::Slope) {
                 used.remove("y");
             }
             found.extend(used);

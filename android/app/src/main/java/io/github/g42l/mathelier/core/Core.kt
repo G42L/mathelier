@@ -69,7 +69,10 @@ data class Entry(
     val degrees: Boolean,
 )
 
-enum class CurveKind { Function, Polar, Parametric, Equation }
+enum class CurveKind { Function, Polar, Parametric, Equation, Slope }
+
+/** A point that a solution of a differential equation goes through. */
+data class Start(val x: Double, val y: Double, val label: String)
 
 data class Plot(
     val id: Long,
@@ -85,6 +88,7 @@ data class Plot(
     val kind: CurveKind,
     /** Where the parameter of the curve starts and ends. */
     val range: Pair<String, String>?,
+    val starts: List<Start>,
     val needsCas: Boolean,
     val error: String?,
     val undefined: List<String>,
@@ -175,6 +179,12 @@ class Core {
     fun reducePlot(id: Long, setup: List<String>, result: String) =
         run { call("reduce_plot", "id" to id, "setup" to JSONArray(setup), "result" to JSONObject(result)) }
     fun showPlot(id: Long, visible: Boolean) = run { call("show_plot", "id" to id, "visible" to visible) }
+    /** Moves a starting point, or adds one; returns its place in the list. */
+    fun setStart(id: Long, index: Int?, x: Double, y: Double): Int =
+        (call("set_start", "id" to id, "index" to (index ?: JSONObject.NULL), "x" to x, "y" to y) as Number).toInt()
+    fun typeStart(id: Long, index: Int, x: String, y: String) =
+        run { call("type_start", "id" to id, "index" to index, "x" to x, "y" to y) }
+    fun removeStart(id: Long, index: Int) = run { call("remove_start", "id" to id, "index" to index) }
     fun setRange(id: Long, from: String, to: String) =
         run { call("set_range", "id" to id, "from" to from, "to" to to) }
     fun deletePlot(id: Long) = run { call("delete_plot", "id" to id) }
@@ -305,6 +315,8 @@ class Core {
         fit = o.getBoolean("fit"),
         surface = o.getBoolean("surface"),
         kind = CurveKind.valueOf(o.getString("kind").replaceFirstChar(Char::uppercase)),
+        starts = o.getJSONArray("starts").objects()
+            .map { Start(it.getDouble("x"), it.getDouble("y"), it.getString("label")) },
         range = o.optJSONArray("range")?.let { it.getString(0) to it.getString(1) },
         needsCas = o.getString("state") == "needs_cas",
         error = o.text("error"),

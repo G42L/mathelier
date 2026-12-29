@@ -36,7 +36,7 @@ enum Token {
 
 const SYMBOLS: &[&str] = &[
     ":=", "<=", ">=", "==", "!=", "->", "&&", "||", "+", "-", "*", "/", "^", "(", ")", "[", "]",
-    ",", "<", ">", "=", "!", "?", ":", "√",
+    ",", "<", ">", "=", "!", "?", ":", "√", "'",
 ];
 
 /// The formula for `text`.
@@ -318,6 +318,19 @@ impl Parser {
                     let mut row = plain(&name);
                     row.push(Node::Box(Kind::List, vec![join(items)]));
                     return Some((row, ATOM));
+                }
+                // `y'`, `y''(0)`
+                let mut primes = 0;
+                while self.accept("'") {
+                    primes += 1;
+                }
+                if primes > 0 {
+                    let name = format!("{name}{}", "′".repeat(primes));
+                    if self.accept("(") {
+                        let arguments = self.arguments(")")?;
+                        return Some((call(&name, arguments), ATOM));
+                    }
+                    return Some((plain(&name), ATOM));
                 }
                 Some((
                     match name.as_str() {

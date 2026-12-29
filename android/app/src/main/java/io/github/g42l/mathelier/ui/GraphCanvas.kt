@@ -94,6 +94,16 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
         Canvas(Modifier.fillMaxSize().graphGestures(model)) {
             val map = Mapping(view, this.size.width, this.size.height)
             drawAxes(map, measurer, labelStyle, grid, axis)
+            for (plot in plots) {
+                val field = paths.getValue(plot.id).field
+                if (field.isEmpty()) continue
+                val paint = android.graphics.Paint().apply {
+                    color = colors.getValue(plot.id).copy(alpha = 0.55f).toArgb()
+                    strokeWidth = 1.5.dp.toPx()
+                    isAntiAlias = true
+                }
+                drawContext.canvas.nativeCanvas.drawLines(field, paint)
+            }
             for (plot in plots) region(paths.getValue(plot.id).stripes, colors.getValue(plot.id))
             for (plot in plots) {
                 val color = colors.getValue(plot.id)
@@ -108,6 +118,9 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                     // A ring in the paper's colour keeps close points apart.
                     marker(map, x, y, paper, pointColors.getValue(s.id), 4.dp.toPx(), 1.dp.toPx())
                 }
+            }
+            for (plot in plots) {
+                for (s in plot.starts) marker(map, s.x, s.y, paper, colors.getValue(plot.id), 6.dp.toPx())
             }
             for (f in model.features) marker(map, f.x, f.y, ink, paper, 5.dp.toPx())
             model.trace?.let { t ->
@@ -143,26 +156,38 @@ private fun resized(view: GraphView, old: IntSize, new: IntSize): GraphView {
     return view.copy(ymin = center - half, ymax = center + half)
 }
 
-private class CurveShape(val solid: Path, val dashed: Path, /** Ends and heights of lines that fill a region. */ val stripes: FloatArray)
+private class CurveShape(
+    val solid: Path,
+    val dashed: Path,
+    /** Lines that fill a region, for `drawLines`. */
+    val stripes: FloatArray,
+    /** Short lines with the slopes of a differential equation. */
+    val field: FloatArray,
+)
 
 /** How high the core makes the stripes of a region, in pixels. */
 private const val STRIPE = 4f
 
-/** Infinities separate lines, dashed lines and stripes. */
+/** Pairs of infinities separate lines, dashed lines, stripes and the field. */
 private fun toShape(points: FloatArray): CurveShape {
-    val first = points.indexOfFirst { it.isInfinite() }
-    if (first < 0) return CurveShape(toPath(points, 0, points.size), Path(), FloatArray(0))
-    val second = (first + 2 until points.size).first { points[it].isInfinite() }
-    val count = (points.size - second - 2) / 3
+    val gaps = points.indices.filter { points[it].isInfinite() }.filterIndexed { i, _ -> i % 2 == 0 }
+    fun start(part: Int) = if (part == 0) 0 else gaps.getOrNull(part - 1)?.plus(2) ?: points.size
+    fun end(part: Int) = gaps.getOrNull(part) ?: points.size
+    val count = (end(2) - start(2)) / 3
     val stripes = FloatArray(4 * count)
     for (i in 0 until count) {
-        val at = second + 2 + 3 * i
+        val at = start(2) + 3 * i
         stripes[4 * i] = points[at]
         stripes[4 * i + 1] = points[at + 2]
         stripes[4 * i + 2] = points[at + 1]
         stripes[4 * i + 3] = points[at + 2]
     }
-    return CurveShape(toPath(points, 0, first), toPath(points, first + 2, second), stripes)
+    return CurveShape(
+        toPath(points, start(0), end(0)),
+        toPath(points, start(1), end(1)),
+        stripes,
+        points.copyOfRange(start(3), end(3)),
+    )
 }
 
 private fun DrawScope.region(stripes: FloatArray, color: Color) {
@@ -197,15 +222,16 @@ private fun toPath(points: FloatArray, from: Int, to: Int): Path {
 }
 
 /**
- * One finger moves the trace point if it starts there, and the graph
- * otherwise. Two fingers zoom, and so does a double tap. A tap picks the
- * nearest curve.
+ * One finger moves the trace point or the start of a solution if it touches
+ * one, and the graph otherwise. Two fingers zoom, and so does a double tap. A tap picks the
+ * nearest curve, or adds a solution to a field of slopes.
  */
 private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
     val reach = 36.dp.toPx()
     coroutineScope {
         val oneFinger = OneFingerZoom(this)
         var before: TracePoint? = null
+        var added: Pair<Long, Int>? = null
         awaitEachGesture {
             val down = awaitFirstDown()
             fun map() = Mapping(model.view, size.width.toFloat(), size.height.toFloat())
@@ -213,6 +239,8 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
             if (isSecondTap(oneFinger, down)) {
                 // The first tap was only the start of this one.
                 val old = before
+                added?.let { (plot, index) -> model.removeStart(plot, index) }
+                added = null
                 if (old == null) model.clearTrace() else model.traceNear(old.plot, old.x, old.y ?: 0.0)
                 zoomAfter(oneFinger, down) { model.changeView(transformed(map(), down.position, Offset.Zero, it)) }
                 return@awaitEachGesture
@@ -220,6 +248,13 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
             var tracing = model.trace?.takeIf { t ->
                 t.y != null && (Offset(map().px(t.x), map().py(t.y)) - down.position).getDistance() < reach
             }?.plot
+            val start = model.document.plots.filter { it.visible }.firstNotNullOfOrNull { plot ->
+                val index = plot.starts.indexOfFirst {
+                    (Offset(map().px(it.x), map().py(it.y)) - down.position).getDistance() < reach * 0.7f
+                }
+                if (index < 0) null else plot.id to index
+            }
+            if (start != null) tracing = null
             var moved = false
             do {
                 val event = awaitPointerEvent()
@@ -230,7 +265,10 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
                 if (fingers >= 2 || starting) moved = true
                 if (moved && fingers > 0) {
                     val plot = tracing
-                    if (plot != null) {
+                    if (start != null && fingers == 1) {
+                        val finger = event.changes.first().position
+                        model.setStart(start.first, start.second, rounded(map().x(finger.x), map().view.width), rounded(map().y(finger.y), map().view.height))
+                    } else if (plot != null) {
                         val finger = event.changes.first().position
                         model.traceNear(plot, map().x(finger.x), map().y(finger.y))
                     } else {
@@ -250,7 +288,7 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
             } while (event.changes.any { it.pressed })
             if (!moved) {
                 before = model.trace
-                pick(model, map(), down.position, reach)
+                added = pick(model, map(), down.position, reach)
                 oneFinger.tapped(down, currentEvent)
             }
         }
@@ -271,14 +309,21 @@ internal fun transformed(map: Mapping, center: Offset, pan: Offset, zoom: Float)
     return GraphView(xmin, xmin + width, ymax - height, ymax)
 }
 
-private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float) {
+/** A round number near [value], for a view of this [size]. */
+private fun rounded(value: Double, size: Double): Double {
+    val digits = 2 - kotlin.math.floor(kotlin.math.log10(size)).toInt()
+    return java.math.BigDecimal(value).setScale(digits, java.math.RoundingMode.HALF_UP).toDouble()
+}
+
+/** Returns the solution that this tap added, if it did. */
+private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float): Pair<Long, Int>? {
     val feature = model.features
         .map { it to (Offset(map.px(it.x), map.py(it.y)) - at).getDistance() }
         .filter { it.second < reach }
         .minByOrNull { it.second }
     if (feature != null) {
         model.traceAt(feature.first.plot, feature.first.x)
-        return
+        return null
     }
     val x = map.x(at.x)
     val nearest = model.document.plots
@@ -291,7 +336,14 @@ private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float) {
         }
         .filter { it.second < 2 * reach }
         .minByOrNull { it.second }
-    if (nearest == null) model.clearTrace() else model.traceNear(nearest.first, x, map.y(at.y))
+    if (nearest != null) {
+        model.traceNear(nearest.first, x, map.y(at.y))
+        return null
+    }
+    model.clearTrace()
+    val field = model.document.plots.lastOrNull { it.visible && it.kind == CurveKind.Slope } ?: return null
+    val index = model.setStart(field.id, null, rounded(x, map.view.width), rounded(map.y(at.y), map.view.height))
+    return index?.let { field.id to it }
 }
 
 private fun DrawScope.marker(

@@ -67,6 +67,7 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
                     else -> when (model.curveKind) {
                         CurveKind.Function -> emptyMap()
                         CurveKind.Polar, CurveKind.Parametric -> mapOf("x" to "t")
+                        CurveKind.Slope -> mapOf("Define" to "y")
                         CurveKind.Equation -> mapOf("Define" to "y", "Comma" to "<", "Euler's number" to ">")
                     }
                 },

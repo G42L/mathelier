@@ -37,6 +37,7 @@ import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.core.Plot
 import io.github.g42l.mathelier.core.Side
 import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
@@ -300,6 +301,7 @@ class AppViewModel @JvmOverloads constructor(
     private fun curveText(typed: String): String? = when {
         ":=" in typed -> typed
         curveKind == CurveKind.Polar && '=' !in typed -> "r=$typed"
+        curveKind == CurveKind.Slope && '=' !in typed -> "y'=$typed"
         curveKind == CurveKind.Equation && typed.none { it in "=<>" } -> {
             graphError = "An equation needs =, < or >"
             null
@@ -435,6 +437,31 @@ class AppViewModel @JvmOverloads constructor(
         if (tab == Screen.Data && target != Screen.Data) storeCell()
         tab = target
         keypadOpen = target == Screen.Calculator
+    }
+
+    /** Returns the new solution's number, or null if there are too many. */
+    fun setStart(plot: Long, index: Int?, x: Double, y: Double): Int? = try {
+        graphError = null
+        core.setStart(plot, index, x, y).also { changed() }
+    } catch (e: CoreException) {
+        graphError = e.message
+        null
+    }
+
+    /** Returns what is wrong, if anything. */
+    fun typeStart(plot: Long, index: Int, x: String, y: String): String? = try {
+        change { core.typeStart(plot, index, x, y) }
+        null
+    } catch (e: CoreException) {
+        e.message
+    }
+
+    fun removeStart(plot: Long, index: Int) = change { core.removeStart(plot, index) }
+
+    fun solveSlope(plot: Plot) {
+        val start = plot.starts.firstOrNull()
+        openScreen(Screen.Calculator)
+        submit(if (start == null) "desolve(${plot.expr},y)" else "desolve([${plot.expr},y(${start.x})=${start.y}],y)")
     }
 
     fun solveExactly(expr: String) {

@@ -189,6 +189,11 @@ pub fn linear(row: &[Node]) -> Result<String, String> {
                 continue;
             }
             match c {
+                // Part of the name: `y'(0)` is a call.
+                '′' | '\'' => {
+                    out.push('\'');
+                    end = End::Name;
+                }
                 '!' => {
                     out.push('!');
                     end = End::Loose;

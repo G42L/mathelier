@@ -20,6 +20,8 @@ pub enum Kind {
     Parametric,
     /// `x^2+y^2=9`, `y<x^2 and x>0`
     Equation,
+    /// `y'=f(x,y)`
+    Slope,
 }
 
 /// The name of the parameter, and of the angle.
@@ -65,6 +67,11 @@ pub fn classify(text: &str) -> Result<(Kind, String), String> {
         }
         return Ok((Kind::Parametric, format!("({x},{y})")));
     }
+    for prime in ["y'", "y′", "diff(y,x)"] {
+        if let Some(f) = after_equals(text, prime) {
+            return Ok((Kind::Slope, format!("y'={f}")));
+        }
+    }
     if let Some(r) = after_equals(text, "r").or_else(|| after_equals(text, "r(t)")) {
         return Ok((Kind::Polar, format!("r={r}")));
     }
@@ -92,6 +99,7 @@ pub fn for_cas(kind: Kind, text: &str) -> Result<String, String> {
     Ok(match kind {
         Kind::Function => text.into(),
         Kind::Polar => text.trim_start_matches("r=").into(),
+        Kind::Slope => text.trim_start_matches("y'=").into(),
         Kind::Parametric => format!("[{}]", &text[1..text.len() - 1]),
         Kind::Equation => {
             let one = parse(text).is_ok_and(|a| !matches!(a, Ast::Bin(Op::And | Op::Or, ..) | Ast::Not(_)));
@@ -108,6 +116,9 @@ pub fn from_cas(kind: Kind, text: &str, answer: &str) -> Option<String> {
     }
     if kind == Kind::Polar {
         return Some(format!("r={answer}"));
+    }
+    if kind == Kind::Slope {
+        return Some(format!("y'={answer}"));
     }
     let answer = answer.trim();
     let items = answer.strip_prefix("list").unwrap_or(answer).strip_prefix('[')?.strip_suffix(']')?;
@@ -152,20 +163,20 @@ type Pixel = Option<(f64, f64)>;
 
 /// The visible part of the plane on a screen.
 #[derive(Clone, Copy)]
-struct Screen {
-    view: View,
-    width: f64,
-    height: f64,
+pub(crate) struct Screen {
+    pub view: View,
+    pub width: f64,
+    pub height: f64,
 }
 
 impl Screen {
-    fn new(view: View, width: f64, height: f64) -> Option<Self> {
+    pub fn new(view: View, width: f64, height: f64) -> Option<Self> {
         (view.is_valid() && width >= 1.0 && height >= 1.0).then_some(Self { view, width, height })
     }
-    fn px(&self, x: f64) -> f64 {
+    pub fn px(&self, x: f64) -> f64 {
         (x - self.view.xmin) / (self.view.xmax - self.view.xmin) * self.width
     }
-    fn py(&self, y: f64) -> f64 {
+    pub fn py(&self, y: f64) -> f64 {
         (self.view.ymax - y) / (self.view.ymax - self.view.ymin) * self.height
     }
     fn x(&self, px: f64) -> f64 {
@@ -181,7 +192,7 @@ fn length(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 /// The nearest point of the segment `a`-`b`, as a part of the way.
-fn project(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+pub(crate) fn project(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let square = dx * dx + dy * dy;
     if square == 0.0 { 0.5 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / square).clamp(0.0, 1.0) }

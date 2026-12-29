@@ -269,6 +269,54 @@ class AppTest {
     }
 
     @Test
+    fun differentialEquations() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Graphs) }
+        compose.onNodeWithContentDescription("y =").performClick()
+        compose.onNodeWithContentDescription("Differential equations").performScrollTo().performClick()
+        press("x", "Minus", "y", "Enter", "Hide keypad")
+        val plot = { model.document.plots.single() }
+        assertEquals("y'=x-y", plot().expr)
+        val graph = compose.onNodeWithContentDescription("Graph of y'=x-y")
+        fun at(x: Double, y: Double) = model.graphSize.let {
+            Offset(
+                ((x - model.view.xmin) / model.view.width * it.width).toFloat(),
+                ((model.view.ymax - y) / model.view.height * it.height).toFloat(),
+            )
+        }
+        graph.performTouchInput { click(at(0.0, 2.0)) }
+        compose.waitForIdle()
+        assertEquals("(0, 2)", plot().starts.single().label)
+        // Zooming doesn't leave a solution behind.
+        val width = model.view.width
+        graph.performTouchInput {
+            advanceEventTime(1_000)
+            doubleClick(at(-5.0, -5.0))
+        }
+        compose.waitForIdle()
+        assertEquals(1, plot().starts.size)
+        assertEquals(width / 2, model.view.width, 0.01)
+        compose.onNodeWithContentDescription("Reset view").performClick()
+        // The starting point follows the finger.
+        graph.performTouchInput { swipe(at(0.0, 2.0), at(-3.0, 5.0), 300) }
+        compose.waitForIdle()
+        assertEquals(-3.0, plot().starts.single().x, 0.1)
+        assertEquals(5.0, plot().starts.single().y, 0.1)
+        assertEquals(20.0, model.view.width, 0.01)
+        graph.performTouchInput {
+            advanceEventTime(1_000)
+            click(at(2.0, -6.0))
+        }
+        compose.waitForIdle()
+        assertEquals(2, plot().starts.size)
+        compose.runOnUiThread { assertEquals(null, model.typeStart(plot().id, 0, "0", "4/2")) }
+        screenshot("slopes")
+        compose.onNodeWithText("Solve exactly").performScrollTo().performClick()
+        waitFor { !model.running && model.document.history.isNotEmpty() }
+        assertEquals("3*exp(-x)+x-1", model.lastValue())
+    }
+
+    @Test
     @Config(qualifiers = "+night")
     fun darkGraphWithZeros() {
         val model = start()
