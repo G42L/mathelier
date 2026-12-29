@@ -12,7 +12,8 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/tools.sh
 . scripts/tools.sh
 
-APP=io.github.g42l.mathelier
+APP=com.mathelier
+ACTIVITY=io.github.g42l.mathelier.ui.MainActivity
 WANTED=${1:-}
 
 # The emulator comes first: its processor decides what has to be built.
@@ -92,7 +93,7 @@ also deletes its document. If that's fine, run this and try again:
         *) fail "the app couldn't be installed" ;;
     esac
 fi
-"$ADB" -s "$SERIAL" shell am start -n "$APP/.ui.MainActivity" > /dev/null
+"$ADB" -s "$SERIAL" shell am start -n "$APP/$ACTIVITY" > /dev/null
 opened() {
     [ -n "$("$ADB" -s "$SERIAL" shell pidof "$APP" 2> /dev/null)" ] &&
         "$ADB" -s "$SERIAL" shell dumpsys activity activities 2> /dev/null |

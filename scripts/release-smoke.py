@@ -9,7 +9,7 @@ import sys
 import time
 import xml.etree.ElementTree as ElementTree
 
-PACKAGE = "io.github.g42l.mathelier"
+PACKAGE = "com.mathelier"
 
 
 def adb(*arguments):

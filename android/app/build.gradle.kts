@@ -13,7 +13,9 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "io.github.g42l.mathelier"
+        // The name on Google Play, which can never change once it is published.
+        // The code keeps its own name, the namespace above.
+        applicationId = "com.mathelier"
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("build").orNull?.toInt() ?: 1
