@@ -172,6 +172,11 @@ class DeviceTest {
         onMain { model.showSteps(model.document.history.last().id) }
         compose.waitUntil(30_000) { onMain { model.steps != null } }
         assertEquals("ln(x)+1", onMain { model.steps!!.answers.single().first })
+        onMain { model.steps = null }
+        calculate("integrate(x*cos(x),x)")
+        onMain { model.showSteps(model.document.history.last().id) }
+        compose.waitUntil(30_000) { onMain { model.steps != null } }
+        assertEquals("x*sin(x)+cos(x)+C", onMain { model.steps!!.answers.single().first })
         onMain {
             model.steps = null
             model.openScreen(Screen.Data)

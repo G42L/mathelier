@@ -18,7 +18,10 @@ use cas_core::{validate, CasError, Evaluation, DEGREES};
 use crate::units;
 use crate::words::word;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 
 const MAX_HISTORY: usize = 300;
 const MAX_PLOTS: usize = 12;
@@ -706,6 +709,26 @@ impl Document {
         };
         let solved = entry.input.trim_start().starts_with("solve(");
         (!solved || worked.agrees(exact, value)).then_some(worked)
+    }
+
+    /// Remembers the answer, because every change of the document asks again.
+    pub fn has_steps(&self, entry: &Entry) -> bool {
+        thread_local!(static SEEN: RefCell<HashMap<u64, bool>> = RefCell::default());
+        let Outcome::Value { exact, .. } = &entry.outcome else { return false };
+        let mut key = DefaultHasher::new();
+        (&entry.input, &entry.setup, exact).hash(&mut key);
+        let key = key.finish();
+        if let Some(known) = SEEN.with_borrow(|s| s.get(&key).copied()) {
+            return known;
+        }
+        let has = self.steps(entry).is_some();
+        SEEN.with_borrow_mut(|s| {
+            if s.len() > 4 * MAX_HISTORY {
+                s.clear();
+            }
+            s.insert(key, has);
+        });
+        has
     }
 
     pub fn steps_of(&self, id: u64) -> Result<(&Entry, Worked), String> {

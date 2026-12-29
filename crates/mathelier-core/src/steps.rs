@@ -9,6 +9,7 @@
 use crate::derive::derive;
 use crate::document::{format_number, split_items};
 use crate::eval::is_reserved;
+use crate::integrate::integrate;
 use crate::parse::{names, number_length, parse, Ast, Op};
 use serde::Serialize;
 use std::cell::Cell;
@@ -285,7 +286,7 @@ struct Root {
 }
 
 /// `√r` as `q√n`.
-fn square_root(r: Rat) -> Option<(Rat, i128)> {
+pub(crate) fn square_root(r: Rat) -> Option<(Rat, i128)> {
     let mut left = r.n.checked_mul(r.d)?;
     let (mut outside, mut inside) = (1i128, 1i128);
     if left == 0 {
@@ -817,7 +818,7 @@ pub fn work_out(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
     if input.len() > MAX_BYTES {
         return None;
     }
-    derive(input, setup, exact).or_else(|| equation(input, setup))
+    derive(input, setup, exact).or_else(|| integrate(input, setup, exact)).or_else(|| equation(input, setup))
 }
 
 /// Steps for `solve(2x+3=7,x)` or `2x+3=7`.
@@ -988,8 +989,8 @@ fn without_decimals(text: &str) -> String {
 }
 
 impl Worked {
-    pub(crate) fn derivative(equation: String, steps: Vec<Step>, answer: Answer, checks: Vec<String>) -> Worked {
-        Worked { equation, steps, conclusion: tr!("Derivative"), answers: vec![answer], checks, found: Found::Checked }
+    pub(crate) fn formula(equation: String, conclusion: String, steps: Vec<Step>, answer: Answer, checks: Vec<String>) -> Worked {
+        Worked { equation, steps, conclusion, answers: vec![answer], checks, found: Found::Checked }
     }
 
     /// What to calculate before the checks.

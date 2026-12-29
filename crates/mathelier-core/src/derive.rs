@@ -15,7 +15,7 @@ const MAX_LINE: usize = 500;
 const MAX_WORK: usize = 2_000;
 
 #[derive(Debug, Clone, PartialEq)]
-enum E {
+pub(crate) enum E {
     Num(Rat),
     Name(String),
     Neg(Box<E>),
@@ -26,9 +26,11 @@ enum E {
     Fun(&'static str, Box<E>),
     /// A derivative that is still to be worked out.
     Diff(Box<E>),
+    /// The same for an integral.
+    Int(Box<E>),
 }
 
-use E::{Diff, Frac, Fun, Name, Neg, Num, Pow, Prod, Sum};
+use E::{Diff, Frac, Fun, Int, Name, Neg, Num, Pow, Prod, Sum};
 
 /// Giac's names, the rule for `x` itself (written `#`) and that for `u`.
 const RULES: &[(&[&str], &str, &str)] = &[
@@ -47,35 +49,35 @@ const RULES: &[(&[&str], &str, &str)] = &[
     (&["sqrt"], "(√#)′ = 1 / (2√#)", "(√u)′ = u′ / (2√u)"),
 ];
 
-fn num(n: i128) -> E {
+pub(crate) fn num(n: i128) -> E {
     Num(Rat::whole(n))
 }
 
-fn pow(base: E, exponent: Rat) -> E {
+pub(crate) fn pow(base: E, exponent: Rat) -> E {
     if exponent == ONE { base } else { Pow(Box::new(base), Box::new(Num(exponent))) }
 }
 
-fn frac(a: E, b: E) -> E {
+pub(crate) fn frac(a: E, b: E) -> E {
     Frac(Box::new(a), Box::new(b))
 }
 
-fn diff(e: &E) -> E {
+pub(crate) fn diff(e: &E) -> E {
     Diff(Box::new(e.clone()))
 }
 
-fn is_e(e: &E) -> bool {
+pub(crate) fn is_e(e: &E) -> bool {
     matches!(e, Name(n) if n == "e")
 }
 
 /// The factors of a product, sorted out: a number, and powers.
 #[derive(Debug)]
-struct Factors {
-    number: Rat,
-    powers: Vec<(E, Rat)>,
+pub(crate) struct Factors {
+    pub number: Rat,
+    pub powers: Vec<(E, Rat)>,
 }
 
 impl Factors {
-    fn of(e: &E) -> Option<Factors> {
+    pub fn of(e: &E) -> Option<Factors> {
         let mut f = Factors { number: ONE, powers: Vec::new() };
         f.push(e, ONE)?;
         f.powers.retain(|(_, n)| *n != ZERO);
@@ -84,7 +86,7 @@ impl Factors {
 
     /// Multiplies with `e` to the power of `n`, which is a whole number for
     /// anything that is taken apart.
-    fn push(&mut self, e: &E, n: Rat) -> Option<()> {
+    pub fn push(&mut self, e: &E, n: Rat) -> Option<()> {
         let whole = n.d == 1;
         match e {
             Num(r) if whole && n.n.abs() <= 12 => {
@@ -120,7 +122,7 @@ impl Factors {
     }
 
     /// Written down as people do: numbers, letters, sums, functions.
-    fn build(mut self, x: &str) -> Option<E> {
+    pub fn build(mut self, x: &str) -> Option<E> {
         // √u · √u
         for i in 0..self.powers.len() {
             if let (Fun("sqrt", u), n) = self.powers[i].clone() {
@@ -135,7 +137,7 @@ impl Factors {
             return Some(num(0));
         }
         self.powers.sort_by_key(|(e, _)| match e {
-            Diff(_) => 5,
+            Diff(_) | Int(_) => 5,
             e if !e.has(x) => 0,
             Name(_) => 1,
             Sum(_) => 2,
@@ -166,11 +168,11 @@ impl Factors {
 }
 
 impl E {
-    fn has(&self, x: &str) -> bool {
+    pub fn has(&self, x: &str) -> bool {
         match self {
             Num(_) => false,
             Name(n) => n == x,
-            Neg(a) | Fun(_, a) | Diff(a) => a.has(x),
+            Neg(a) | Fun(_, a) | Diff(a) | Int(a) => a.has(x),
             Sum(all) | Prod(all) => all.iter().any(|a| a.has(x)),
             Frac(a, b) | Pow(a, b) => a.has(x) || b.has(x),
         }
@@ -188,7 +190,7 @@ impl E {
         }
     }
 
-    fn text(&self, x: &str, decimals: bool) -> String {
+    pub fn text(&self, x: &str, decimals: bool) -> String {
         let of = |e: &E| e.text(x, decimals);
         let at_least = |e: &E, level: u8| if e.level() < level { format!("({})", of(e)) } else { of(e) };
         match self {
@@ -202,7 +204,7 @@ impl E {
                 let mut out = String::new();
                 for a in all {
                     match a {
-                        Neg(a) => out.push_str(&format!("-{}", at_least(a, 2))),
+                        Neg(_) => out.push_str(&of(a)),
                         a => {
                             let text = of(a);
                             if !out.is_empty() && !text.starts_with('-') {
@@ -225,11 +227,12 @@ impl E {
             Pow(a, b) => format!("{}^{}", at_least(a, 4), at_least(b, 4)),
             Fun(name, a) => format!("{name}({})", of(a)),
             Diff(a) => format!("diff({},{x})", of(a)),
+            Int(a) => format!("integrate({},{x})", of(a)),
         }
     }
 
     /// Coefficients, if this is a polynomial with fractions.
-    fn poly(&self, x: &str) -> Option<Vec<Rat>> {
+    pub fn poly(&self, x: &str) -> Option<Vec<Rat>> {
         let add = |mut a: Vec<Rat>, b: Vec<Rat>| {
             a.resize(a.len().max(b.len()), ZERO);
             for (a, b) in a.iter_mut().zip(b) {
@@ -244,7 +247,7 @@ impl E {
                     out[i + k] = out[i + k].add(a.mul(*b)?)?;
                 }
             }
-            (out.len() <= 6).then_some(out)
+            (out.len() <= 9).then_some(out)
         };
         match self {
             Num(r) => Some(vec![*r]),
@@ -257,7 +260,7 @@ impl E {
                 _ => None,
             },
             Pow(a, n) => match **n {
-                Num(n) if n.d == 1 && (1..6).contains(&n.n) => {
+                Num(n) if n.d == 1 && (1..9).contains(&n.n) => {
                     let a = a.poly(x)?;
                     (0..n.n).try_fold(vec![ONE], |p, _| mul(&p, &a))
                 }
@@ -268,25 +271,23 @@ impl E {
     }
 }
 
-struct Deriver<'a> {
-    x: &'a str,
-    decimals: bool,
-    steps: Vec<Step>,
-    checks: Vec<String>,
-    /// What has been shown already.
-    done: Vec<(E, E)>,
+/// Puts formulas together, tidily.
+#[derive(Clone, Copy)]
+pub(crate) struct Algebra<'a> {
+    pub x: &'a str,
+    pub decimals: bool,
 }
 
-impl Deriver<'_> {
-    fn text(&self, e: &E) -> String {
+impl Algebra<'_> {
+    pub fn text(&self, e: &E) -> String {
         e.text(self.x, self.decimals)
     }
 
-    fn mul(&self, all: Vec<E>) -> Option<E> {
+    pub fn mul(&self, all: Vec<E>) -> Option<E> {
         Factors::of(&Prod(all))?.build(self.x)
     }
 
-    fn add(&self, all: Vec<E>) -> Option<E> {
+    pub fn add(&self, all: Vec<E>) -> Option<E> {
         let mut terms = Vec::new();
         let mut number = ZERO;
         let mut queue: Vec<E> = all.into_iter().rev().collect();
@@ -327,7 +328,7 @@ impl Deriver<'_> {
     }
 
     /// `c·x^n` as `c` and `n`; also constants, with `n = 0`.
-    fn single(&self, e: &E) -> Option<(E, Rat)> {
+    pub fn single(&self, e: &E) -> Option<(E, Rat)> {
         if !e.has(self.x) {
             return Some((e.clone(), ZERO));
         }
@@ -340,7 +341,26 @@ impl Deriver<'_> {
         let rest = Factors { number: f.number, powers: f.powers.into_iter().filter(|(b, _)| !b.has(self.x)).collect() };
         Some((rest.build(self.x)?, n))
     }
+}
 
+struct Deriver<'a> {
+    x: &'a str,
+    algebra: Algebra<'a>,
+    steps: Vec<Step>,
+    checks: Vec<String>,
+    /// What has been shown already.
+    done: Vec<(E, E)>,
+}
+
+impl<'a> std::ops::Deref for Deriver<'a> {
+    type Target = Algebra<'a>;
+
+    fn deref(&self) -> &Algebra<'a> {
+        &self.algebra
+    }
+}
+
+impl Deriver<'_> {
     /// The derivative of a sum of such terms, and whether it is a straight line.
     fn basic(&self, e: &E) -> Option<(E, bool)> {
         let terms = match e {
@@ -632,16 +652,17 @@ impl Deriver<'_> {
 }
 
 /// Reads an expression and fills in what is defined.
-struct Reader<'a> {
-    x: &'a str,
-    known: &'a Known,
-    filled_in: bool,
-    angles: bool,
-    work: usize,
+pub(crate) struct Reader<'a> {
+    pub x: &'a str,
+    pub known: &'a Known,
+    pub filled_in: bool,
+    /// Whether it matters if angles are in degrees.
+    pub angles: bool,
+    pub work: usize,
 }
 
 impl Reader<'_> {
-    fn read(&mut self, ast: &Ast, given: &BTreeMap<&str, E>, depth: usize) -> Option<E> {
+    pub fn read(&mut self, ast: &Ast, given: &BTreeMap<&str, E>, depth: usize) -> Option<E> {
         self.work += 1;
         if depth > MAX_DEPTH || self.work > MAX_WORK {
             return None;
@@ -725,6 +746,11 @@ impl Reader<'_> {
     }
 }
 
+/// The derivative without steps, for the integrator.
+pub(crate) fn derivative(algebra: Algebra, e: &E) -> Option<E> {
+    Deriver { x: algebra.x, algebra, steps: Vec::new(), checks: Vec::new(), done: Vec::new() }.derive(e)
+}
+
 /// Steps for `diff(x^2*sin(x),x)`, calculated after `setup` with the result
 /// `exact`.
 pub fn derive(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
@@ -743,7 +769,7 @@ pub fn derive(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
     if reader.angles && setup.iter().any(|s| s == DEGREES) {
         return None;
     }
-    let mut d = Deriver { x, decimals: body.contains('.'), steps: Vec::new(), checks: Vec::new(), done: Vec::new() };
+    let mut d = Deriver { x, algebra: Algebra { x, decimals: body.contains('.') }, steps: Vec::new(), checks: Vec::new(), done: Vec::new() };
     let equation = format!("diff({body},{x})");
     if reader.filled_in {
         let line = d.text(&diff(&e));
@@ -774,7 +800,7 @@ pub fn derive(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
         let line = d.text(&diff(&e));
         d.steps.insert(0, Step { text: tr!("Put in the definitions"), lines: vec![line] });
     }
-    Some(Worked::derivative(equation, d.steps, Answer { exact: text, approx: None }, d.checks))
+    Some(Worked::formula(equation, tr!("Derivative"), d.steps, Answer { exact: text, approx: None }, d.checks))
 }
 
 #[cfg(test)]

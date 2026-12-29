@@ -87,6 +87,12 @@ private fun Conclusion(model: AppViewModel, worked: Worked) {
 
 /** Formulas within a sentence stay in one piece. */
 private fun unbroken(text: String): String {
+    val integral = text.indexOf('∫')
+    if (integral >= 0) {
+        // These are long, so they may continue at the equals sign.
+        val rule = text.drop(integral).replace(' ', '\u00a0').replace("′", "\u2060′").replace("\u00a0=", " =")
+        return text.take(integral) + rule
+    }
     val rule = if ('′' in text) text.indexOf('(') else -1
     if (rule < 0) return text.replace(Regex(" ([=−+±/]) "), "\u00a0$1\u00a0")
     // No break before a prime either, which is what the joiner is for.

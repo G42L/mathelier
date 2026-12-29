@@ -27,7 +27,7 @@ It works offline. There are no ads, no accounts and no tracking. The app doesn't
 CALCULATE
 • Exact fractions, roots and symbols
 • Solve equations, expand, factor and simplify
-• Equations and derivatives step by step
+• Equations, derivatives and integrals step by step
 • Derivatives, integrals, limits and sums
 • Matrices of up to 20 by 20: determinants, inverses, row reduction, eigenvalues
 • Units and physical constants
@@ -90,7 +90,7 @@ L'application fonctionne hors ligne, sans publicité, sans compte et sans suivi.
 CALCULER
 • Fractions, racines et symboles exacts
 • Résoudre des équations, développer, factoriser et simplifier
-• Équations et dérivées étape par étape
+• Équations, dérivées et intégrales étape par étape
 • Dérivées, intégrales, limites et sommes
 • Matrices jusqu'à 20 sur 20 : déterminants, inverses, réduction de Gauss-Jordan, valeurs propres
 • Unités et constantes physiques

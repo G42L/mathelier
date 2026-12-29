@@ -830,6 +830,27 @@ class AppTest {
     }
 
     @Test
+    fun stepsOfIntegrals() {
+        val model = start()
+        for (line in listOf("integrate(x*e^x,x)", "integrate(x*sqrt(x^2+1),x)", "integrate(x^2-x,x,-1,2)", "integrate(1/x,x,-1,1)")) {
+            model.enter(line)
+        }
+        val history = model.document.history
+        // The last one has no value, so it must not have steps either.
+        assertEquals(listOf(true, true, true, false), history.map { it.steps })
+        for ((i, name) in listOf("parts", "substitution", "definite").withIndex()) {
+            compose.runOnUiThread { model.showSteps(history[i].id) }
+            waitFor { model.steps != null }
+            screenshot("integral-$name")
+            press("Back")
+        }
+        compose.runOnUiThread { model.changeLanguage(Language.French) }
+        compose.runOnUiThread { model.showSteps(history[0].id) }
+        waitFor { model.steps != null }
+        screenshot("integral-fr")
+    }
+
+    @Test
     fun finance() {
         val model = start()
         press("Data")

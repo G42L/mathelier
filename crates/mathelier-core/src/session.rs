@@ -632,7 +632,7 @@ fn snapshot(d: &Document) -> Value {
             json!({
                 "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
                 "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
-                "steps": d.steps(e).is_some(),
+                "steps": d.has_steps(e),
             })
         })
         .collect();

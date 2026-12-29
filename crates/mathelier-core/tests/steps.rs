@@ -205,6 +205,125 @@ fn derivatives_have_checked_steps() {
     assert!(steps(&mut s, "diff(x^2,x)").is_none());
 }
 
+/// Prints the steps with `--nocapture`, to read them.
+fn show(input: &str, found: &Value) {
+    println!("{input}");
+    for step in found["steps"].as_array().unwrap() {
+        let lines: Vec<String> = step["lines"].as_array().unwrap().iter().map(|l| {
+            let row = try_pretty(l.as_str().unwrap()).unwrap_or_else(|| panic!("{l}"));
+            mathelier_core::math::linear(&row).unwrap()
+        }).collect();
+        println!("   {}  |  {}", step["text"].as_str().unwrap(), lines.join("  ;  "));
+    }
+    println!("   = {}", answers(found)[0]);
+}
+
+#[test]
+fn integrals_have_checked_steps() {
+    let mut s = Session::default();
+    for (input, expected) in [
+        ("integrate(x^2,x)", "x^3/3+C"),
+        ("integrate(3x^2-4x+5,x)", "x^3-2*x^2+5*x+C"),
+        ("integrate(1/x,x)", "ln(abs(x))+C"),
+        ("integrate(cos(3x),x)", "sin(3*x)/3+C"),
+        ("integrate(5*e^(2x),x)", ""),
+        ("integrate((2x+1)^5,x)", ""),
+        ("integrate(sqrt(x),x)", ""),
+        ("integrate(1/sqrt(x),x)", ""),
+        ("integrate(x*sqrt(x),x)", ""),
+        ("integrate(x*(x+1),x)", ""),
+        ("integrate((x^2+1)/x,x)", ""),
+        ("integrate(x*e^x,x)", "x*e^x-e^x+C"),
+        ("integrate(x^2*e^x,x)", ""),
+        ("integrate(x*cos(2x),x)", ""),
+        ("integrate((3x-1)*sin(x),x)", ""),
+        ("integrate(ln(x),x)", "x*ln(x)-x+C"),
+        ("integrate(x^2*ln(x),x)", ""),
+        ("integrate(ln(x)^2,x)", ""),
+        ("integrate(ln(x)/x,x)", ""),
+        ("integrate(x*e^(x^2),x)", ""),
+        ("integrate(x^3*e^(x^2),x)", ""),
+        ("integrate(x*sqrt(x^2+1),x)", ""),
+        ("integrate(x/(x^2+1),x)", ""),
+        ("integrate(sin(x)*cos(x),x)", ""),
+        ("integrate(sin(x)^3*cos(x),x)", ""),
+        ("integrate(tan(x),x)", ""),
+        ("integrate(tan(x)^2,x)", ""),
+        ("integrate(sin(x)^2,x)", ""),
+        ("integrate(cos(3x)^2,x)", ""),
+        ("integrate(sin(x)^3,x)", ""),
+        ("integrate(1/(1+x^2),x)", "atan(x)+C"),
+        ("integrate(1/(x^2+4),x)", ""),
+        ("integrate(1/(x^2+3),x)", ""),
+        ("integrate(1/sqrt(9-4x^2),x)", ""),
+        ("integrate(1/(x^2-1),x)", ""),
+        ("integrate((x+3)/(x^2+x-2),x)", ""),
+        ("integrate(x^2/(x+1),x)", ""),
+        ("integrate((x+1)/(x^2+1),x)", ""),
+        ("integrate(atan(x),x)", ""),
+        ("integrate(x*sqrt(x+1),x)", ""),
+        ("integrate(e^x/(1+e^x),x)", ""),
+        ("integrate(2^x,x)", ""),
+        ("integrate(k*x^n,x)", ""),
+        ("integrate(1/(x*ln(x)),x)", ""),
+        ("integrate(0.5x+1.5,x)", ""),
+        ("integrate(sqrt(4x),x)", ""),
+        ("integrate(x/e^(2x),x)", ""),
+        ("integrate((x^2+2)^3,x)", ""),
+        ("integrate(1/cos(x)^2,x)", "tan(x)+C"),
+        ("integrate(x^2,x,0,1)", "1/3"),
+        ("integrate(sin(x),x,0,pi)", "2"),
+        ("integrate(x*e^x,x,0,1)", "1"),
+        ("integrate(1/x,x,-2,-1)", "-ln(2)"),
+        ("integrate(x^2-x,x,-1,2)", ""),
+        ("integrate(1/sqrt(x),x,0,4)", "4"),
+        ("integrate(x,x,3,1)", "-4"),
+    ] {
+        let found = steps(&mut s, input).unwrap_or_else(|| panic!("no steps for {input}"));
+        show(input, &found);
+        if !expected.is_empty() {
+            assert_eq!(answers(&found), [expected], "{input}");
+        }
+    }
+    for input in [
+        "integrate(1/x,x,-1,1)", "integrate(1/x^2,x,-1,1)", "integrate(1/cos(x)^2,x,0,pi)", "integrate(e^(-x^2),x)",
+        "integrate(sin(x)/x,x)", "integrate(x^x,x)", "integrate(e^(-x),x,0,infinity)", "integrate(C*x,x)",
+    ] {
+        assert!(steps(&mut s, input).is_none(), "{input}");
+    }
+    submit(&mut s, "f(x):=x^2+1", giac);
+    let found = steps(&mut s, "integrate(f(x),x,0,3)").unwrap();
+    assert_eq!(answers(&found), ["12"]);
+}
+
+fn build(next: &mut dyn FnMut(u64) -> u64, depth: u32) -> String {
+    if depth == 0 {
+        let (a, b) = (next(5) + 2, next(4) + 2);
+        return match next(6) {
+            0 => "x".into(),
+            1 => format!("{a}*x"),
+            2 => format!("x^{b}"),
+            3 => format!("({a}*x-{b})"),
+            4 => format!("(x^2+{a})"),
+            _ => format!("{a}"),
+        };
+    }
+    let a = build(next, depth - 1);
+    let b = build(next, depth - 1);
+    match next(11) {
+        0 => format!("({a}+{b})"),
+        1 => format!("({a}-{b})"),
+        2 | 3 => format!("({a}*{b})"),
+        4 => format!("({a})/({b})"),
+        5 => format!("({a})^{}", next(3) + 2),
+        6 => format!("sin({a})"),
+        7 => format!("e^({a})"),
+        8 => format!("ln({a})"),
+        9 => format!("sqrt({a})"),
+        _ => format!("cos({a})"),
+    }
+}
+
 /// Random functions, some three rules deep.
 #[test]
 fn many_derivatives() {
@@ -213,33 +332,6 @@ fn many_derivatives() {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (seed >> 33) % n
     };
-    fn build(next: &mut dyn FnMut(u64) -> u64, depth: u32) -> String {
-        if depth == 0 {
-            let (a, b) = (next(5) + 2, next(4) + 2);
-            return match next(6) {
-                0 => "x".into(),
-                1 => format!("{a}*x"),
-                2 => format!("x^{b}"),
-                3 => format!("({a}*x-{b})"),
-                4 => format!("(x^2+{a})"),
-                _ => format!("{a}"),
-            };
-        }
-        let a = build(next, depth - 1);
-        let b = build(next, depth - 1);
-        match next(11) {
-            0 => format!("({a}+{b})"),
-            1 => format!("({a}-{b})"),
-            2 | 3 => format!("({a}*{b})"),
-            4 => format!("({a})/({b})"),
-            5 => format!("({a})^{}", next(3) + 2),
-            6 => format!("sin({a})"),
-            7 => format!("e^({a})"),
-            8 => format!("ln({a})"),
-            9 => format!("sqrt({a})"),
-            _ => format!("cos({a})"),
-        }
-    }
     let mut s = Session::default();
     let (mut with, mut without, mut refused, mut slowest) = (0, Vec::new(), Vec::new(), Duration::ZERO);
     for k in 0..400 {
@@ -262,4 +354,54 @@ fn many_derivatives() {
     println!("refused {}:", refused.len());
     refused.iter().for_each(|r| println!("{}", &r[..r.len().min(1500)]));
     assert!(with > 300);
+}
+
+/// Products, quotients and functions of random pieces. Most integrals can't be
+/// solved like this; what matters is that nothing shown is wrong.
+#[test]
+fn many_integrals() {
+    let mut seed = 5u64;
+    let mut next = move |n: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % n
+    };
+    let mut s = Session::default();
+    let (mut with, mut without, mut refused, mut slowest) = (0, Vec::new(), Vec::new(), Duration::ZERO);
+    for k in 0..400 {
+        let body = build(&mut next, 1 + k % 2);
+        let input = if k % 4 == 3 { format!("integrate({body},x,1,2)") } else { format!("integrate({body},x)") };
+        submit(&mut s, &input, giac);
+        let entry = s.document.history.last().unwrap();
+        let start = std::time::Instant::now();
+        let worked = s.document.steps(entry);
+        slowest = slowest.max(start.elapsed());
+        let Some(worked) = worked else {
+            without.push(input);
+            continue;
+        };
+        match giac(entry.setup(), &worked.request()) {
+            Ok(v) if worked.passes(&v.exact) => with += 1,
+            other => refused.push(format!("{input}\n     {}\n     {other:?}", worked.request())),
+        }
+    }
+    println!("{with} with steps, slowest search {slowest:?}\nwithout {}: {without:#?}", without.len());
+    println!("refused {}:", refused.len());
+    refused.iter().for_each(|r| println!("{}", &r[..r.len().min(1800)]));
+    assert!(with > 200);
+}
+
+/// Poles in all places: a definite integral over one has no steps.
+#[test]
+fn poles_are_noticed() {
+    let mut s = Session::default();
+    for pole in ["0", "0.3", "1/3", "-0.123", "0.999", "sqrt(2)/2"] {
+        for f in ["1/(x-P)", "1/(x-P)^2", "1/(x-P)^3", "x/(x-P)", "2x/(x^2-(P)^2)", "1/(x-P)+x"] {
+            let input = format!("integrate({},x,-1,1)", f.replace('P', &format!("({pole})")));
+            if input.contains("2x/") && pole == "0" {
+                continue;
+            }
+            submit(&mut s, &input, giac);
+            assert!(s.document.steps(s.document.history.last().unwrap()).is_none(), "{input}");
+        }
+    }
 }
