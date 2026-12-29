@@ -812,6 +812,18 @@ impl Document {
         Ok(())
     }
 
+    /// The value of what somebody typed into a small field, such as `1/6`.
+    pub fn number(&self, name: &str, text: &str) -> Result<f64, String> {
+        if text.trim().is_empty() {
+            return Err(format!("{name} is missing"));
+        }
+        // Many phones offer a decimal comma.
+        let text = if text.contains('(') { text.to_string() } else { text.replace(',', ".") };
+        let ast = parse(&text).map_err(|e| format!("{name}: {}", e.0))?;
+        let v = constant(&ast, &self.definitions).map_err(|m| format!("{name}: {m}"))?;
+        if v.is_finite() { Ok(v) } else { Err(format!("{name} isn't a number")) }
+    }
+
     /// Variables stay symbolic, so moving a slider needs no new request.
     fn plot_request(&self, plot: &Plot) -> CasRequest {
         // Checked when the plot was added.

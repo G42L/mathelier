@@ -448,6 +448,67 @@ class Core {
         )
     }
 
+    @Throws(CoreException::class)
+    fun chance(family: Family, params: List<String>, from: String, to: String): Chance = chance(
+        call("chance", "family" to family.key, "params" to JSONArray(params), "from" to from, "to" to to) as JSONObject,
+    )
+
+    @Throws(CoreException::class)
+    fun quantile(family: Family, params: List<String>, area: String, side: Side): Chance = chance(
+        call(
+            "quantile", "family" to family.key, "params" to JSONArray(params), "area" to area, "side" to side.key,
+        ) as JSONObject,
+    )
+
+    @Throws(CoreException::class)
+    fun infer(wanted: Inference): Findings {
+        val samples = wanted.samples.map {
+            when (it) {
+                is Sample.Column -> JSONObject().put("column", it.column)
+                is Sample.Known -> JSONObject().put("n", it.n).put("mean", it.mean).put("sd", it.sd)
+            }
+        }
+        val o = call(
+            "infer", "test" to wanted.procedure.key, "samples" to JSONArray(samples),
+            "counts" to JSONArray(wanted.counts.map { JSONArray(listOf(it.first, it.second)) }),
+            "columns" to JSONArray(wanted.columns), "supposed" to wanted.supposed, "sigma" to wanted.sigma,
+            "side" to wanted.side.key, "level" to wanted.level,
+        ) as JSONObject
+        return Findings(
+            p = o.getString("p"),
+            verdict = o.getString("verdict"),
+            lines = o.getJSONArray("lines").objects().map { it.getString("name") to it.getString("value") },
+            interval = o.optJSONObject("interval")
+                ?.let { Interval(it.getString("about"), it.getString("from"), it.getString("to")) },
+            warning = o.text("warning"),
+            chance = chance(o.getJSONObject("chance")),
+        )
+    }
+
+    private fun chance(o: JSONObject): Chance {
+        val picture = o.getJSONObject("picture")
+        val areas = o.getJSONArray("areas")
+        return Chance(
+            probability = o.getString("probability"),
+            from = o.text("from"),
+            to = o.text("to"),
+            areas = List(areas.length()) {
+                val ends = areas.getJSONArray(it)
+                Area(
+                    if (ends.isNull(0)) null else ends.getDouble(0),
+                    if (ends.isNull(1)) null else ends.getDouble(1),
+                )
+            },
+            discrete = o.getBoolean("discrete"),
+            mean = o.text("mean"),
+            sd = o.text("sd"),
+            points = points(picture),
+            low = picture.getDouble("from"),
+            high = picture.getDouble("to"),
+            top = picture.getDouble("top"),
+        )
+    }
+
     fun compare(x: Int, y: Int, model: Model): Comparison {
         val o = call("compare", "x" to x, "y" to y, "model" to model.key) as JSONObject
         return Comparison(points(o), o.text("expr"), o.text("r2"), o.text("r"), o.text("error"))

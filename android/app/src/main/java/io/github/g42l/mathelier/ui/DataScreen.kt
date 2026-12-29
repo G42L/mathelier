@@ -89,7 +89,6 @@ private fun TableTools(model: AppViewModel) {
                 model.storeCell()
                 model.showStatistics = true
             },
-            enabled = model.table.any { it.numbers > 0 },
         ) {
             SmallIcon(MathelierIcons.Bars, null)
             Spacer(Modifier.width(8.dp))

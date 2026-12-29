@@ -454,3 +454,28 @@ fn curves_with_a_parameter_and_equations() {
     let (p, label) = d.nearest(id, 0.0, 5.0, 500.0, 500.0).unwrap();
     assert!((p.t.unwrap() - 90.0).abs() < 1e-3, "{label}");
 }
+
+#[test]
+fn chances_and_tests_through_the_interface() {
+    let mut s = Session::default();
+    let mut call = |request: &str| serde_json::from_str::<serde_json::Value>(&s.call(request)).unwrap();
+    let r = call(r#"{"op":"chance","family":"normal","params":["0","1"],"from":"-1.96","to":"1.96"}"#);
+    assert_eq!(r["ok"]["probability"], "0.950004");
+    let r = call(r#"{"op":"chance","family":"binomial","params":["10","1/6"],"from":"","to":"2"}"#);
+    assert_eq!(r["ok"]["probability"], "0.775227");
+    let r = call(r#"{"op":"quantile","family":"student","params":["9"],"area":"0.95","side":"both"}"#);
+    assert_eq!((&r["ok"]["from"], &r["ok"]["to"]), (&"-2.26216".into(), &"2.26216".into()));
+    // At least 10 % on the right: from 5 heads in 6 throws.
+    let r = call(r#"{"op":"quantile","family":"binomial","params":["6","0.5"],"area":"0.1","side":"greater"}"#);
+    assert_eq!((&r["ok"]["from"], &r["ok"]["probability"]), (&"6".into(), &"0.015625".into()));
+    let r = call(r#"{"op":"chance","family":"normal","params":["0",""],"from":"","to":""}"#);
+    assert_eq!(r["error"], "σ is missing");
+    let r = call(
+        r#"{"op":"infer","test":"mean","samples":[{"n":"25","mean":"103","sd":"8"}],"supposed":"100","side":"both","level":"95"}"#,
+    );
+    assert_eq!(r["ok"]["p"], "= 0.07301");
+    assert_eq!(r["ok"]["interval"]["about"], "Mean, 95 % confidence");
+    assert_eq!(r["ok"]["verdict"], "Not enough evidence against the hypothesis at the 5 % level.");
+    let r = call(r#"{"op":"infer","test":"paired","columns":[0,0],"supposed":"0","side":"both","level":"95"}"#);
+    assert_eq!(r["error"], "Choose two different columns");
+}

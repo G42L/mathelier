@@ -40,6 +40,8 @@ import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.math.MathText
 
+private enum class Part { Columns, Distributions, Tests }
+
 @Composable
 fun StatisticsScreen(model: AppViewModel) {
     val usable = model.table.indices.filter { model.table[it].numbers > 0 }
@@ -55,6 +57,16 @@ fun StatisticsScreen(model: AppViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(MathelierIcons.Back, "Back to the table", onClick = { model.showStatistics = false })
             Text("Statistics", style = MaterialTheme.typography.titleLarge)
+        }
+        var part by rememberSaveable { mutableStateOf(if (usable.isEmpty()) Part.Distributions else Part.Columns) }
+        Options(Part.entries, part, { it.name }) { part = it }
+        if (part == Part.Distributions) {
+            Distributions(model)
+            return@Column
+        }
+        if (part == Part.Tests) {
+            Tests(model)
+            return@Column
         }
         if (column == null) {
             Text("Type some numbers in the table first.")

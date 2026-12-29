@@ -1,9 +1,11 @@
 pub mod analysis;
+pub mod chance;
 pub mod curves;
 pub mod document;
 pub mod editor;
 pub mod eval;
 pub mod geometry;
+pub mod inference;
 pub mod math;
 pub mod parse;
 pub mod plot;

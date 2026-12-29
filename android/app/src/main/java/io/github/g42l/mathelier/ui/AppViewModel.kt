@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.CasClient
 import io.github.g42l.mathelier.core.At
+import io.github.g42l.mathelier.core.Chance
 import io.github.g42l.mathelier.core.Comparison
 import io.github.g42l.mathelier.core.Core
 import io.github.g42l.mathelier.core.CoreException
@@ -23,16 +24,20 @@ import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.EditorState
 import io.github.g42l.mathelier.core.EditorText
+import io.github.g42l.mathelier.core.Family
 import io.github.g42l.mathelier.core.Feature
 import io.github.g42l.mathelier.core.Field
+import io.github.g42l.mathelier.core.Findings
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
+import io.github.g42l.mathelier.core.Inference
 import io.github.g42l.mathelier.core.Located
 import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.core.Side
 import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
 import io.github.g42l.mathelier.core.Touch
@@ -58,6 +63,9 @@ enum class FeatureKind(val label: String, val key: String) {
     Extrema("Min/max", "extrema"),
     Intersections("Intersections", "intersections"),
 }
+
+/** A result, or what is missing for one. */
+data class Answer<T>(val value: T?, val problem: String?)
 
 data class TracePoint(val plot: Long, val x: Double, val y: Double?, val label: String)
 
@@ -720,6 +728,20 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun statistics(column: Int): Statistics? = core.statistics(column)
+
+    fun chance(family: Family, params: List<String>, from: String, to: String): Answer<Chance> =
+        answer { core.chance(family, params, from, to) }
+
+    fun quantile(family: Family, params: List<String>, area: String, side: Side): Answer<Chance> =
+        answer { core.quantile(family, params, area, side) }
+
+    fun infer(wanted: Inference): Answer<Findings> = answer { core.infer(wanted) }
+
+    private inline fun <T> answer(ask: () -> T): Answer<T> = try {
+        Answer(ask(), null)
+    } catch (e: CoreException) {
+        Answer(null, e.message)
+    }
 
     fun compare(x: Int, y: Int, model: Model): Comparison = core.compare(x, y, model)
 

@@ -1,8 +1,10 @@
 //! JSON interface to a [`Document`], used by the app through JNI. Every
 //! request gets `{"ok": ...}` or `{"error": "..."}`.
 
+use crate::chance::{Area, Distribution, Family, Side, Tails};
 use crate::editor::{Action, Editor};
 use crate::geometry::{Tool, Touch, Workshop, P};
+use crate::inference::{self, Count, Findings, Sample};
 use crate::math::to_json;
 use crate::pretty::pretty;
 use crate::sheet::{letter, Sheet, Value as Cell};
@@ -86,6 +88,11 @@ enum Request {
     SetFormula { column: usize, formula: String },
     Statistics { column: usize },
     Compare { x: usize, y: usize, model: Model },
+    /// The probability of an interval; an empty end is infinity.
+    Chance { family: Family, params: Vec<String>, from: String, to: String },
+    /// The interval on one side, or in the middle, with this probability.
+    Quantile { family: Family, params: Vec<String>, area: String, side: Side },
+    Infer(Inference),
     ShowData { x: usize, y: usize, model: Option<Model> },
     ShowScatter { id: u64, visible: bool },
     DeleteScatter { id: u64 },
@@ -94,7 +101,49 @@ enum Request {
     EditorText { field: Field },
 }
 
-/// The app's two input fields.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Procedure {
+    Mean,
+    TwoMeans,
+    Paired,
+    Proportion,
+    TwoProportions,
+    Independence,
+    Goodness,
+    Correlation,
+}
+
+/// A column of the table, or what somebody knows about the values.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Measured {
+    Column { column: usize },
+    Known { n: String, mean: String, sd: String },
+}
+
+/// A test and what it is about; the rest may be missing.
+#[derive(Deserialize)]
+struct Inference {
+    test: Procedure,
+    #[serde(default)]
+    samples: Vec<Measured>,
+    /// Successes and trials.
+    #[serde(default)]
+    counts: Vec<(String, String)>,
+    #[serde(default)]
+    columns: Vec<usize>,
+    #[serde(default)]
+    supposed: String,
+    /// The standard deviation, if it is known for sure.
+    #[serde(default)]
+    sigma: String,
+    side: Side,
+    /// In percent.
+    level: String,
+}
+
+/// The app's input fields.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Field {
@@ -292,6 +341,35 @@ impl Session {
                     "error": fit.as_ref().err(),
                 })
             }
+            Request::Chance { family, params, from, to } => {
+                let distribution = distribution(d, family, &params)?;
+                let end = |name: &str, text: &str| match text.trim() {
+                    "" => Ok(None),
+                    text => d.number(name, text).map(Some),
+                };
+                let (from, to) = (end("From", &from)?, end("To", &to)?);
+                let p = distribution.between(from.unwrap_or(f64::NEG_INFINITY), to.unwrap_or(f64::INFINITY));
+                chance(&distribution, p, &[(from, to)])
+            }
+            Request::Quantile { family, params, area, side } => {
+                let distribution = distribution(d, family, &params)?;
+                let p = d.number("The probability", &area)?;
+                if !(p > 0.0 && p < 1.0) {
+                    return Err("The probability has to be between 0 and 1".into());
+                }
+                let rest = (1.0 - p) / 2.0;
+                let left = |p: f64| Some(distribution.quantile(Tails { left: p, right: 1.0 - p }));
+                let right = |q: f64| Some(distribution.quantile(Tails { left: 1.0 - q, right: q }));
+                let area = match side {
+                    Side::Less => (None, left(p)),
+                    Side::Greater if family.is_discrete() => (right(p).map(|k| k + 1.0), None),
+                    Side::Greater => (right(p), None),
+                    Side::Both => (left(rest), right(rest)),
+                };
+                let p = distribution.between(area.0.unwrap_or(f64::NEG_INFINITY), area.1.unwrap_or(f64::INFINITY));
+                chance(&distribution, p, &[area])
+            }
+            Request::Infer(wanted) => infer(d, wanted)?,
             Request::ShowData { x, y, model } => {
                 d.show_data(x, y, model)?;
                 json!(d.view)
@@ -518,6 +596,83 @@ fn table(d: &Document) -> Value {
             })
         })
         .collect()
+}
+
+fn distribution(d: &Document, family: Family, params: &[String]) -> Result<Distribution, String> {
+    let names = family.parameters();
+    let values: Result<Vec<f64>, String> = names.iter().zip(params).map(|(n, p)| d.number(n, p)).collect();
+    Distribution::new(family, &values?)
+}
+
+/// What a distribution looks like, with areas to shade.
+fn chance(distribution: &Distribution, p: f64, areas: &[Area]) -> Value {
+    let label = |v: f64| format_number(v, 6);
+    json!({
+        "probability": label(p), "discrete": distribution.family.is_discrete(),
+        "from": areas[0].0.map(label), "to": areas[0].1.map(label), "areas": areas,
+        "mean": distribution.mean().map(label), "sd": distribution.sd().map(label), "picture": distribution.picture(),
+    })
+}
+
+fn infer(d: &Document, w: Inference) -> Result<Value, String> {
+    let sample = |i: usize| -> Result<Sample, String> {
+        match w.samples.get(i).ok_or("Choose the values to test")? {
+            Measured::Column { column } => Sample::of(&d.numbers(*column)),
+            Measured::Known { n, mean, sd } => Sample {
+                n: d.number("n", n)?,
+                mean: d.number("The mean", mean)?,
+                sd: d.number("The standard deviation", sd)?,
+            }
+            .checked(),
+        }
+    };
+    let count = |i: usize| -> Result<Count, String> {
+        let (hits, n) = w.counts.get(i).ok_or("Type successes and trials")?;
+        Count { hits: d.number("Successes", hits)?, n: d.number("Trials", n)? }.checked()
+    };
+    let pairs = || match w.columns[..] {
+        [x, y] if x != y => Ok(d.pairs(x, y)),
+        _ => Err("Choose two different columns"),
+    };
+    let supposed = || d.number("The supposed value", &w.supposed);
+    let level = d.number("The confidence level", &w.level)? / 100.0;
+    let found: Findings = match w.test {
+        Procedure::Mean => {
+            let sigma = if w.sigma.trim().is_empty() { None } else { Some(d.number("σ", &w.sigma)?) };
+            inference::one_mean(sample(0)?, supposed()?, sigma, w.side, level)?
+        }
+        Procedure::TwoMeans => inference::two_means(sample(0)?, sample(1)?, supposed()?, w.side, level)?,
+        Procedure::Paired => inference::paired(&pairs()?, supposed()?, w.side, level)?,
+        Procedure::Proportion => inference::one_proportion(count(0)?, supposed()?, w.side, level)?,
+        Procedure::TwoProportions => inference::two_proportions(count(0)?, count(1)?, w.side, level)?,
+        Procedure::Independence => {
+            let columns: Vec<Vec<f64>> = w.columns.iter().map(|c| d.numbers(*c)).collect();
+            inference::independence(&columns)?
+        }
+        Procedure::Goodness => inference::goodness(&pairs()?)?,
+        Procedure::Correlation => inference::correlation(&pairs()?, w.side, level)?,
+    };
+    let alpha = 1.0 - level;
+    let percent = |v: f64| format_number(100.0 * v, 4);
+    // Careful words: a test never proves the hypothesis.
+    let verdict = if found.p < alpha {
+        format!("Evidence against the hypothesis at the {} % level.", percent(alpha))
+    } else {
+        format!("Not enough evidence against the hypothesis at the {} % level.", percent(alpha))
+    };
+    let lines: Vec<Value> =
+        found.lines.iter().map(|(name, v)| json!({ "name": name, "value": format_number(*v, 6) })).collect();
+    let interval = found.interval.map(|(about, low, high)| {
+        json!({
+            "about": format!("{about}, {} % confidence", percent(level)),
+            "from": format_number(low, 6), "to": format_number(high, 6),
+        })
+    });
+    Ok(json!({
+        "p": inference::p_label(found.p), "verdict": verdict, "lines": lines, "interval": interval,
+        "warning": found.warning, "statistic": found.statistic,
+        "chance": chance(&found.distribution, found.p, &found.areas),
+    }))
 }
 
 fn copy(d: &Document) -> String {

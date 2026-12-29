@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
@@ -435,6 +436,43 @@ class AppTest {
         assertTrue(model.document.plots.single().fit)
         assertEquals(8, model.document.scatters.single().points.size)
         screenshot("fit")
+    }
+
+    @Test
+    fun chancesAndTests() {
+        val model = start()
+        compose.runOnUiThread {
+            model.openScreen(Screen.Data)
+            model.showStatistics = true
+        }
+        // Without data, distributions come first.
+        compose.onNodeWithText("From").performTextInput("-1.96")
+        compose.onNodeWithText("To").performTextReplacement("1,96")
+        compose.onNodeWithText("P(-1.96 ≤ X ≤ 1.96) = 0.950004").assertExists()
+        screenshot("chance")
+        compose.onNodeWithText("Binomial").performScrollTo().performClick()
+        compose.onNodeWithText("From").performTextReplacement("")
+        compose.onNodeWithText("To").performTextReplacement("3")
+        compose.onNodeWithText("P(X ≤ 3) = 0.171875").assertExists()
+        screenshot("chance-bars")
+        compose.onNodeWithText("Find an interval").performClick()
+        compose.onNodeWithText("P(2 ≤ X ≤ 8) = 0.978516").assertExists()
+
+        // Two groups from the table.
+        compose.runOnUiThread { model.showStatistics = false }
+        compose.runOnUiThread {
+            model.paste("5.1\t4.8\n4.9\t5.0\n6.2\t5.1\n5.8\t5.6\n5.5\t5.2\n5.0\t4.7\n6.1\t5.3\n5.7\t5.9")
+            model.showStatistics = true
+        }
+        compose.onNodeWithText("Tests").performClick()
+        compose.onNodeWithText("Two means").performClick()
+        compose.onNodeWithText("Not enough evidence against the hypothesis at the 5 % level.").assertExists()
+        screenshot("test")
+        compose.onNodeWithText("Proportion").performScrollTo().performClick()
+        compose.onNodeWithText("Successes is missing").assertExists()
+        compose.onNodeWithText("Successes").performTextInput("31")
+        compose.onNodeWithText("Trials").performTextInput("80")
+        compose.onNodeWithText("p = 0.04417").assertExists()
     }
 
     @Test
