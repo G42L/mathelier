@@ -52,12 +52,22 @@ data class MathBox(
     val bracketed: Boolean = false,
 ) : MathItem
 
-data class EditorState(val row: MathRow, val empty: Boolean, /** Empty if incomplete. */ val text: String) {
+data class EditorState(
+    val row: MathRow,
+    val empty: Boolean,
+    /** Empty if incomplete. */
+    val text: String,
+    /** Rows and columns of the matrix that the cursor is in. */
+    val matrix: Pair<Int, Int>? = null,
+) {
     companion object {
         val Empty = EditorState(MathRow(emptyList(), 0), true, "")
 
         fun parse(o: JSONObject) =
-            EditorState(MathRow.parse(o.getJSONArray("row")), o.getBoolean("empty"), o.getString("text"))
+            EditorState(
+                MathRow.parse(o.getJSONArray("row")), o.getBoolean("empty"), o.getString("text"),
+                o.optJSONArray("matrix")?.let { it.getInt(0) to it.getInt(1) },
+            )
     }
 }
 
@@ -74,9 +84,14 @@ value class Edit private constructor(val json: JSONObject) {
         val Backspace = Edit(of("backspace"))
         val Clear = Edit(of("clear"))
         val Undo = Edit(of("undo"))
+        val AddRow = Edit(of("add_row"))
+        val AddColumn = Edit(of("add_column"))
+        val RemoveRow = Edit(of("remove_row"))
+        val RemoveColumn = Edit(of("remove_column"))
         fun type(text: String) = Edit(of("type").put("text", text))
         fun call(name: String, after: String = "") = Edit(of("call").put("name", name).put("after", after))
         fun insert(template: String) = Edit(of("insert").put("template", template))
+        fun matrix(rows: Int, columns: Int) = Edit(of("matrix").put("rows", rows).put("columns", columns))
         fun paste(text: String) = Edit(of("paste").put("text", text))
         fun set(text: String) = Edit(of("set").put("text", text))
         fun move(path: List<Pair<Int, Int>>, pos: Int): Edit {

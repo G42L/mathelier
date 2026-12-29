@@ -596,3 +596,45 @@ fn differential_equations() {
     d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
     assert!(matches!(d.plot_state(&d.plots[1]), PlotState::Slope(_)), "{:?}", d.plot_state(&d.plots[1]));
 }
+
+#[test]
+fn matrices() {
+    let mut s = Session::default();
+    exact(&mut s, "A:=[[1,2],[3,4]]");
+    exact(&mut s, "B:=[[1,2,3],[4,5,6]]");
+    for (input, expected) in [
+        ("A*B", "[[9,12,15],[19,26,33]]"),
+        ("det(A)", "-2"),
+        ("A^(-1)", "[[-2,1],[3/2,-1/2]]"),
+        ("inv(A)*A", "[[1,0],[0,1]]"),
+        ("tran(B)", "[[1,4],[2,5],[3,6]]"),
+        ("rref(B)", "[[1,0,-1],[0,1,2]]"),
+        ("A+1", "[[2,2],[3,5]]"),
+        ("rank(B)", "2"),
+        ("eigenvals([[2,1],[1,2]])", "3,1"),
+        ("A*[5,6]", "[17,39]"),
+    ] {
+        assert_eq!(exact(&mut s, input), expected, "{input}");
+    }
+    let mut error = |input: &str| match run(&mut s, input) {
+        Outcome::Error { message } => message,
+        other => panic!("{input}: {other:?}"),
+    };
+    assert_eq!(error("inv([[1,2],[2,4]])"), "This matrix has no inverse");
+    assert_eq!(error("eigenvects([[1,1],[0,1]])"), "This matrix can't be diagonalized");
+    assert_eq!(error("det(B)"), "This needs as many rows as columns, not a 2×3 matrix");
+    assert!(error("B*A").contains("the second needs 3 rows, not 2"));
+
+    // A live result whose matrix changes to a size that doesn't fit, and back.
+    exact(&mut s, "A*B");
+    let id = s.document.history.last().unwrap().id;
+    s.document.set_live(id, true).unwrap();
+    let last = |s: &Session| s.document.history.iter().find(|e| e.id == id).unwrap().clone();
+    exact(&mut s, "A:=[[1,2,3]]");
+    s.document.refuse_live();
+    assert!(matches!(last(&s).outcome, Outcome::Error { .. }));
+    assert!(!s.document.is_stale(&last(&s)));
+    exact(&mut s, "A:=[[0,1]]");
+    s.document.refuse_live();
+    assert!(s.document.is_stale(&last(&s)));
+}

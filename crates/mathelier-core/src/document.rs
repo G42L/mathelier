@@ -7,6 +7,7 @@ use crate::eval::{compile, compile2, about_angles, change_unit, constant, is_res
 use crate::geometry::Geometry;
 use crate::parse::{names, parse};
 use crate::plot::{sample, View};
+use crate::shapes;
 use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
@@ -246,7 +247,19 @@ fn parse_statement(input: &str) -> Result<Statement<'_>, String> {
 
 pub fn message(error: &CasError) -> String {
     match error {
-        CasError::InvalidInput(m) | CasError::Evaluation(m) => m.clone(),
+        CasError::InvalidInput(m) => m.clone(),
+        CasError::Evaluation(m) => {
+            for (theirs, ours) in [
+                ("Not invertible", "This matrix has no inverse"),
+                ("Not diagonalizable", "This matrix can't be diagonalized"),
+                ("Invalid dimension", "The sizes don't fit"),
+            ] {
+                if m.contains(theirs) {
+                    return ours.into();
+                }
+            }
+            m.replace(" Error: Bad Argument Value", "").trim().into()
+        }
         CasError::Syntax(m) => format!("Syntax error: {m}"),
         CasError::Timeout => "Stopped: time limit reached".into(),
         CasError::Crashed => "The engine stopped unexpectedly".into(),
@@ -514,16 +527,22 @@ impl Document {
         self.sheet_changed();
     }
 
+    fn check_shapes(&self, text: &str) -> Result<(), String> {
+        shapes::check(text, &self.definitions, &|name| self.sheet.named(name).is_some())
+    }
+
     /// The CAS request for a line typed in the calculator.
     pub fn prepare(&self, input: &str) -> Result<CasRequest, String> {
         Ok(match parse_statement(input)? {
             Statement::Calculate(text) => {
+                self.check_shapes(text)?;
                 units::request(self.setup(text, true), text, self.degrees)?
             }
             Statement::Define { params: Some(params), name, body } => {
                 CasRequest { setup: Vec::new(), input: format!("{name}({}):={}", params.join(","), units::plain(body, self.degrees)?) }
             }
             Statement::Define { params: None, name, body } => {
+                self.check_shapes(body)?;
                 // `a:=a+1` needs the old value of `a`.
                 let r = units::request(self.setup(body, true), body, self.degrees)?;
                 CasRequest { input: format!("{name}:=({})", r.input), ..r }
@@ -610,6 +629,21 @@ impl Document {
 
     pub fn is_linked(&self, entry: &Entry) -> bool {
         matches!(parse_statement(&entry.input), Ok(Statement::Calculate(t)) if !self.setup(t, true).is_empty())
+    }
+
+    /// Live results that can't be calculated any more, such as `A+B` after `A`
+    /// got another size.
+    pub fn refuse_live(&mut self) {
+        for i in 0..self.history.len() {
+            if !self.history[i].live {
+                continue;
+            }
+            if let Err(message) = self.prepare(&self.history[i].input) {
+                self.history[i].outcome = Outcome::Error { message };
+                // Unlike any real one, so that it is calculated again once possible.
+                self.history[i].setup = vec![String::new()];
+            }
+        }
     }
 
     /// A live entry whose definitions have changed since it was calculated.

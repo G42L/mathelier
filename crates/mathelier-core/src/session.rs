@@ -404,7 +404,10 @@ impl Session {
                     }
                 }
             }
-            Request::Snapshot => snapshot(d),
+            Request::Snapshot => {
+                d.refuse_live();
+                snapshot(d)
+            }
             Request::Save => json!(d.save()),
             Request::SetDegrees { degrees } => {
                 d.set_degrees(degrees);

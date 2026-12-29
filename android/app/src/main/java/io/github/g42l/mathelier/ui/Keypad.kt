@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +38,7 @@ import io.github.g42l.mathelier.core.MathBox
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.math.MathText
 
-private enum class Page(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km") }
+private enum class Page(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km"), Matrices("[ ]") }
 
 /** A key that shows either text or a small formula. */
 private class Key(val label: String, val name: String, val edit: Edit, val formula: MathRow? = null)
@@ -86,8 +88,7 @@ private val FunctionKeys = listOf(
     listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", "Factorial")),
     listOf(
         template("list", "List", MathBox("list", listOf(Gap))),
-        Key("2×2", "Matrix, 2 by 2", Edit.insert("matrix2")),
-        Key("3×3", "Matrix, 3 by 3", Edit.insert("matrix3")),
+        call("partfrac", ",x"), call("binomial"),
         Key("i", "Imaginary unit", Edit.type("ⅈ")),
         char("∞", "Infinity"),
     ),
@@ -116,6 +117,21 @@ private val UnitKeys = listOf(
     ),
 )
 
+private val MatrixKeys = listOf(
+    listOf(
+        call("det"), call("inv"), Key("Aᵀ", "Transpose", Edit.call("tran")), call("rref"), call("rank"),
+    ),
+    listOf(
+        Key("eigval", "Eigenvalues", Edit.call("eigenvals")), Key("eigvec", "Eigenvectors", Edit.call("eigenvects")),
+        call("trace"), call("lu"), call("qr"),
+    ),
+    listOf(call("dot"), call("cross"), call("norm"), call("identity"), call("ker")),
+    listOf(char("A"), char("B"), char("C"), char("="), Key(":=", "Define", Edit.type("≔"))),
+)
+
+/** The largest matrix that the size picker offers. Buttons make it larger. */
+private const val PICKER_SIDE = 6
+
 private val SymbolNames = mapOf("<" to "Less than", ">" to "Greater than")
 
 @Composable
@@ -124,18 +140,29 @@ fun Keypad(
     onEnter: () -> Unit,
     onText: () -> Unit,
     onHide: () -> Unit,
+    /** Rows and columns of the matrix that the cursor is in. */
+    matrix: Pair<Int, Int>? = null,
     /** Keys on the first page, by name, that have to make room for others. */
     replaced: Map<String, String> = emptyMap(),
 ) {
     var page by rememberSaveable { mutableStateOf(Page.Numbers) }
     var shift by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     val plain = MaterialTheme.colorScheme.surfaceVariant
     val strong = MaterialTheme.colorScheme.primaryContainer
 
+    if (picking) {
+        SizePicker(onDismiss = { picking = false }) { rows, columns ->
+            picking = false
+            onEdit(Edit.matrix(rows, columns))
+        }
+    }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        // At the top, so that no key moves under the finger.
+        if (matrix != null) MatrixRow(matrix, onEdit)
         KeyRow {
             for (p in Page.entries) {
                 TextKey(p.label, "Page ${p.label}", if (p == page) strong else Color.Transparent, 36) { page = p }
@@ -172,6 +199,15 @@ fun Keypad(
             Page.Units -> UnitKeys.forEach { keys ->
                 KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
             }
+            Page.Matrices -> {
+                KeyRow {
+                    for ((rows, columns) in listOf(2 to 2, 3 to 3, 2 to 1, 3 to 1)) {
+                        TextKey("$rows×$columns", "Matrix, $rows by $columns", plain) { onEdit(Edit.matrix(rows, columns)) }
+                    }
+                    TextKey("m×n", "Matrix of any size", plain) { picking = true }
+                }
+                MatrixKeys.forEach { keys -> KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } } }
+            }
             Page.Letters -> {
                 LetterRows.forEachIndexed { i, letters ->
                     KeyRow {
@@ -198,6 +234,46 @@ fun Keypad(
             }
         }
     }
+}
+
+/** Changes the size of the matrix that the cursor is in. */
+@Composable
+private fun MatrixRow(size: Pair<Int, Int>, onEdit: (Edit) -> Unit) {
+    val color = MaterialTheme.colorScheme.secondaryContainer
+    val ink = MaterialTheme.colorScheme.onSecondaryContainer
+    KeyRow {
+        Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
+            Text("${size.first} × ${size.second}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+        }
+        IconKey(MathelierIcons.AddRow, "Add a row", color, 36, ink) { onEdit(Edit.AddRow) }
+        IconKey(MathelierIcons.RemoveRow, "Remove the row", color, 36, ink) { onEdit(Edit.RemoveRow) }
+        IconKey(MathelierIcons.AddColumn, "Add a column", color, 36, ink) { onEdit(Edit.AddColumn) }
+        IconKey(MathelierIcons.RemoveColumn, "Remove the column", color, 36, ink) { onEdit(Edit.RemoveColumn) }
+    }
+}
+
+/** A grid of squares: the touched one becomes the last cell. */
+@Composable
+private fun SizePicker(onDismiss: () -> Unit, onPick: (Int, Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Size of the matrix") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Touch the last cell. Rows and columns can be added later.")
+                for (row in 1..PICKER_SIDE) {
+                    KeyRow {
+                        for (column in 1..PICKER_SIDE) {
+                            TextKey("$row×$column", "$row by $column", MaterialTheme.colorScheme.secondaryContainer, 40) {
+                                onPick(row, column)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

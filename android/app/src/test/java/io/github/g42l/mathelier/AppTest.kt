@@ -269,6 +269,35 @@ class AppTest {
     }
 
     @Test
+    fun matrices() {
+        val model = start()
+        press("Page [ ]", "det", "Matrix of any size")
+        screenshot("matrix-size")
+        press("2 by 2")
+        press("Page 123", "1", "Right", "2", "Right", "3", "Right", "4", "Enter")
+        waitFor { !model.running && model.document.history.isNotEmpty() }
+        assertEquals("-2", model.lastValue())
+
+        press("Page [ ]", "A", "Define", "Matrix, 2 by 2", "Page 123", "1", "Add a column", "5", "Add a row", "x")
+        compose.onNodeWithText("3 × 3").assertExists()
+        press("Remove the row", "Down")
+        compose.onNodeWithText("2 × 3").assertExists()
+        compose.runOnUiThread { model.press(Field.Calculator, Edit.Clear) }
+        compose.onNodeWithContentDescription("Add a row").assertDoesNotExist()
+
+        model.enter("A:=[[1,2,3],[4,5,6]]")
+        model.enter("rref(A)")
+        model.enter("eigenvals([[1,2],[3,4]])")
+        model.enter("det(A)")
+        assertEquals(
+            Outcome.Error("This needs as many rows as columns, not a 2×3 matrix"),
+            model.document.history.last().outcome,
+        )
+        press("Page [ ]", "Transpose", "A", "Right", "Times", "Matrix, 2 by 2", "1")
+        screenshot("matrices")
+    }
+
+    @Test
     fun differentialEquations() {
         val model = start()
         compose.runOnUiThread { model.openScreen(Screen.Graphs) }

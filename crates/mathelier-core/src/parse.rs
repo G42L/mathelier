@@ -3,6 +3,9 @@
 
 use std::fmt;
 
+/// The name of the call that stands for `[1,2]`; see [`parse_lists`].
+pub const LIST: &str = "[]";
+
 /// Bounds every recursive function that later walks the tree.
 const MAX_DEPTH: usize = 300;
 
@@ -40,7 +43,7 @@ enum Token {
 // Longer symbols first.
 const SYMBOLS: &[&str] = &[
     "<=", ">=", "==", "!=", "&&", "||", "+", "-", "*", "/", "^", "(", ")", ",", "<", ">", "=",
-    "!", "?", ":", "√",
+    "!", "?", ":", "√", "[", "]",
 ];
 
 fn is_name_start(c: char) -> bool {
@@ -133,12 +136,22 @@ struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     depth: usize,
+    lists: bool,
 }
 
 type Parsed = Result<Ast, ParseError>;
 
 pub fn parse(text: &str) -> Parsed {
-    let mut p = Parser { tokens: tokenize(text)?, pos: 0, depth: 0 };
+    parse_with(text, false)
+}
+
+/// Also reads lists and matrices, as calls of [`LIST`].
+pub fn parse_lists(text: &str) -> Parsed {
+    parse_with(text, true)
+}
+
+fn parse_with(text: &str, lists: bool) -> Parsed {
+    let mut p = Parser { tokens: tokenize(text)?, pos: 0, depth: 0, lists };
     let ast = p.ternary()?;
     match p.tokens.get(p.pos) {
         None => Ok(ast),
@@ -303,6 +316,22 @@ impl Parser {
         Ok(a)
     }
 
+    /// What follows an opening bracket, separated by commas.
+    fn items(&mut self, closing: &str) -> Result<Vec<Ast>, ParseError> {
+        let mut items = Vec::new();
+        if self.accept(closing) {
+            return Ok(items);
+        }
+        loop {
+            items.push(self.ternary()?);
+            if !self.accept(",") {
+                break;
+            }
+        }
+        self.expect(closing)?;
+        Ok(items)
+    }
+
     fn atom(&mut self) -> Parsed {
         let token = self.tokens.get(self.pos).cloned();
         self.pos += 1;
@@ -322,18 +351,10 @@ impl Parser {
                 if !self.accept("(") {
                     return Ok(Ast::Name(name));
                 }
-                let mut args = Vec::new();
-                if !self.accept(")") {
-                    loop {
-                        args.push(self.ternary()?);
-                        if !self.accept(",") {
-                            break;
-                        }
-                    }
-                    self.expect(")")?;
-                }
-                Ok(Ast::Call(name, args))
+                Ok(Ast::Call(name, self.items(")")?))
             }
+            Some(Token::Sym("[")) if self.lists => Ok(Ast::Call(LIST.into(), self.items("]")?)),
+            Some(Token::Sym(s @ ("[" | "]"))) if !self.lists => Err(ParseError(format!("'{s}' cannot be plotted"))),
             Some(Token::Sym("(")) => {
                 let inner = self.ternary()?;
                 self.expect(")")?;

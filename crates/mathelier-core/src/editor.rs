@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 const MAX_NODES: usize = 2_000;
 const MAX_DEPTH: usize = 20;
 const MAX_UNDO: usize = 100;
+/// Rows and columns of a matrix made with keys.
+const MAX_SIDE: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
@@ -26,6 +28,14 @@ pub enum Action {
     Call { name: String, #[serde(default)] after: String },
     /// A template, by the name used for drawing.
     Insert { template: Template },
+    /// An empty matrix.
+    Matrix { rows: usize, columns: usize },
+    /// These change the matrix that the cursor is in. New ones go after the
+    /// row or column of the cursor.
+    AddRow,
+    AddColumn,
+    RemoveRow,
+    RemoveColumn,
     /// A result to use in the formula.
     Paste { text: String },
     /// Replaces everything.
@@ -298,6 +308,52 @@ impl State {
         self.enter(self.pos - 1, slot, true);
     }
 
+    /// The innermost matrix around the cursor: how deep it is, its columns,
+    /// its cells and the cell of the cursor.
+    fn matrix(&self) -> Option<(usize, usize, usize, usize)> {
+        (0..self.path.len()).rev().find_map(|level| {
+            let (i, slot) = self.path[level];
+            match row_at(&self.root, &self.path[..level])?.get(i)? {
+                Node::Box(Kind::Matrix(columns), cells) => Some((level, *columns, cells.len(), slot)),
+                _ => None,
+            }
+        })
+    }
+
+    fn resize_matrix(&mut self, action: &Action) {
+        let Some((level, columns, count, slot)) = self.matrix() else { return };
+        let (rows, row, column) = (count / columns, slot / columns, slot % columns);
+        // The new size, and the cell for the cursor.
+        let (width, row, column) = match action {
+            Action::AddRow if rows < MAX_SIDE => (columns, row + 1, column),
+            Action::AddColumn if columns < MAX_SIDE => (columns + 1, row, column + 1),
+            Action::RemoveRow if rows > 1 => (columns, row.min(rows - 2), column),
+            Action::RemoveColumn if columns > 1 => (columns - 1, row, column.min(columns - 2)),
+            _ => return,
+        };
+        let old_row = slot / columns;
+        let old_column = slot % columns;
+        let index = self.path[level].0;
+        self.path.truncate(level);
+        let Node::Box(kind, cells) = &mut self.row_mut()[index] else { unreachable!("found above") };
+        *kind = Kind::Matrix(width);
+        match action {
+            Action::AddRow => {
+                let at = (old_row + 1) * columns;
+                cells.splice(at..at, vec![Row::new(); columns]);
+            }
+            Action::RemoveRow => {
+                cells.drain(old_row * columns..(old_row + 1) * columns);
+            }
+            // From the last row to the first, so that places don't shift.
+            Action::AddColumn => (0..rows).rev().for_each(|r| cells.insert(r * columns + old_column + 1, Row::new())),
+            _ => (0..rows).rev().for_each(|r| {
+                cells.remove(r * columns + old_column);
+            }),
+        }
+        self.enter(index, row * width + column, true);
+    }
+
     fn apply(&mut self, action: Action) {
         match action {
             Action::Left => self.left(),
@@ -329,6 +385,12 @@ impl State {
                 self.enter(self.pos - 1, 0, false);
             }
             Action::Insert { template } => self.template(template),
+            Action::Matrix { rows, columns } => {
+                let (rows, columns) = (rows.clamp(1, MAX_SIDE), columns.clamp(1, MAX_SIDE));
+                self.insert(vec![Node::Box(Kind::Matrix(columns), vec![Row::new(); rows * columns])]);
+                self.enter(self.pos - 1, 0, true);
+            }
+            Action::AddRow | Action::AddColumn | Action::RemoveRow | Action::RemoveColumn => self.resize_matrix(&action),
             Action::Paste { text } => {
                 let row = pretty(&text);
                 let single = row.iter().all(|n| matches!(n, Node::Char(c) if is_word(*c))) || row.len() == 1;
@@ -392,6 +454,8 @@ impl Editor {
             "row": to_json(&self.state.root, Some((&self.state.path, self.state.pos))),
             "empty": self.state.root.is_empty(),
             "text": self.text().unwrap_or_default(),
+            // Rows and columns of the matrix that the cursor is in.
+            "matrix": self.state.matrix().map(|(_, columns, cells, _)| [cells / columns, columns]),
         })
     }
 }
@@ -414,6 +478,11 @@ mod tests {
                 "down" => Action::Down,
                 "back" => Action::Backspace,
                 "undo" => Action::Undo,
+                "+row" => Action::AddRow,
+                "+column" => Action::AddColumn,
+                "-row" => Action::RemoveRow,
+                "-column" => Action::RemoveColumn,
+                "1by3" => Action::Matrix { rows: 1, columns: 3 },
                 _ if template.is_ok() => Action::Insert { template: template.unwrap() },
                 _ if k.len() > 1 && k.ends_with('(') => {
                     Action::Call { name: k.trim_end_matches('(').into(), after: String::new() }
@@ -475,6 +544,26 @@ mod tests {
     }
 
     #[test]
+    fn matrices_of_any_size() {
+        check("1by3 1 right 2 right 3", "[[1,2,3]]");
+        check("1by3 1 right 2 right 3 +row 6 left left 5 left left 4", "[[1,2,3],[4,5,6]]");
+        check("matrix2 1 right 2 right 3 right 4 up +column 5 down 6", "[[1,2,5],[3,4,6]]");
+        check("matrix2 1 right 2 right 3 right 4 -column", "[[1],[3]]");
+        check("matrix2 1 right 2 right 3 right 4 -row", "[[1,2]]");
+        check("matrix2 1 right 2 right 3 right 4 -row -row -column -column", "[[1]]");
+        check("matrix2 1 right 2 right 3 right 4 up -row 5", "[[3,45]]");
+        check("matrix2 1 right 2 right 3 right 4 -row undo", "[[1,2],[3,4]]");
+        // From deep inside a cell, and beside other things.
+        check("2 matrix2 1 right 2 right 3 right 1 frac x -row right + 1", "2*[[1,2]]+1");
+        check("x +row -column", "x");
+        assert_eq!(press("matrix2 1 +column").to_json()["matrix"], json!([2, 3]));
+        assert_eq!(press("matrix2 1 frac 2").to_json()["matrix"], json!([2, 2]));
+        assert_eq!(press("x").to_json()["matrix"], Value::Null);
+        let wide = format!("matrix2{}{}", " +row".repeat(50), " +column".repeat(50));
+        assert_eq!(press(&wide).to_json()["matrix"], json!([20, 20]));
+    }
+
+    #[test]
     fn gaps_are_reported_and_found() {
         let mut e = press("1 frac 2 right + frac 3");
         assert!(e.text().is_err());
@@ -527,6 +616,7 @@ mod tests {
             "left", "right", "right", "up", "down", "back", "frac", "power", "square", "sqrt", "root",
             "paren", "abs", "1", "2", "3", "x", "x", "+", "−", "·", "sin(", ")", "π", "ℯ", ".", "!",
             "undo", "list", "integral", "definite", "sum", "limit", "derivative", "matrix2", ",", "=",
+            "1by3", "+row", "+column", "-row", "-column",
         ];
         let mut seed = 12345u64;
         let mut next = |n: usize| {

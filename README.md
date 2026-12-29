@@ -74,6 +74,9 @@ These are real screens, drawn by the app's own tests.
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
   matrices, typed on a maths keypad and shown the same way in results. Touch a
   formula to move the cursor. Tap a result to use it, hold it to copy it.
+- **Matrices** of up to 20 by 20: pick a size, then add or remove rows and columns
+  while typing. Determinants, inverses, reduced row echelon form, eigenvalues and
+  more have keys. Sizes that don't fit together give a clear message.
 - **Text mode** for typing Xcas syntax with the system keyboard.
 - **Exact results** with a decimal value where there is one.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
@@ -222,7 +225,8 @@ The script uses `release` as the key's name (alias), so keep that.
    its own, and yours proves that an upload comes from you. If you lose yours,
    you can ask Google to accept a new one.
 4. For the next upload, just run the script again. Google Play wants a higher
-   version code each time, and the script takes it from the date and time.
+   version code each time, so the script counts up. After an upload from another
+   computer, give it the number: `scripts/bundle_signing.sh 5`.
 
 The scripts work in a clone and in a downloaded ZIP. Both know which commit they
 are, which the app shows in its settings. A clone also lists what is new since

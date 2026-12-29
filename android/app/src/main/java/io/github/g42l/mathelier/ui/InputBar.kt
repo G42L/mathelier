@@ -61,6 +61,7 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
                 onEnter = { model.enter(field) },
                 onText = { model.changeTextMode(true) },
                 onHide = { model.keypadOpen = false },
+                matrix = model.editor(field).matrix,
                 replaced = when {
                     field == Field.Surface -> mapOf("Define" to "y")
                     field != Field.Graph -> emptyMap()

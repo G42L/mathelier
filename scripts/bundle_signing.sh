@@ -7,8 +7,9 @@
 #
 # Usage: scripts/bundle_signing.sh [version code]
 #
-# Google Play wants a higher version code for every upload. Without one, the
-# date and time are used, which always grow.
+# Google Play wants a higher version code for every upload. The last one is kept
+# beside the signing key, and the next build gets the number after it. After an
+# upload from another computer, give the number yourself.
 #
 # The signing key is made the first time and kept outside the project. Settings:
 #   RELEASE_KEYSTORE_FILE      where it is (~/.mathelier/release.keystore)
@@ -35,10 +36,17 @@ APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2> /dev/null | sort -V | 
 
 # --- Version ---
 
+LAST_CODE_FILE=$(dirname "$KEYSTORE")/last-code
 if [ $# -gt 0 ]; then
     CODE=$1
+elif [ -s "$LAST_CODE_FILE" ]; then
+    CODE=$(($(cat "$LAST_CODE_FILE") + 1))
+elif [ -t 0 ]; then
+    read -rp "Version code of your last upload to Google Play (0 if there is none): " LAST_CODE
+    [[ $LAST_CODE =~ ^(0|[1-9][0-9]{0,8})$ ]] || fail "that isn't a whole number"
+    CODE=$((LAST_CODE + 1))
 else
-    CODE=$(version_code)
+    fail "give the version code: scripts/bundle_signing.sh 2"
 fi
 [[ $CODE =~ ^[1-9][0-9]{0,8}$ ]] || fail "the version code must be a whole number, not '$CODE'"
 VERSION=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
@@ -154,6 +162,7 @@ if [ -n "$LAST" ] && has_history && git merge-base --is-ancestor "$LAST" HEAD 2>
     echo "New since the last bundle, from commit $LAST:"
     echo "${NEW:-  nothing}"
 fi
+echo "$CODE" > "$LAST_CODE_FILE"
 [ -z "$COMMIT" ] || echo "${COMMIT%+}" > "$LAST_FILE"
 echo
 echo "Upload dist/$NAME.aab in the Google Play Console, under Test and release."

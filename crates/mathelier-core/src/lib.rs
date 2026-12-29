@@ -12,6 +12,7 @@ pub mod plot;
 pub mod pretty;
 pub mod session;
 pub mod sheet;
+pub mod shapes;
 pub mod slope;
 pub mod stats;
 pub mod surface;
