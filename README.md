@@ -70,6 +70,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/matrices.png" width="250" alt="Results with matrices, and their keys"></td>
   </tr>
   <tr>
+    <th>Loans and savings</th>
+    <th>Every payment</th>
+    <th>Cash flows</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/loan.png" width="250" alt="A loan with its payment, interest and balance"></td>
+    <td align="center"><img src="docs/images/payments.png" width="250" alt="A table with the interest and balance of every payment"></td>
+    <td align="center"><img src="docs/images/cash-flows.png" width="250" alt="The present value and internal rate of return of a column"></td>
+  </tr>
+  <tr>
     <th>Python</th>
     <th>Mistakes in scripts</th>
     <th>Settings</th>
