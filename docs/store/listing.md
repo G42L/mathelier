@@ -143,6 +143,7 @@ Alternative texts, for people who use a screen reader (at most 140):
 | --- | --- |
 | App or game, free or paid | App, free |
 | Category | Education |
+| Contact email | `g42l.dev@gmail.com` |
 | Website | `https://github.com/G42L/mathelier` |
 | Privacy policy | `https://github.com/G42L/mathelier/blob/main/PRIVACY.md` |
 | App access | All functions are available without special access |

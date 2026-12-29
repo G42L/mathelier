@@ -44,4 +44,7 @@ If the app ever changes in a way that affects your privacy, this page changes
 with it. All versions are
 [public](https://github.com/G42L/mathelier/commits/main/PRIVACY.md).
 
-Questions? [Open an issue](https://github.com/G42L/mathelier/issues) on GitHub.
+Questions about privacy? Write to
+[g42l.dev@gmail.com](mailto:g42l.dev@gmail.com). For anything else you can also
+[open an issue](https://github.com/G42L/mathelier/issues) on GitHub, which
+everybody can read.
