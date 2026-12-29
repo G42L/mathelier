@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.doubleClick
@@ -794,20 +795,20 @@ class AppTest {
         compose.onNodeWithText("By payment").performClick()
         compose.onNodeWithText("583.33").assertExists()
         screenshot("loan-table")
-        compose.onNodeWithText("Close").performClick()
+        press("Back")
 
         compose.runOnUiThread {
             val values = model.loan.values + (Unknown.Payment to "500")
             model.loan = model.loan.copy(unknown = Unknown.Count, values = values)
         }
         compose.onNodeWithText("With this payment the loan is never paid back").assertExists()
-        compose.onNodeWithText("Payment").performTextReplacement("1 500")
+        compose.onNode(hasText("Payment") and hasSetTextAction()).performTextReplacement("1 500")
         compose.onNodeWithText("169 payments, of which the last is only", substring = true).assertExists()
 
-        compose.onNodeWithText("Savings").performClick()
+        compose.onNodeWithText("Savings").performScrollTo().performClick()
         screenshot("savings")
-        compose.onNodeWithText("Interest rates").performClick()
-        compose.onNodeWithText("5.116190 %").assertExists()
+        compose.onNodeWithText("Interest rates").performScrollTo().performClick()
+        compose.onNodeWithText("5.11619 %").assertExists()
         screenshot("rates")
         compose.onNodeWithText("Cash flows").performScrollTo().performClick()
         compose.onNodeWithText("Type some numbers in the table first.").assertExists()

@@ -1,27 +1,27 @@
 package io.github.g42l.mathelier.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,11 +38,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.PaymentLine
 import io.github.g42l.mathelier.core.Plan
@@ -69,6 +67,13 @@ private val Additions = listOf(
 @Composable
 fun FinanceScreen(model: AppViewModel) {
     var part by rememberSaveable { mutableStateOf(FinancePart.Loan) }
+    var table by rememberSaveable { mutableStateOf(false) }
+    val plan = if (part == FinancePart.Savings) model.savings else model.loan
+    if (table) {
+        BackHandler { table = false }
+        PaymentTable(model, plan) { table = false }
+        return
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -79,8 +84,8 @@ fun FinanceScreen(model: AppViewModel) {
         }
         Options(FinancePart.entries, part, { it.label }) { part = it }
         when (part) {
-            FinancePart.Loan -> PlanForm(model, model.loan) { model.loan = it }
-            FinancePart.Savings -> PlanForm(model, model.savings) { model.savings = it }
+            FinancePart.Loan -> PlanForm(model, plan, { table = true }) { model.loan = it }
+            FinancePart.Savings -> PlanForm(model, plan, { table = true }) { model.savings = it }
             FinancePart.Rates -> Rates(model)
             FinancePart.Flows -> Flows(model)
         }
@@ -88,10 +93,45 @@ fun FinanceScreen(model: AppViewModel) {
 }
 
 @Composable
-private fun PlanForm(model: AppViewModel, plan: Plan, onChange: (Plan) -> Unit) {
-    var table by remember { mutableStateOf(false) }
+private fun PlanForm(model: AppViewModel, plan: Plan, onTable: () -> Unit, onChange: (Plan) -> Unit) {
+    val answer = remember(model.document, plan) { model.finance(plan) }
+    val space = LocalSpace.current
+    if (space.wide && space.width >= 800.dp) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlanNumbers(plan, onChange)
+                PlanChoices(plan, onChange)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Answered(plan, answer)
+                Details(answer.value, onTable)
+            }
+        }
+    } else {
+        // The answer stays next to the numbers, also with a keyboard open.
+        PlanNumbers(plan, onChange)
+        Answered(plan, answer)
+        HorizontalDivider()
+        PlanChoices(plan, onChange)
+        if (answer.value != null) HorizontalDivider()
+        Details(answer.value, onTable)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlanNumbers(plan: Plan, onChange: (Plan) -> Unit) {
     Text(tr("Find:"))
-    Options(Unknown.entries, plan.unknown, { it.label(plan.purpose) }) { onChange(plan.copy(unknown = it)) }
+    // All of them are visible, because the chosen one matters.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (u in Unknown.entries) {
+            FilterChip(
+                u == plan.unknown,
+                onClick = { onChange(plan.copy(unknown = u)) },
+                label = { Text(u.label(plan.purpose)) },
+            )
+        }
+    }
     for (pair in Unknown.entries.filter { it != plan.unknown }.chunked(2)) {
         Fields(
             *pair.map { u ->
@@ -101,6 +141,10 @@ private fun PlanForm(model: AppViewModel, plan: Plan, onChange: (Plan) -> Unit) 
             }.toTypedArray(),
         )
     }
+}
+
+@Composable
+private fun PlanChoices(plan: Plan, onChange: (Plan) -> Unit) {
     Text(if (plan.purpose == Purpose.Loan) tr("Payments:") else tr("Deposits:"))
     Options(Rhythms, Rhythms.find { it.first == plan.perYear }, { tr(it.second) }) { onChange(plan.copy(perYear = it.first)) }
     FilterChip(
@@ -112,25 +156,32 @@ private fun PlanForm(model: AppViewModel, plan: Plan, onChange: (Plan) -> Unit) 
     Options(Additions, Additions.find { it.first == plan.compounds }, { tr(it.second) }) {
         onChange(plan.copy(compounds = it.first))
     }
-    HorizontalDivider()
-    val answer = remember(model.document, plan) { model.finance(plan) }
+}
+
+@Composable
+private fun Answered(plan: Plan, answer: Answer<Money>) {
     Problem(answer.problem)
-    val found = answer.value ?: return
-    Result(plan.unknown.label(plan.purpose), found)
-    if (found.points.isNotEmpty()) {
-        BalancePicture(found.points)
-        Button(onClick = { table = true }) { Text(tr("Show every payment")) }
-    }
-    Problem(tr("Banks round every payment and may add fees, so their numbers can differ a little."))
-    if (table) PaymentTable(model, plan) { table = false }
+    answer.value?.let { Result(plan.unknown.label(plan.purpose), it) }
 }
 
 @Composable
 private fun Result(name: String, found: Money) {
-    Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(found.result, style = MaterialTheme.typography.headlineSmall)
+    Column {
+        Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(found.result, style = MaterialTheme.typography.headlineSmall)
+    }
     found.note?.let { Text(it) }
+}
+
+@Composable
+private fun Details(found: Money?, onTable: () -> Unit) {
+    if (found == null) return
     Lines(found.lines)
+    if (found.points.isNotEmpty()) {
+        BalancePicture(found.points)
+        Button(onClick = onTable) { Text(tr("Show every payment")) }
+    }
+    Problem(tr("Banks round every payment and may add fees, so their numbers can differ a little."))
 }
 
 /** The balance over the years. */
@@ -180,51 +231,42 @@ private fun BalancePicture(points: List<Pair<Double, Double>>) {
 @Suppress("DEPRECATION") // The replacement clipboard is asynchronous for no gain here.
 @Composable
 private fun PaymentTable(model: AppViewModel, plan: Plan, onClose: () -> Unit) {
-    var yearly by remember { mutableStateOf(true) }
+    var yearly by rememberSaveable { mutableStateOf(true) }
     val lines = remember(plan, yearly) { model.payments(plan, yearly) }
     val clipboard = LocalClipboardManager.current
     val heading = PaymentLine(
         0, if (plan.purpose == Purpose.Loan) tr("Paid") else tr("Deposited"), tr("Interest"), tr("Balance"),
     )
-    AlertDialog(
-        onDismissRequest = onClose,
-        modifier = Modifier.padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Options(listOf(true, false), yearly, { if (it) tr("By year") else tr("By payment") }) { yearly = it }
-                Spacer(Modifier.weight(1f))
-                IconAction(
-                    MathelierIcons.Copy,
-                    tr("Copy the table"),
-                    // Without the spaces, so that spreadsheets read numbers.
-                    onClick = {
-                        val rows = lines.joinToString("\n") { l ->
-                            "${l.number}\t" + listOf(l.payment, l.interest, l.balance).joinToString("\t") { it.replace("\u00a0", "") }
-                        }
-                        clipboard.setText(AnnotatedString(rows))
-                    },
-                )
-            }
-        },
-        text = {
-            Column {
-                PaymentRow("", heading)
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                LazyColumn(Modifier.heightIn(max = 460.dp)) {
-                    items(lines, key = { it.number }) { PaymentRow("${it.number}", it) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text(tr("Close")) } },
-    )
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconAction(MathelierIcons.Back, tr("Back"), onClick = onClose)
+            Options(listOf(true, false), yearly, { if (it) tr("By year") else tr("By payment") }) { yearly = it }
+            Spacer(Modifier.weight(1f))
+            IconAction(
+                MathelierIcons.Copy,
+                tr("Copy the table"),
+                // Without the spaces, so that spreadsheets read numbers.
+                onClick = {
+                    val rows = lines.joinToString("\n") { l ->
+                        "${l.number}\t" + listOf(l.payment, l.interest, l.balance).joinToString("\t") { it.replace("\u00a0", "") }
+                    }
+                    clipboard.setText(AnnotatedString(rows))
+                },
+            )
+        }
+        PaymentRow("", heading)
+        HorizontalDivider()
+        LazyColumn(Modifier.weight(1f)) {
+            items(lines, key = { it.number }) { PaymentRow("${it.number}", it) }
+        }
+    }
 }
 
 @Composable
 private fun PaymentRow(number: String, line: PaymentLine) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        val style = MaterialTheme.typography.bodySmall
-        Text(number, Modifier.width(32.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+        val style = MaterialTheme.typography.bodyMedium
+        Text(number, Modifier.width(40.dp), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (cell in listOf(line.payment, line.interest, line.balance)) {
             Text(cell, Modifier.weight(1f), style = style, textAlign = TextAlign.End, maxLines = 1)
         }
@@ -248,6 +290,7 @@ private fun Rates(model: AppViewModel) {
     val answer = remember(model.document, effective, rate, times) { model.convertRate(rate, times, effective) }
     Problem(answer.problem)
     answer.value?.let { Result(if (effective) tr("Nominal rate") else tr("Effective yearly rate"), it) }
+    answer.value?.let { Lines(it.lines) }
 }
 
 /** What payments at different times are worth today. */
@@ -268,4 +311,5 @@ private fun Flows(model: AppViewModel) {
     val answer = remember(model.document, model.table, column, rate) { model.cashFlows(column, rate) }
     Problem(answer.problem)
     answer.value?.let { Result(tr("Worth today (net present value)"), it) }
+    answer.value?.let { Lines(it.lines) }
 }
