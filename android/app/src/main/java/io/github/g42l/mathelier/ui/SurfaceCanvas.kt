@@ -119,7 +119,7 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                     else "3D graph of " + surfaces.joinToString { it.expr }
             },
     ) {
-        Canvas(Modifier.fillMaxSize().surfaceGestures(model)) {
+        Canvas(Modifier.fillMaxSize().surfaceGestures(model, keypadFolder(model))) {
             val shown = frame ?: return@Canvas
             drawImage(shown.image, dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()))
             for (label in shown.labels) {
@@ -153,7 +153,7 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
 }
 
 /** One finger turns, two fingers move and zoom, a tap picks a point, a double tap zooms. */
-private fun Modifier.surfaceGestures(model: AppViewModel) = pointerInput(model) {
+private fun Modifier.surfaceGestures(model: AppViewModel, foldKeypad: () -> Boolean) = pointerInput(model) {
     coroutineScope {
         val oneFinger = OneFingerZoom(this)
         awaitEachGesture {
@@ -179,7 +179,7 @@ private fun Modifier.surfaceGestures(model: AppViewModel) = pointerInput(model) 
                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                 }
             } while (event.changes.any { it.pressed })
-            if (!moved) {
+            if (!moved && !foldKeypad()) {
                 model.pickSurface(size.width, size.height, down.position.x, down.position.y)
                 oneFinger.tapped(down, currentEvent)
             }

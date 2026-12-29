@@ -197,7 +197,11 @@ class AppTest {
         compose.onNodeWithContentDescription("y =").performClick()
         press("x", "Power", "3")
         screenshot("graph-keypad")
-        press("Enter", "Hide keypad")
+        press("Enter")
+        val traced = model.trace
+        compose.onNodeWithContentDescription("Graph of", substring = true).performTouchInput { click(center) }
+        assertEquals("a tap on the graph folds the keypad", false, model.keypadOpen)
+        assertEquals("and does nothing else", traced, model.trace)
         assertEquals("x^3", model.document.plots.last().expr)
 
         compose.onNodeWithContentDescription("Hide x^3").performClick()

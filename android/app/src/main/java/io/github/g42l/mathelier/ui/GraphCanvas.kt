@@ -91,7 +91,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                     else "Graph of " + (plots.map { it.expr } + scatters.map { it.title }).joinToString()
             },
     ) {
-        Canvas(Modifier.fillMaxSize().graphGestures(model)) {
+        Canvas(Modifier.fillMaxSize().graphGestures(model, keypadFolder(model))) {
             val map = Mapping(view, this.size.width, this.size.height)
             drawAxes(map, measurer, labelStyle, grid, axis)
             for (plot in plots) {
@@ -224,9 +224,10 @@ private fun toPath(points: FloatArray, from: Int, to: Int): Path {
 /**
  * One finger moves the trace point or the start of a solution if it touches
  * one, and the graph otherwise. Two fingers zoom, and so does a double tap. A tap picks the
- * nearest curve, or adds a solution to a field of slopes.
+ * nearest curve, or adds a solution to a field of slopes. While the keypad is
+ * open, a tap only folds it away.
  */
-private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
+private fun Modifier.graphGestures(model: AppViewModel, foldKeypad: () -> Boolean) = pointerInput(model) {
     val reach = 36.dp.toPx()
     coroutineScope {
         val oneFinger = OneFingerZoom(this)
@@ -286,7 +287,7 @@ private fun Modifier.graphGestures(model: AppViewModel) = pointerInput(model) {
                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                 }
             } while (event.changes.any { it.pressed })
-            if (!moved) {
+            if (!moved && !foldKeypad()) {
                 before = model.trace
                 added = pick(model, map(), down.position, reach)
                 oneFinger.tapped(down, currentEvent)

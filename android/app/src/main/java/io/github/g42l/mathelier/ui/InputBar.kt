@@ -15,9 +15,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -73,6 +75,24 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
                     }
                 },
             )
+        }
+    }
+}
+
+/**
+ * For a tap outside the entry field. Returns whether the keypad was open: then
+ * the graph just grew, and the tap no longer means the place it was at.
+ */
+@Composable
+internal fun keypadFolder(model: AppViewModel): () -> Boolean {
+    val focus = LocalFocusManager.current
+    return remember(model, focus) {
+        {
+            val open = model.keypadOpen && !model.textMode
+            model.keypadOpen = false
+            // Closes the system keyboard.
+            if (model.textMode) focus.clearFocus()
+            open
         }
     }
 }
