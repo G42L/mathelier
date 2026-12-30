@@ -3,6 +3,7 @@ package io.github.g42l.mathelier.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,8 @@ fun IntroScreen(model: AppViewModel) {
                             .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                             .clickable(onClickLabel = tr("Calculate")) { model.tryOut(example) }
                             .heightIn(min = 56.dp)
+                            // For large text on narrow screens.
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {

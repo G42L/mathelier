@@ -27,11 +27,12 @@ It works offline. There are no ads, no accounts and no tracking. The app doesn't
 CALCULATE
 • Exact fractions, roots and symbols
 • Solve equations, expand, factor and simplify
-• Equations, derivatives and integrals step by step
+• Equations, derivatives and integrals step by step, every line checked
 • Derivatives, integrals, limits and sums
 • Matrices of up to 20 by 20: determinants, inverses, row reduction, eigenvalues
 • Units and physical constants
 • Your own variables and functions
+• Copy formulas and results to other apps and back
 
 DRAW GRAPHS
 • Functions, parametric and polar curves, equations and inequalities
@@ -55,13 +56,21 @@ WRITE PYTHON
 • An editor with a console and drawings
 • Scripts share values with the calculator
 
+RESULTS YOU CAN TRUST
+• Hundreds of answers are compared with other maths software before every version
+• Definite integrals are calculated twice, and you are told if something doesn't add up
+
+MADE FOR EVERYONE
+• Phones, tablets and foldables, also with a real keyboard
+• Large text, screen readers and dark mode
+
 LANGUAGES
 English, French, German, Spanish, Italian, Portuguese, Dutch and Swedish
 
 FREE SOFTWARE
 Mathelier is open source under the GNU GPL, version 3 or later. Symbolic answers come from Giac, the engine of Xcas. The source code is at github.com/G42L/mathelier
 
-This is an early version. If something looks wrong, please report it there.
+If something looks wrong, please tell us: Settings, Send feedback.
 ```
 
 ## French
@@ -90,11 +99,12 @@ L'application fonctionne hors ligne, sans publicité, sans compte et sans suivi.
 CALCULER
 • Fractions, racines et symboles exacts
 • Résoudre des équations, développer, factoriser et simplifier
-• Équations, dérivées et intégrales étape par étape
+• Équations, dérivées et intégrales étape par étape, chaque ligne vérifiée
 • Dérivées, intégrales, limites et sommes
 • Matrices jusqu'à 20 sur 20 : déterminants, inverses, réduction de Gauss-Jordan, valeurs propres
 • Unités et constantes physiques
 • Vos propres variables et fonctions
+• Copier formules et résultats vers d'autres applications, et inversement
 
 TRACER
 • Fonctions, courbes paramétrées et polaires, équations et inéquations
@@ -118,10 +128,18 @@ PROGRAMMER EN PYTHON
 • Un éditeur avec une console et des dessins
 • Les scripts partagent leurs valeurs avec la calculatrice
 
+DES RÉSULTATS FIABLES
+• Des centaines de réponses sont comparées à d'autres logiciels de maths avant chaque version
+• Les intégrales définies sont calculées deux fois, et l'application prévient en cas de désaccord
+
+POUR TOUT LE MONDE
+• Téléphones, tablettes et appareils pliables, aussi avec un vrai clavier
+• Grands textes, lecteurs d'écran et mode sombre
+
 LOGICIEL LIBRE
 Mathelier est un logiciel libre sous licence GNU GPL, version 3 ou ultérieure. Les réponses symboliques viennent de Giac, le moteur de Xcas. Le code source se trouve sur github.com/G42L/mathelier
 
-C'est une version de jeunesse. Si quelque chose vous semble faux, signalez-le à la même adresse.
+Si quelque chose vous semble faux, dites-le-nous : Réglages, puis « Envoyer un commentaire ».
 ```
 
 ## Pictures
@@ -138,10 +156,10 @@ C'est une version de jeunesse. Si quelque chose vous semble faux, signalez-le à
 Alternative texts, for people who use a screen reader (at most 140):
 
 1. Exact results: a matrix, a sum that is pi squared over 6, a limit and an equation
-2. Two sine curves with their intersections marked and a slider below
-3. Two surfaces in 3D that cut each other
-4. A right-angled triangle in a circle, with its angle and areas
-5. Results with matrices, above the keys for matrices
+2. An equation solved step by step, with a sentence for each line
+3. Two sine curves with their intersections marked and a slider below
+4. Two surfaces in 3D that cut each other
+5. A right-angled triangle in a circle, with its angle and areas
 6. A field of slopes with two solutions of a differential equation
 7. A histogram, a box plot and a list of statistics
 8. A Python script with its printed lines and a sine curve

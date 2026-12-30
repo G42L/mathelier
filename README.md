@@ -250,6 +250,7 @@ Android Studio. In its SDK Manager, add SDK platform 36, build tools 36 and NDK
 
 | Script | What it does |
 |---|---|
+| `scripts/store_pictures.py` | Makes the phone pictures for Google Play from the screens that the tests draw. |
 | `scripts/build_apk_emu_install.sh` | Builds the debug version for your emulator, installs it and starts it. If no emulator is running, it starts one. |
 | `scripts/bundle_signing.sh` | Makes a signing key the first time, then builds, signs and checks the bundle (`.aab`) for the Play Console and the APKs, in `dist/` |
 
@@ -346,6 +347,8 @@ After changing dependencies, run `scripts/licences.py`.
 
 ## Known limits
 
+- `tsimplify` may answer with complex numbers, or with a form that is only
+  equal for some values. `simplify` doesn't.
 - Results longer than about 3,000 characters are shown as plain text.
 - The table holds 26 columns of 500 rows, calculated as decimal numbers rather
   than exactly.

@@ -551,53 +551,25 @@ class DeviceTest {
             repeat(times) { n -> onMain { action(n) } }
             return ((SystemClock.elapsedRealtimeNanos() - start) / 1_000_000 / times).also { Log.i(TAG, "$what took $it ms") }
         }
-        val slider = time("a slider with a full history", 40) { model.setVariable("a", it / 10.0) }
-        var inside = 0L
-        repeat(40) { n -> onMain { inside -= System.nanoTime(); model.setVariable("a", n / 9.0); inside += System.nanoTime() } }
-        Log.i(TAG, "of that, the calculation took ${inside / 40_000} µs")
-        // SAMPLING
-        val main = android.os.Looper.getMainLooper().thread
-        val seen = java.util.concurrent.ConcurrentHashMap<String, Int>()
-        var samples = 0
-        val sampling = java.util.concurrent.atomic.AtomicBoolean(true)
-        val sampler = kotlin.concurrent.thread {
-            while (sampling.get()) {
-                val stack = main.stackTrace
-                if (stack.none { it.methodName == "nativePollOnce" }) {
-                    samples++
-                    for (f in stack.map { "${it.className.substringAfter("androidx.compose.")}.${it.methodName}" }.toSet()) seen.merge(f, 1, Int::plus)
-                    stack.firstOrNull()?.let { seen.merge("TOP ${it.className}.${it.methodName}", 1, Int::plus) }
-                }
-                Thread.sleep(1)
+        // Only the app's part: emulators draw without a graphics chip, which
+        // takes them several times longer than everything else.
+        var spent = 0L
+        repeat(40) { n ->
+            onMain {
+                spent -= SystemClock.elapsedRealtimeNanos()
+                model.setVariable("a", n / 10.0)
+                spent += SystemClock.elapsedRealtimeNanos()
             }
         }
-        repeat(100) { n -> onMain { model.setVariable("a", n / 9.0) } }
-        sampling.set(false)
-        sampler.join()
-        Log.i(TAG, "busy samples: $samples")
-        for ((f, n) in seen.entries.sortedByDescending { it.value }.filter { it.value * 50 > samples }.take(260)) Log.i(TAG, "sample $n $f")
-        // SAMPLED
-        onMain { model.save() }
-        val core = io.github.g42l.mathelier.core.Core()
-        core.load(java.io.File(compose.activity.filesDir, "document.json").readText())
-        core.snapshot()
-        fun part(what: String, action: (Int) -> Unit) {
-            val from = System.nanoTime()
-            repeat(40) { action(it) }
-            Log.i(TAG, "$what alone took ${(System.nanoTime() - from) / 40_000} µs")
-        }
-        part("setting a variable") { core.setVariable("a", it / 8.0) }
-        part("reading the document") { core.snapshot() }
-        part("reading it after a change") { core.setVariable("a", it / 7.0); core.snapshot() }
-        part("reading the table") { core.table() }
-        core.close()
+        val slider = spent / 40_000_000
+        Log.i(TAG, "a slider with a full history took $slider ms")
         val key = time("a key with a full history", 40) { model.press(Field.Calculator, Edit.type("1")) }
         val saving = time("saving a full history", 5) { model.save() }
         val start = SystemClock.elapsedRealtime()
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         Log.i(TAG, "showing a full history took ${SystemClock.elapsedRealtime() - start} ms")
-        assertTrue("slider $slider ms, key $key ms, saving $saving ms", slider < 100 && key < 50 && saving < 200)
+        assertTrue("slider $slider ms, key $key ms, saving $saving ms", slider < 50 && key < 50 && saving < 200)
     }
 
     /** Android can't show a line as wide as this one, not even after a restart. */
