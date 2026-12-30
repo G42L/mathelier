@@ -35,20 +35,21 @@ def screen():
     sys.exit("the screen can't be read")
 
 
-def wait_for(name, seconds=60):
+def wait_for(*names, seconds=60):
+    """The place of the first of these names that is on the screen."""
     end = time.time() + seconds
     while True:
         found = screen()
         for n, at in found:
-            if n == name:
+            if n in names:
                 return at
         # On slow emulators, Android's home screen may hang, which isn't ours.
-        names = dict(found)
-        if "Quickstep isn't responding" in names and "Wait" in names:
-            tap_at(names["Wait"])
+        shown = dict(found)
+        if "Quickstep isn't responding" in shown and "Wait" in shown:
+            tap_at(shown["Wait"])
         if time.time() > end:
             print(adb("logcat", "-d", "-t", "300", "*:E"))
-            sys.exit(f"{name!r} doesn't appear, only {[n for n, _ in found]}")
+            sys.exit(f"{names} doesn't appear, only {[n for n, _ in found]}")
 
 
 def tap_at(position):
@@ -73,7 +74,8 @@ def main():
     print("the calculator works")
     tap("Python")
     tap("Run")
-    wait_for("3 squared is 9")  # Python, in its process, and back
+    # Python, in its process, and back. The picture may push the text out of sight.
+    wait_for("3 squared is 9", "Picture with 400 points")
     print("Python works")
     tap("Settings")
     tap("Degrees")
