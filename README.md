@@ -174,8 +174,8 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   summary.
 - **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
   with R². On the graph, the curve follows the table.
-- **Checked twice:** every definite integral is also calculated numerically, and
-  a warning appears if the two don't agree or if the integral has no value.
+- **Checked twice:** definite integrals are also calculated numerically, and a
+  warning appears if the two don't agree or if the integral has no value.
 - **Finance:** loans and savings with any one number unknown, the balance as a
   graph and every payment in a table. Nominal and effective interest rates, and
   the present value and internal rate of return of a column of cash flows.
@@ -335,6 +335,9 @@ their answers according to mpmath and SymPy, from determinants to integrals. A
 test compares the calculator with them. `scripts/reference_answers.py` writes the
 file; with another seed as argument it tries other calculations.
 
+What such comparisons showed to be wrong in Giac itself is corrected while it is
+compiled: see `FIXES` in `crates/giac-sys/build.rs`.
+
 `scripts/arm-test.sh` runs the Giac tests as the ARM code that phones use. The
 emulators on GitHub are Intel ones, and some problems only exist on ARM.
 
@@ -350,8 +353,6 @@ After changing dependencies, run `scripts/licences.py`.
 - One document at a time.
 - In degrees, a few functions that mix angles with other numbers, such as
   `polar_coordinates`, are refused.
-- Graphs are functions of `x`, or of `x` and `y`: no parametric, polar or
-  implicit ones yet.
 - Geometry: at most 400 objects. Its measurements are decimal numbers and can't be
   used in the calculator yet.
 - Python: scripts can't use files, the network, threads or packages such as
