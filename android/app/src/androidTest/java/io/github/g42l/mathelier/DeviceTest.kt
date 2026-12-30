@@ -209,6 +209,27 @@ class DeviceTest {
         assertEquals("B1", onMain { model.selected.name })
     }
 
+    @Test
+    fun repeatedTyping() {
+        val device = InstrumentationRegistry.getInstrumentation()
+        for (round in 1..40) {
+            onMain { model.press(Field.Calculator, Edit.Clear) }
+            val start = SystemClock.elapsedRealtime()
+            compose.onNodeWithContentDescription("Expression").performClick()
+            val clicked = SystemClock.elapsedRealtime() - start
+            device.sendStringSync("1/2")
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            device.sendStringSync("+x^2")
+            compose.waitForIdle()
+            val text = onMain { model.editor(Field.Calculator).text }
+            val empty = onMain { model.editor(Field.Calculator).empty }
+            val menu = compose.onAllNodes(androidx.compose.ui.test.hasText("Paste")).fetchSemanticsNodes().size
+            Log.i(TAG, "typing $round: '$text' empty=$empty menu=$menu click=$clicked ms ${if (text == "1/2+x^2") "" else "WRONG"}")
+            if (menu > 0) device.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitForIdle()
+        }
+    }
+
     /** Before Android 9, a lost focus went to the next text. */
     @Test
     fun theFocusDoesNotWander() {
