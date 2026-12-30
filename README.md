@@ -128,10 +128,12 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Exact results** with a decimal value where there is one.
 - **A warning** when an integral crosses a pole and so has no value, such as
   `integrate(1/x,x,-1,1)`.
-- **Step by step:** how to solve linear and quadratic equations and how to find
-  derivatives and integrals, as on paper. Touch the stairs next to
-  `solve(x^2-5x+6=0,x)`, `2x+3=7`, `diff(x^2*sin(x),x)` or `integrate(x*e^x,x)`. Giac
-  checks every line first; if one doesn't hold, no steps are shown.
+- **Step by step**, as on paper: linear and quadratic equations and inequalities,
+  systems with two or three unknowns, limits, integrals, and derivatives up to
+  the third. Touch the stairs next to `solve(x^2-5x+6=0,x)`, `solve(2x+3>7,x)`,
+  `solve([x+y=3,x-y=1],[x,y])`, `limit(sin(x)/x,x,0)`, `diff(x^2*sin(x),x,2)` or
+  `integrate(x*e^x,x)`. Giac checks every line first; if one doesn't hold, no
+  steps are shown.
 - **Variables and functions:** `a:=2`, `f(x):=a*sin(x)`. Tap one to edit it.
 - **Units and constants:** `5_km/(20_min)` is exactly 25/6 m/s, and
   `72_km/_h -> _m/_s` converts. Metric and imperial units with prefixes,
@@ -164,6 +166,10 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Sliders** for the variables a graph uses.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
+- **Area** under a curve or between two, shaded, with ends to drag, and the
+  **tangent** at the point you trace. A **table of values** shows all functions
+  side by side.
+- **Share** a graph, or a calculation with its steps, as a picture or a PDF.
 - **Table** with cell formulas (`=mean(A1:A9)`) and column formulas (`A^2`).
   Paste from a spreadsheet, or copy the table back out. A named column is a
   list in the calculator: `mean(weight)`.

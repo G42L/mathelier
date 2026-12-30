@@ -254,7 +254,7 @@ class AppTest {
         val model = start()
         fun sheet(input: String, name: String) {
             model.enter(input)
-            compose.onAllNodesWithContentDescription("Step by step").onLast().performClick()
+            compose.onAllNodesWithContentDescription("Show the steps").onLast().performClick()
             waitFor { model.steps != null }
             val sheet = Sheet(compose.activity).apply { stepsSheet(model, model.steps!!) }
             val file = sheet.write(File("build/screenshots", "$name.png"), false, androidx.compose.ui.graphics.Color.White)

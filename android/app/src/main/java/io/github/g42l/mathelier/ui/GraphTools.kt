@@ -83,7 +83,7 @@ internal fun AreaResult(model: AppViewModel) {
             Text(tr("There is no certain value"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Text(tr("Area = {0}", readable(size)), fontFamily = FontFamily.Monospace)
-            if (integral != null && integral != size) Text("∫ = ${readable(integral)}", fontFamily = FontFamily.Monospace)
+            if (integral != null && integral != size) Text("∫ = ${readable(integral)}", Modifier.padding(horizontal = 6.dp), fontFamily = FontFamily.Monospace)
         }
         AssistChip(
             onClick = { typing = true },
