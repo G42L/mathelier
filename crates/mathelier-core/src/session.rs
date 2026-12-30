@@ -59,6 +59,7 @@ enum Request {
     Pick { width: usize, height: usize, x: f32, y: f32 },
     /// The pixel of the point of a surface above `x`, `y`.
     Locate { id: u64, width: usize, height: usize, x: f64, y: f64 },
+    EditPlot { id: u64, expr: String, #[serde(default)] surface: bool },
     PreparePlot { id: u64 },
     ReducePlot { id: u64, setup: Vec<String>, result: CasResult },
     ShowPlot { id: u64, visible: bool },
@@ -578,6 +579,10 @@ impl Session {
                     "at": surface::locate(&scene, width, height, x, y, z),
                     "label": format!("({}, {}, {})", format_number(x, 4), format_number(y, 4), format_number(z, 5)),
                 })
+            }
+            Request::EditPlot { id, expr, surface } => {
+                d.edit_plot(id, &expr, surface)?;
+                Value::Null
             }
             Request::PreparePlot { id } => json!(d.prepare_plot(id)?),
             Request::ReducePlot { id, setup, result } => {

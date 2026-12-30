@@ -330,10 +330,17 @@ class AppViewModel @JvmOverloads constructor(
         val text = (if (textMode) plainText(field) else completeText(field)) ?: return
         when (field) {
             Field.Calculator -> submit(text)
-            Field.Graph -> if (!addPlot(curveText(text) ?: return)) return
-            Field.Surface -> if (!addPlot(text, surface = true)) return
+            Field.Graph -> if (!addPlot(curveText(text) ?: return, replaced = edited?.id)) return
+            Field.Surface -> if (!addPlot(text, surface = true, replaced = edited?.id)) return
         }
-        if (textMode) changePlainText(field, "") else press(field, Edit.Clear)
+        if (field != Field.Calculator) editedPlot = null
+        fill(field, "")
+    }
+
+    private fun fill(field: Field, text: String) = when {
+        textMode -> changePlainText(field, text)
+        text.isEmpty() -> press(field, Edit.Clear)
+        else -> press(field, Edit.set(text))
     }
 
     /** Carries over what is being typed, so a formula has to be complete. */
@@ -423,6 +430,34 @@ class AppViewModel @JvmOverloads constructor(
 
     // Graphs
 
+    private var editedPlot by mutableStateOf<Long?>(null)
+
+    /** The graph whose formula is in the entry field, to be corrected. */
+    val edited: Plot? get() = document.plots.find { it.id == editedPlot && it.surface == solid }
+
+    fun editPlot(plot: Plot) {
+        graphError = null
+        // The curve of a regression belongs to its table: this makes another one.
+        editedPlot = plot.id.takeIf { !plot.fit }
+        if (!plot.surface) curveKind = plot.kind
+        // For `f(x)`, what counts is its definition.
+        val definition = document.definitions.find { it.text.substringBefore(":=") == plot.expr }
+        val text = definition?.text ?: when (plot.kind) {
+            CurveKind.Polar -> plot.expr.removePrefix("r=")
+            CurveKind.Slope -> plot.expr.removePrefix("y'=")
+            CurveKind.Parametric -> plot.expr.removeSurrounding("(", ")")
+            else -> plot.expr
+        }
+        fill(if (plot.surface) Field.Surface else Field.Graph, text)
+        keypadOpen = true
+    }
+
+    fun stopEditing() {
+        graphError = null
+        editedPlot = null
+        fill(if (solid) Field.Surface else Field.Graph, "")
+    }
+
     /** The core knows most kinds of curves by their form. */
     private fun curveText(typed: String): String? = when {
         ":=" in typed -> typed
@@ -453,15 +488,18 @@ class AppViewModel @JvmOverloads constructor(
         e.message
     }
 
-    /** Returns whether the graph was added. A definition is made first. */
-    fun addPlot(text: String, surface: Boolean = false): Boolean {
+    /**
+     * Returns whether the graph was added, or took the place of another one. A
+     * definition is made first.
+     */
+    fun addPlot(text: String, surface: Boolean = false, replaced: Long? = null): Boolean {
         graphError = null
         if (":=" in text) {
-            submitThenPlot(text)
+            submitThenPlot(text, replaced)
             return true
         }
         return try {
-            core.addPlot(text, surface)
+            if (replaced != null) core.editPlot(replaced, text, surface) else core.addPlot(text, surface)
             solid = surface
             changed()
             true
@@ -471,14 +509,14 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun submitThenPlot(text: String) {
+    private fun submitThenPlot(text: String, replaced: Long?) {
         if (running) return
         running = true
         viewModelScope.launch {
             try {
                 calculate(text)
                 when (val outcome = document.history.last().outcome) {
-                    is Outcome.Defined -> outcome.call?.let { addPlot(it, surface = isSurface(it)) }
+                    is Outcome.Defined -> outcome.call?.let { addPlot(it, isSurface(it), replaced) }
                     is Outcome.Error -> graphError = outcome.message
                     is Outcome.Value -> Unit
                 }

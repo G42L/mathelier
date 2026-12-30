@@ -244,6 +244,64 @@ class AppTest {
         compose.onNodeWithText("Add a slider for k").assertExists()
     }
 
+    /** Tap to correct, hold to copy, as in the calculator. */
+    @Test
+    fun graphsCanBeCorrected() {
+        val model = start()
+        model.enter("f(x):=x^2")
+        compose.runOnUiThread {
+            model.openScreen(Screen.Graphs)
+            listOf("x^3", "r=2cos(t)", "(cos(t),sin(2t))", "y'=x-y", "f(x)").forEach(model::addPlot)
+        }
+        val before = model.document.plots
+        fun row(formula: String) = compose.onNodeWithContentDescription(formula).performScrollTo()
+        fun typed() = model.editor(Field.Graph).text
+
+        row("x^3").performTouchInput { longClick() }
+        val clipboard = compose.activity.getSystemService(android.content.ClipboardManager::class.java)
+        assertEquals("x^3", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+        assertEquals(null, model.edited)
+
+        row("x^3").performClick()
+        assertEquals("x^3", typed())
+        assertTrue(model.keypadOpen)
+        screenshot("graph-editing")
+        press("Plus", "1", "Enter")
+        assertEquals(before[0].copy(expr = "x^3+1", shown = "x^3+1"), model.document.plots[0])
+        assertEquals(before.size, model.document.plots.size)
+        assertEquals(null, model.edited)
+        assertTrue(model.isEmpty(Field.Graph))
+
+        // Every kind comes back as it was.
+        for (plot in before.subList(1, 4)) {
+            compose.runOnUiThread { model.keypadOpen = false }
+            row(plot.shown).performClick()
+            assertEquals(plot.kind, model.curveKind)
+            press("Enter")
+            assertEquals(null, model.graphError)
+        }
+        assertEquals(before.drop(1), model.document.plots.drop(1))
+
+        // The definition of a function, whose graph only says f(x).
+        compose.runOnUiThread { model.keypadOpen = false }
+        row("f(x)").performClick()
+        assertEquals("f(x):=x^2", typed())
+        press("Plus", "1", "Enter")
+        waitFor { !model.running }
+        assertEquals("f(x):=x^2+1", model.document.definitions.single { it.name == "f" }.text)
+        assertEquals(before.size, model.document.plots.size)
+
+        // Changing one's mind.
+        compose.runOnUiThread { model.keypadOpen = false }
+        row("x^3+1").performClick()
+        press("Plus", "7")
+        compose.onNodeWithContentDescription("Stop editing x^3+1").performClick()
+        assertTrue(model.edited == null && model.isEmpty(Field.Graph))
+        assertEquals("x^3+1", model.document.plots[0].expr)
+        press("x", "Enter")
+        assertEquals("a new graph again", before.size + 1, model.document.plots.size)
+    }
+
     @Test
     fun otherCurves() {
         val model = start()

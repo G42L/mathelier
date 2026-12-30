@@ -218,6 +218,8 @@ class Core {
     @Throws(CoreException::class)
     fun addPlot(expr: String, surface: Boolean) =
         run { call("add_plot", "expr" to expr, "surface" to surface) }
+    fun editPlot(id: Long, expr: String, surface: Boolean) =
+        run { call("edit_plot", "id" to id, "expr" to expr, "surface" to surface) }
     fun preparePlot(id: Long): CasRequest = casRequest(call("prepare_plot", "id" to id))
     fun reducePlot(id: Long, setup: List<String>, result: String) =
         run { call("reduce_plot", "id" to id, "setup" to JSONArray(setup), "result" to JSONObject(result)) }

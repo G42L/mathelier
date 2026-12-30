@@ -772,3 +772,37 @@ fn changes_of_the_history() {
     let whole: serde_json::Value = serde_json::from_str(&s.call(r#"{"op":"snapshot"}"#)).unwrap();
     assert_eq!(whole["ok"]["history"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn graphs_can_be_corrected() {
+    let mut s = Session::default();
+    fn ask(s: &mut Session, request: serde_json::Value) -> serde_json::Value {
+        serde_json::from_str(&s.call(&request.to_string())).unwrap()
+    }
+    let plots = |s: &mut Session| ask(s, serde_json::json!({"op": "snapshot"}))["ok"]["plots"].clone();
+    // Every kind can be typed again as it is shown.
+    for text in ["x^2", "r=2*sin(t)", "cos(t),sin(t)", "x^2+y^2<=9", "y'=x-y", "u(n+1)=u(n)/2+1"] {
+        assert!(ask(&mut s, serde_json::json!({"op": "add_plot", "expr": text})).get("ok").is_some(), "{text}");
+    }
+    let before = plots(&mut s);
+    for p in before.as_array().unwrap() {
+        let request = serde_json::json!({"op": "edit_plot", "id": p["id"], "expr": p["expr"]});
+        assert!(ask(&mut s, request).get("ok").is_some(), "{p}");
+    }
+    assert_eq!(plots(&mut s), before);
+
+    let mut edit = |id: &serde_json::Value, expr: &str| ask(&mut s, serde_json::json!({"op": "edit_plot", "id": id, "expr": expr}));
+    assert!(edit(&before[0]["id"], "x^").get("ok").is_none());
+    assert!(edit(&before[0]["id"], "r=2*sin(t)").get("ok").is_none(), "twice the same");
+    assert!(edit(&before[0]["id"], "x^3").get("ok").is_some());
+    assert!(edit(&before[1]["id"], "x+1").get("ok").is_some());
+    let polar = before[2]["id"].clone();
+    ask(&mut s, serde_json::json!({"op": "set_range", "id": polar, "from": "0", "to": "pi"}));
+    ask(&mut s, serde_json::json!({"op": "edit_plot", "id": polar, "expr": "2cos(t),sin(t)"}));
+    let after = plots(&mut s);
+    let same = |i: usize, key: &str| after[i][key] == before[i][key];
+    assert!((0..6).all(|i| same(i, "id") && same(i, "color")));
+    assert_eq!(after[0]["expr"], "x^3");
+    assert_eq!(after[1]["kind"], before[0]["kind"], "another kind of curve");
+    assert_eq!(after[2]["range"], serde_json::json!(["0", "pi"]));
+}

@@ -977,7 +977,8 @@ impl Document {
     }
 
     /// Adds a curve `y = expr`, or a surface `z = expr`.
-    pub fn add_plot(&mut self, expr: &str, surface: bool) -> Result<u64, String> {
+    /// What was typed as a graph that isn't in the list yet.
+    fn read_plot(&self, expr: &str, surface: bool) -> Result<Plot, String> {
         let text = validate(expr).map_err(|e| message(&e))?;
         if units::has_units(text) {
             return Err(tr!("Graphs can't have units; divide by the unit first"));
@@ -998,6 +999,11 @@ impl Document {
             Err(CompileError::UnknownFunction(_)) if !surface => drop(curves::for_cas(kind, &plot.expr)?),
             _ => {}
         }
+        Ok(plot)
+    }
+
+    pub fn add_plot(&mut self, expr: &str, surface: bool) -> Result<u64, String> {
+        let plot = self.read_plot(expr, surface)?;
         if let Some(p) = self.plots.iter_mut().find(|p| p.fit.is_none() && p.surface == surface && p.expr == plot.expr) {
             p.visible = true;
             return Ok(p.id);
@@ -1009,6 +1015,24 @@ impl Document {
         let id = self.id();
         self.plots.push(Plot { id, color, ..plot });
         Ok(id)
+    }
+
+    /// Corrects a graph in its place. What belongs to it, such as the points of
+    /// its solutions, stays as long as it is the same kind of curve.
+    pub fn edit_plot(&mut self, id: u64, expr: &str, surface: bool) -> Result<(), String> {
+        let new = self.read_plot(expr, surface)?;
+        let old = self.plot(id)?.clone();
+        if self.plots.iter().any(|p| p.id != id && p.fit.is_none() && p.surface == surface && p.expr == new.expr) {
+            return Err(tr!("This graph is already in the list"));
+        }
+        let changed = if new.kind == old.kind && new.surface == old.surface {
+            let web = old.web && Rule::read(&new.expr).is_ok_and(|r| r.has_web());
+            Plot { expr: new.expr, reduced: None, fit: None, visible: true, web, ..old }
+        } else {
+            Plot { id, color: old.color, ..new }
+        };
+        *self.plots.iter_mut().find(|p| p.id == id).expect("found above") = changed;
+        Ok(())
     }
 
     fn plot(&self, id: u64) -> Result<&Plot, String> {

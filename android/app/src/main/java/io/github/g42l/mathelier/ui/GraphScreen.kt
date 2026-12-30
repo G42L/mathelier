@@ -1,6 +1,9 @@
 package io.github.g42l.mathelier.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -113,13 +118,37 @@ private fun Entry(model: AppViewModel, field: Field, typing: Boolean) {
     model.graphError?.let {
         Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
     }
-    if (!model.solid && (typing || model.textMode)) CurveKinds(model)
+    val edited = model.edited
+    // Back leaves the keypad first.
+    BackHandler(enabled = edited != null && !typing, onBack = model::stopEditing)
+    Row(
+        Modifier.padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (edited != null) EditedPlot(edited, model)
+        if (!model.solid && (typing || model.textMode)) CurveKinds(model)
+    }
     InputBar(
         model,
         field,
         label = if (model.solid) "z =" else model.curveKind.label,
-        action = tr("Plot"),
-        icon = if (model.solid) MathelierIcons.Cube else MathelierIcons.Plot,
+        action = if (edited != null) tr("Change the graph") else tr("Plot"),
+        icon = if (edited != null) MathelierIcons.Check else if (model.solid) MathelierIcons.Cube else MathelierIcons.Plot,
+    )
+}
+
+/** Shows whose formula is below. A tap leaves the graph as it is. */
+@Composable
+private fun EditedPlot(plot: Plot, model: AppViewModel) {
+    val name = tr("Stop editing {0}", plot.expr)
+    InputChip(
+        selected = true,
+        onClick = model::stopEditing,
+        label = { Text(tr("Edit")) },
+        modifier = Modifier.semantics { contentDescription = name },
+        leadingIcon = { Box(Modifier.size(14.dp).background(curveColor(plot.color), CircleShape)) },
+        trailingIcon = { SmallIcon(MathelierIcons.Close, null) },
     )
 }
 
@@ -137,7 +166,7 @@ private val CurveKind.label
 @Composable
 private fun CurveKinds(model: AppViewModel) {
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((kind, text) in listOf(
@@ -439,6 +468,8 @@ private fun ScatterRow(scatter: Scatter, model: AppViewModel) {
     }
 }
 
+/** Tap the formula to correct it, hold it to copy it, as in the calculator. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlotRow(plot: Plot, model: AppViewModel) {
     Row(
@@ -450,7 +481,17 @@ private fun PlotRow(plot: Plot, model: AppViewModel) {
             MathText(
                 model.formula(plot.shown),
                 plot.shown,
-                Modifier.horizontalScroll(rememberScrollState()),
+                Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .combinedClickable(
+                        onClickLabel = tr("Edit"),
+                        onLongClickLabel = tr("Copy"),
+                        onLongClick = { model.copy(plot.expr) },
+                        onClick = { model.editPlot(plot) },
+                    )
+                    // Short formulas are hard to hit.
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .wrapContentHeight(),
                 fontSize = 18.sp,
             )
             Range(plot, model)
