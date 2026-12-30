@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,13 +55,17 @@ import io.github.g42l.mathelier.math.MathText
 fun CalculatorScreen(model: AppViewModel) {
     val history = model.document.history
     val list = rememberLazyListState()
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
     if (confirming) {
         ClearHistoryDialog(onDismiss = { confirming = false }, onConfirm = model::clearHistory)
     }
+    // Remembered, so that the list stays where it was after a restart.
+    var seen by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(history.size, model.keypadOpen) {
+        val now = "${history.size} ${model.keypadOpen}"
         // One more than the entries: the first item is the "Clear" button.
-        if (history.isNotEmpty()) list.animateScrollToItem(history.size)
+        if (now != seen && history.isNotEmpty()) list.animateScrollToItem(history.size)
+        seen = now
     }
 
     model.steps?.let {

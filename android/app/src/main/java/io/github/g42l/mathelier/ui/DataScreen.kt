@@ -33,9 +33,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
@@ -73,22 +77,12 @@ fun DataScreen(model: AppViewModel) {
         Centered { FinanceScreen(model) }
         return
     }
-    if (LocalSpace.current.wide) {
-        Beside(
-            side = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TableTools(model)
-                    TableEntry(model)
-                }
-            },
-        ) { Grid(model, Modifier.weight(1f)) }
-    } else {
-        Column(Modifier.fillMaxSize()) {
-            TableTools(model)
-            Grid(model, Modifier.weight(1f))
-            TableEntry(model)
-        }
-    }
+    Parts(
+        top = { TableTools(model) },
+        work = { Grid(model, Modifier.fillMaxSize()) },
+        below = { Column(Modifier.verticalScroll(rememberScrollState())) { TableEntry(model) } },
+        belowAtSide = true,
+    )
 }
 
 @Composable
@@ -282,10 +276,14 @@ private fun CellEntry(model: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // With a real keyboard, a chosen cell can be typed into at once.
+            val keyboard = hasKeyboard()
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(at, keyboard) { if (keyboard) focus.requestFocus() }
             OutlinedTextField(
                 value = model.cellText,
                 onValueChange = { model.cellText = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { model.cellKey(it.nativeKeyEvent) },
                 label = { Text(at.name) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
@@ -313,8 +311,8 @@ private fun CellEntry(model: AppViewModel) {
 private fun ColumnPanel(index: Int, model: AppViewModel) {
     BackHandler { model.editColumn(null) }
     val column = model.table.getOrNull(index)
-    var name by remember(index) { mutableStateOf(column?.name.orEmpty()) }
-    var formula by remember(index) { mutableStateOf(column?.formula.orEmpty()) }
+    var name by rememberSaveable(index) { mutableStateOf(column?.name.orEmpty()) }
+    var formula by rememberSaveable(index) { mutableStateOf(column?.formula.orEmpty()) }
     val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

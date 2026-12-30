@@ -8,6 +8,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -22,10 +23,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -46,7 +51,13 @@ fun MathField(
     onEdit: (Edit) -> Unit,
     onActivate: () -> Unit,
     modifier: Modifier = Modifier,
+    /** For a real keyboard. Returns whether the key was understood. */
+    onKey: (android.view.KeyEvent) -> Boolean = { false },
+    /** Takes the keys right away, without a tap. */
+    ready: Boolean = false,
 ) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(ready) { if (ready) focus.requestFocus() }
     val ink = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
     val block = rememberMathBlock(editor.row, 24.sp, ink)
@@ -99,6 +110,9 @@ fun MathField(
                 RoundedCornerShape(12.dp),
             )
             .heightIn(min = 60.dp, max = 180.dp)
+            .focusRequester(focus)
+            .onKeyEvent { onKey(it.nativeKeyEvent) }
+            .focusable()
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 onClick(label = tr("Edit")) {
@@ -108,6 +122,7 @@ fun MathField(
             }
             .pointerInput(Unit) {
                 detectTapGestures { at ->
+                    focus.requestFocus()
                     onActivate()
                     val b = current
                     val free = (size.height - b.height) / 2

@@ -1,6 +1,7 @@
 package io.github.g42l.mathelier.ui
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.tr
 
@@ -62,6 +65,9 @@ class MainActivity : ComponentActivity() {
             App(model)
         }
     }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        model.strayKey(event) || super.onKeyDown(keyCode, event)
 
     override fun onStop() {
         super.onStop()
@@ -102,15 +108,23 @@ fun App(model: AppViewModel) {
 
 @Composable
 private fun Screens(model: AppViewModel) {
-    if (LocalSpace.current.wide) {
-        Row {
+    val wide = LocalSpace.current.wide
+    val names: @Composable () -> Unit = {
+        if (wide) Row {
             Rail(model)
             VerticalDivider()
-            Box(Modifier.weight(1f)) { CurrentScreen(model) }
+        } else Tabs(model)
+    }
+    // One layout for both, so that the screen stays when a phone unfolds.
+    Layout(listOf(names, { CurrentScreen(model) }), Modifier.fillMaxSize()) { (bar, screen), space ->
+        val (width, height) = space.maxWidth to space.maxHeight
+        val b = bar.first().measure(if (wide) Constraints.fixedHeight(height) else Constraints(width, width, 0, height))
+        val (x, y) = if (wide) b.width to 0 else 0 to b.height
+        val s = screen.map { it.measure(Constraints.fixed((width - x).coerceAtLeast(0), (height - y).coerceAtLeast(0))) }
+        layout(width, height) {
+            b.place(0, 0)
+            s.forEach { it.place(x, y) }
         }
-    } else {
-        Tabs(model)
-        CurrentScreen(model)
     }
 }
 

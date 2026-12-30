@@ -164,15 +164,17 @@ fun Keypad(
     matrix: Pair<Int, Int>? = null,
     /** Keys on the first page, by name, that have to make room for others. */
     replaced: Map<String, String> = emptyMap(),
+    /** Whether the size of a new matrix is being chosen. */
+    picking: Boolean = false,
+    onPicking: (Boolean) -> Unit = {},
 ) {
     var shift by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
     val plain = MaterialTheme.colorScheme.surfaceVariant
     val strong = MaterialTheme.colorScheme.primaryContainer
 
     if (picking) {
-        SizePicker(onDismiss = { picking = false }) { rows, columns ->
-            picking = false
+        SizePicker(onDismiss = { onPicking(false) }) { rows, columns ->
+            onPicking(false)
             onEdit(Edit.matrix(rows, columns))
         }
     }
@@ -223,7 +225,7 @@ fun Keypad(
                     for ((rows, columns) in listOf(2 to 2, 3 to 3, 2 to 1, 3 to 1)) {
                         TextKey("$rows×$columns", tr("Matrix, {0} by {1}", rows, columns), plain) { onEdit(Edit.matrix(rows, columns)) }
                     }
-                    TextKey("m×n", tr("Matrix of any size"), plain) { picking = true }
+                    TextKey("m×n", tr("Matrix of any size"), plain) { onPicking(true) }
                 }
                 MatrixKeys.forEach { keys -> KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } } }
             }

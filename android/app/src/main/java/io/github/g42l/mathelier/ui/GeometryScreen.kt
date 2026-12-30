@@ -78,20 +78,17 @@ private val GeometryTool.icon: ImageVector
 
 @Composable
 fun GeometryScreen(model: AppViewModel) {
-    if (LocalSpace.current.wide) {
-        Beside(side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, 3) } }, sideWidth = 176.dp) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+    val wide = LocalSpace.current.wide
+    Parts(
+        work = {
+            Column(Modifier.fillMaxSize()) {
                 Drawing(model, Modifier.weight(1f))
                 Hint(model)
             }
-        }
-    } else {
-        Column(Modifier.fillMaxSize()) {
-            Drawing(model, Modifier.weight(1f))
-            Hint(model)
-            ToolGrid(model, 7)
-        }
-    }
+        },
+        side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, if (wide) 3 else 7) } },
+        sideWidth = 176.dp,
+    )
 }
 
 @Composable
@@ -200,6 +197,11 @@ private fun GeometryCanvas(model: AppViewModel) {
                 contentDescription =
                     if (geometry.objects.isEmpty()) tr("Empty drawing")
                     else tr("Drawing: {0}", geometry.objects.joinToString { it.text })
+            }
+            .wheelZoom(model) { at, zoom ->
+                val size = model.geometrySize
+                val map = Mapping(model.geometry.view, size.width.toFloat(), size.height.toFloat())
+                model.changeGeometryView(transformed(map, at, Offset.Zero, zoom))
             }
             .geometryGestures(model),
     ) {

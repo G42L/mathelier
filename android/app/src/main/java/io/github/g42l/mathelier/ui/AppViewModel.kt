@@ -1,5 +1,8 @@
 package io.github.g42l.mathelier.ui
 
+import android.view.KeyEvent
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -33,6 +36,7 @@ import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Inference
 import io.github.g42l.mathelier.core.Language
 import io.github.g42l.mathelier.core.Located
+import io.github.g42l.mathelier.core.MAX_COLUMNS
 import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Model
@@ -206,6 +210,8 @@ class AppViewModel @JvmOverloads constructor(
     var cellText by mutableStateOf("")
     var tableError by mutableStateOf<String?>(null)
         private set
+    /** Whether the keypad asks for the size of a matrix. */
+    var pickingSize by mutableStateOf(false)
     var showStatistics by mutableStateOf(false)
     var showFinance by mutableStateOf(false)
     /** The solved equation on the screen, if any. */
@@ -239,6 +245,29 @@ class AppViewModel @JvmOverloads constructor(
         editors[field] = core.edit(field, action)
         inputError = null
         graphError = null
+    }
+
+    private val keys = mutableMapOf<Field, FormulaKeys>()
+
+    /** A key of a real keyboard. Returns whether it was for the formula. */
+    fun key(field: Field, event: KeyEvent): Boolean =
+        keys.getOrPut(field) { FormulaKeys({ editor(field) }, { press(field, it) }, clipboard) }
+            .press(event, onEnter = { enter(field) }, onHide = { keypadOpen = false })
+
+    /** The same when nothing on the screen wanted the key. */
+    fun strayKey(event: KeyEvent): Boolean {
+        val typing = !textMode && !showSettings && steps == null && event.keyCode != KeyEvent.KEYCODE_ESCAPE
+        return when (tab) {
+            Screen.Calculator -> typing && key(Field.Calculator, event)
+            Screen.Graphs -> typing && key(if (solid) Field.Surface else Field.Graph, event)
+            else -> false
+        }
+    }
+
+    private val clipboard = object : FormulaKeys.Clipboard {
+        private val system get() = getApplication<Application>().getSystemService(ClipboardManager::class.java)
+        override fun copy(text: String) = system.setPrimaryClip(ClipData.newPlainText(null, text))
+        override fun paste() = system.primaryClip?.getItemAt(0)?.coerceToText(getApplication())?.toString()
     }
 
     /** The text of the formula, or null after showing what is missing. */
@@ -780,6 +809,22 @@ class AppViewModel @JvmOverloads constructor(
         if (!storeCell()) return
         selected = selected.copy(row = (selected.row + 1).coerceAtMost(MAX_ROWS - 1))
         cellText = typed(selected)
+    }
+
+    /** Keys that go to another cell. */
+    fun cellKey(event: KeyEvent): Boolean {
+        val (column, row) = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> 0 to -1
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> 0 to 1
+            KeyEvent.KEYCODE_TAB -> (if (event.isShiftPressed) -1 else 1) to 0
+            else -> return false
+        }
+        // The release of the key belongs to it.
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        if (!storeCell()) return true
+        selected = At((selected.column + column).coerceIn(0, MAX_COLUMNS - 1), (selected.row + row).coerceIn(0, MAX_ROWS - 1))
+        cellText = typed(selected)
+        return true
     }
 
     fun paste(text: String) {

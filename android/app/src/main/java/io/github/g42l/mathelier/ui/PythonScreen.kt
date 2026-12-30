@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,37 +82,37 @@ fun PythonScreen(model: AppViewModel) {
     var editing by remember { mutableStateOf(false) }
     val wide = LocalSpace.current.wide
     val console: @Composable () -> Unit = { ConsolePanel(model, Modifier.fillMaxSize()) }
-    Beside(side = if (wide && model.showConsole) console else null) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            ScriptTools(model, onRun = {
-                focus.clearFocus()
-                model.runScript()
-            })
-            model.scriptError?.let {
-                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
+    Parts(
+        work = {
+            Column(Modifier.fillMaxSize()) {
+                ScriptTools(model, onRun = {
+                    focus.clearFocus()
+                    model.runScript()
+                })
+                model.scriptError?.let {
+                    Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
+                }
+                Editor(
+                    model,
+                    Modifier.weight(1f).onFocusChanged {
+                        editing = it.hasFocus
+                        // Both don't fit next to the keyboard.
+                        if (it.hasFocus && !wide) model.showConsole = false
+                    },
+                )
             }
-            Editor(
-                model,
-                Modifier.weight(1f).onFocusChanged {
-                    editing = it.hasFocus
-                    // Both don't fit next to the keyboard.
-                    if (it.hasFocus && !wide) model.showConsole = false
-                },
-            )
-            if (editing) {
-                CodeKeys(model)
-            } else if (model.showConsole && !wide) {
-                ConsolePanel(model, Modifier.weight(1.2f))
-            }
-        }
-    }
+        },
+        side = if (model.showConsole && (wide || !editing)) console else null,
+        sideShare = 0.5f,
+        below = { if (editing) CodeKeys(model) },
+    )
 }
 
 @Composable
 private fun ScriptTools(model: AppViewModel, onRun: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf(false) }
+    var menu by rememberSaveable { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
     val name = model.scriptName
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val typed = naming

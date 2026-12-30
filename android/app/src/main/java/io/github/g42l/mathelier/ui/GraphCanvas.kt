@@ -93,7 +93,10 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                     else tr("Graph of {0}", (plots.map { it.expr } + scatters.map { it.title }).joinToString())
             },
     ) {
-        Canvas(Modifier.fillMaxSize().graphGestures(model, keypadFolder(model))) {
+        val wheel = Modifier.wheelZoom(model) { at, zoom ->
+            model.changeView(transformed(Mapping(model.view, size.width.toFloat(), size.height.toFloat()), at, Offset.Zero, zoom))
+        }
+        Canvas(Modifier.fillMaxSize().then(wheel).graphGestures(model, keypadFolder(model))) {
             val map = Mapping(view, this.size.width, this.size.height)
             drawAxes(map, measurer, labelStyle, grid, axis)
             for (plot in plots) {

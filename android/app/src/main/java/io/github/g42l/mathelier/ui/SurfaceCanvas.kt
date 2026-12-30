@@ -120,7 +120,8 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                     else tr("3D graph of {0}", surfaces.joinToString { it.expr })
             },
     ) {
-        Canvas(Modifier.fillMaxSize().surfaceGestures(model, keypadFolder(model))) {
+        val wheel = Modifier.wheelZoom(model) { _, zoom -> model.changeView3(moved(model.view3, Offset.Zero, zoom, size.width)) }
+        Canvas(Modifier.fillMaxSize().then(wheel).surfaceGestures(model, keypadFolder(model))) {
             val shown = frame ?: return@Canvas
             drawImage(shown.image, dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()))
             for (label in shown.labels) {

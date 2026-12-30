@@ -34,6 +34,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
@@ -58,22 +60,16 @@ import kotlin.math.abs
 fun GraphScreen(model: AppViewModel) {
     val typing = model.keypadOpen && !model.textMode
     val field = if (model.solid) Field.Surface else Field.Graph
-    if (LocalSpace.current.wide) {
-        // Only the side changes, so the graph stays as it is.
-        Beside(side = { if (typing) FieldKeypad(model, field) else Lists(model, Modifier.fillMaxSize()) }) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Plane(model, Modifier.weight(1f))
-                Entry(model, field, typing)
-            }
-        }
-    } else {
-        Column(Modifier.fillMaxSize()) {
-            Plane(model, Modifier.weight(1f))
-            // The keypad takes the place of the lists.
-            if (!typing) Lists(model, Modifier)
-            Entry(model, field, typing)
-        }
-    }
+    val wide = LocalSpace.current.wide
+    val keypad: @Composable () -> Unit = { FieldKeypad(model, field) }
+    val lists: @Composable () -> Unit = { Lists(model, if (wide) Modifier.fillMaxSize() else Modifier) }
+    Parts(
+        work = { Plane(model, Modifier.fillMaxSize()) },
+        // The keypad takes the place of the lists. Upright, it is part of the
+        // entry.
+        side = if (!typing) lists else if (wide) keypad else null,
+        below = { Column { Entry(model, field, typing) } },
+    )
 }
 
 @Composable
@@ -172,7 +168,7 @@ private fun CurveKinds(model: AppViewModel) {
 @Composable
 private fun Range(plot: Plot, model: AppViewModel) {
     val (from, to) = plot.range ?: return
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     val nice = { text: String -> text.replace("*", "").replace("pi", "π") }
     TextButton(onClick = { editing = true }) { Text("${nice(from)} ≤ t ≤ ${nice(to)}") }
     if (editing) {
@@ -189,7 +185,7 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
     if (plot.starts.isEmpty()) {
         Text(tr("Tap the graph for a solution through that point"), style = MaterialTheme.typography.bodySmall)
     }
-    var edited by remember { mutableStateOf<Int?>(null) }
+    var edited by rememberSaveable { mutableStateOf<Int?>(null) }
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -221,8 +217,8 @@ private fun Solutions(plot: Plot, model: AppViewModel) {
 @Composable
 private fun SequenceTools(plot: Plot, model: AppViewModel) {
     val sequence = plot.sequence ?: return
-    var editing by remember { mutableStateOf(false) }
-    var table by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var table by rememberSaveable { mutableStateOf(false) }
     val names = sequence.first.indices.map { "u(${sequence.begin + it})" }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AssistChip(
@@ -289,8 +285,10 @@ private fun Values(
     onClose: () -> Unit,
     onDone: (List<String>) -> String?,
 ) {
-    val typed = remember { fields.map { it.second }.toMutableStateList() }
-    var error by remember { mutableStateOf<String?>(null) }
+    val typed = rememberSaveable(saver = listSaver({ it.toList() }, { it.toMutableStateList() })) {
+        fields.map { it.second }.toMutableStateList()
+    }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(title) },

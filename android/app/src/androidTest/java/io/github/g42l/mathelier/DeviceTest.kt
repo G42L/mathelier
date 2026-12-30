@@ -1,12 +1,15 @@
 package io.github.g42l.mathelier
 
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +24,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.g42l.mathelier.cas.CasClient
+import io.github.g42l.mathelier.core.Edit
+import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.ui.AppViewModel
@@ -158,6 +163,67 @@ class DeviceTest {
         calculate("read(\"${secret.path}\")")
         assertFalse("${last()}", last().toString().contains("12345"))
         secret.delete()
+    }
+
+    /** Real key events, as from a connected keyboard. */
+    @Test
+    fun aRealKeyboardTypesFormulas() {
+        val device = InstrumentationRegistry.getInstrumentation()
+        onMain { model.press(Field.Calculator, Edit.Clear) }
+        compose.onNodeWithContentDescription("Expression").performClick()
+        device.sendStringSync("1/2")
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+        device.sendStringSync("+x^2")
+        compose.waitForIdle()
+        assertEquals("1/2+x^2", onMain { model.editor(Field.Calculator).text })
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
+        device.sendStringSync("3")
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_MOVE_HOME)
+        device.sendStringSync("5+")
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+        compose.waitUntil(30_000) { onMain { !model.running && model.document.history.isNotEmpty() } }
+        assertEquals("5+1/2+x^3", onMain { model.document.history.last().input })
+
+        // In the table, arrows and Enter go to other cells.
+        onMain { model.openScreen(Screen.Data) }
+        compose.onNodeWithContentDescription("A1 ").performClick()
+        compose.onNode(hasSetTextAction()).performClick()
+        device.sendStringSync("12")
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+        device.sendStringSync("7")
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        device.sendStringSync("3")
+        device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+        compose.waitForIdle()
+        assertEquals(listOf(listOf("12", "7"), listOf("", "3")), onMain { model.table.map { c -> c.cells.map { it.typed } } })
+        assertEquals("B1", onMain { model.selected.name })
+    }
+
+    /** A new size as when a phone unfolds, without starting again. */
+    @Test
+    fun unfoldingKeepsTheApp() {
+        fun shell(command: String) = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command).use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+        val before = compose.activity
+        for (n in 1..3) calculate("$n+1/2")
+        compose.onNodeWithContentDescription("Clear history").performScrollTo().performClick()
+        compose.onNodeWithText("Clear the history?").assertExists()
+        try {
+            for (size in listOf("1800x1800", "1080x1800", "1800x1350")) {
+                shell("wm size $size")
+                compose.waitUntil(20_000) {
+                    onMain { before.window.decorView.run { size == "${width}x$height" } }
+                }
+                compose.waitForIdle()
+                compose.onNodeWithText("Clear the history?").assertExists()
+                assertTrue("the same activity", !before.isDestroyed)
+            }
+            compose.onNodeWithText("Cancel").performClick()
+            screenshot("device-unfolded")
+        } finally {
+            shell("wm size reset")
+            Thread.sleep(2_000)
+        }
     }
 
     @Test

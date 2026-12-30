@@ -10,8 +10,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Mathelier">
 
+        <!-- Folding, resizing or connecting a keyboard doesn't restart the app:
+             its layout follows by itself. -->
         <activity
             android:name=".ui.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

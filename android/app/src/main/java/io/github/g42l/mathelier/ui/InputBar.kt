@@ -50,6 +50,8 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
                     onEdit = { model.press(field, it) },
                     onActivate = { model.keypadOpen = true },
                     modifier = Modifier.weight(1f),
+                    onKey = { model.key(field, it) },
+                    ready = hasKeyboard(),
                 )
             }
             if (model.running) {
@@ -88,6 +90,8 @@ fun FieldKeypad(model: AppViewModel, field: Field) {
                 onText = { model.changeTextMode(true) },
                 onHide = { model.keypadOpen = false },
                 matrix = matrix,
+                picking = model.pickingSize,
+                onPicking = { model.pickingSize = it },
                 replaced = when {
                     field == Field.Surface -> mapOf("Define" to "y")
                     field != Field.Graph -> emptyMap()

@@ -7,13 +7,22 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,6 +58,7 @@ import io.github.g42l.mathelier.python.events
 import io.github.g42l.mathelier.ui.App
 import io.github.g42l.mathelier.ui.AppViewModel
 import io.github.g42l.mathelier.ui.FeatureKind
+import io.github.g42l.mathelier.ui.FormulaKeys
 import io.github.g42l.mathelier.ui.Look
 import io.github.g42l.mathelier.ui.Output
 import io.github.g42l.mathelier.ui.Screen
@@ -366,6 +376,141 @@ class AppTest {
     @Test
     @Config(sdk = [36], qualifiers = "w640dp-h360dp-xhdpi")
     fun smallPhoneOnItsSide() = wideScreens("small")
+
+    /** The app in a window that changes its size, as when a phone unfolds. */
+    private fun startFolded(): Pair<AppViewModel, (Boolean) -> Unit> {
+        val model = AppViewModel(ApplicationProvider.getApplicationContext<Application>(), DirectCas())
+        var open by mutableStateOf(false)
+        compose.setContent {
+            Box(if (open) Modifier.requiredSize(840.dp, 840.dp) else Modifier.requiredSize(400.dp, 640.dp)) { App(model) }
+        }
+        return model to { value ->
+            compose.runOnUiThread { open = value }
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w840dp-h840dp-mdpi")
+    fun foldingKeepsEverything() {
+        val (model, unfold) = startFolded()
+        for (n in 1..12) model.enter("$n+1/2")
+        press("x", "Fraction", "2")
+        compose.runOnUiThread { model.keypadOpen = false }
+        compose.waitForIdle()
+        // Scrolled up, with something half typed.
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasContentDescription("12+1/2"))).performScrollToIndex(1)
+        compose.onNodeWithContentDescription("1+1/2").assertIsDisplayed()
+        for (open in listOf(true, false, true)) {
+            unfold(open)
+            compose.onNodeWithContentDescription("1+1/2").assertIsDisplayed()
+            assertEquals("x/2", model.editor(Field.Calculator).text)
+        }
+        unfold(false)
+
+        // A question stays open.
+        press("Clear history")
+        unfold(true)
+        compose.onNodeWithText("Clear the history?").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+
+        press("Data")
+        press("Finance")
+        compose.onNodeWithText("Cash flows").performScrollTo().performClick()
+        unfold(false)
+        compose.onNodeWithText("Type some numbers in the table first.").assertExists()
+        press("Back to the table")
+        press("Column A")
+        compose.onNode(hasText("Name") and hasSetTextAction()).performTextInput("weight")
+        for (open in listOf(true, false)) {
+            unfold(open)
+            compose.onNode(hasText("weight") and hasSetTextAction()).assertExists()
+        }
+
+        press("Python")
+        compose.runOnUiThread { model.changeCode(TextFieldValue((1..80).joinToString("\n") { "print($it)" })) }
+        press("Script ${model.scriptName}")
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithContentDescription("Name of the script").performTextReplacement("fold")
+        unfold(true)
+        compose.onNodeWithText("fold").assertExists()
+
+        press("Settings")
+        compose.onNodeWithText("Licences").performScrollTo().performClick()
+        unfold(false)
+        compose.onNodeWithText("Licences").assertIsDisplayed()
+    }
+
+    private fun foldable(name: String) {
+        val model = start()
+        model.enter("solve(x^2-2x-1=0,x)")
+        model.enter("diff(sqrt(x)/(x+1),x)")
+        model.enter("integrate(x*e^x,x)")
+        screenshot("$name-calculator")
+        compose.runOnUiThread { model.showSteps(model.document.history.last().id) }
+        waitFor { model.steps != null }
+        screenshot("$name-steps")
+        press("Graphs")
+        compose.runOnUiThread {
+            model.keypadOpen = false
+            model.setVariable("a", 3.0)
+            model.addPlot("a*sin(x)")
+            model.addPlot("x^2/9-3")
+            model.toggleFeatures(FeatureKind.Intersections)
+        }
+        screenshot("$name-graphs")
+        press("Geometry")
+        screenshot("$name-geometry")
+        press("Data")
+        compose.runOnUiThread { model.paste("1\t2.1\n2\t3.9\n3\t6.2\n4\t8.1") }
+        screenshot("$name-table")
+        press("Finance")
+        screenshot("$name-finance")
+        press("Python")
+        screenshot("$name-python")
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w840dp-h840dp-xhdpi")
+    fun unfoldedSquare() = foldable("fold-square")
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w880dp-h660dp-xhdpi")
+    fun unfoldedWide() = foldable("fold-wide")
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w400dp-h640dp-xxhdpi")
+    fun folded() = foldable("fold-outer")
+
+    /** Types characters like a real keyboard would send them. */
+    private fun AppViewModel.typed(text: String): String {
+        press(Field.Calculator, Edit.Clear)
+        val keys = FormulaKeys({ editor(Field.Calculator) }, { press(Field.Calculator, it) }, object : FormulaKeys.Clipboard {
+            override fun copy(text: String) = Unit
+            override fun paste() = null
+        })
+        for (c in text) keys.type(c)
+        return editor(Field.Calculator).text
+    }
+
+    @Test
+    fun formulasFromAKeyboard() {
+        val model = start()
+        for ((keys, text) in listOf(
+            "2*x+1" to "2*x+1",
+            "x^2 +1" to "x^2+1",
+            "1/2 +x" to "1/2+x",
+            "sin(x)/x" to "sin(x)/x",
+            "f(x):=x^2" to "f(x):=x^2",
+            "a:3" to "a:=3",
+            "x<=2" to "x<=2",
+            "x>=2" to "x>=2",
+            "solve(2x+3=7,x)" to "solve(2x+3=7,x)",
+            "sqrt(x)-1.5" to "sqrt(x)-1.5",
+            "x²" to "x^2",
+            "é" to "",
+        )) assertEquals(keys, text, compose.runOnUiThread<String> { model.typed(keys) })
+    }
 
     @Test
     @Config(sdk = [36], qualifiers = "w800dp-h1280dp-mdpi")
