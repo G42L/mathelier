@@ -46,8 +46,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.tr
@@ -159,10 +161,19 @@ private fun Rail(model: AppViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 SmallIcon(tab.icon, null)
-                FittingText(tab.label, 11.sp, LocalContentColor.current, Modifier.fillMaxWidth().padding(horizontal = 2.dp), FontWeight.Medium)
+                TabName(tab.label)
             }
         }
         IconAction(MathelierIcons.Settings, tr("Settings"), onClick = { model.showSettings = true })
+    }
+}
+
+/** Five names side by side can't grow much, but then all of them alike. */
+@Composable
+private fun TabName(name: String) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.05f))) {
+        FittingText(name, 11.sp, LocalContentColor.current, Modifier.fillMaxWidth().padding(horizontal = 1.dp), FontWeight.Medium)
     }
 }
 
@@ -179,7 +190,7 @@ private fun Tabs(model: AppViewModel) {
                     // Five names side by side only fit in small print.
                     Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SmallIcon(tab.icon, null)
-                        FittingText(tab.label, 11.sp, LocalContentColor.current, Modifier.fillMaxWidth().padding(horizontal = 2.dp), FontWeight.Medium)
+                        TabName(tab.label)
                     }
                 }
             }
