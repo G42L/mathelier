@@ -221,8 +221,9 @@ class DeviceTest {
         compose.onNodeWithText("Table of values").assertExists()
         compose.onNodeWithText("From").performTextReplacement("-1")
         compose.onNodeWithText("Step").performTextReplacement("0.5")
-        compose.onNodeWithText("0.25").assertExists()
-        compose.onNodeWithText("–").assertExists()
+        fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
+        assertTrue("the squares of -0.5 and 0.5", count("0.25") >= 2)
+        assertEquals("1/0", 1, count("–"))
         compose.onNodeWithText("Step").performTextReplacement("0")
         compose.onNodeWithText("The step can't be 0").assertExists()
         compose.onNodeWithText("Close").performClick()

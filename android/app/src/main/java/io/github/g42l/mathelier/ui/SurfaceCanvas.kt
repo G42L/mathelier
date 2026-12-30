@@ -144,7 +144,7 @@ fun SurfaceCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             Text(
                 it.label,
                 Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.BottomStart)
                     .padding(12.dp)
                     .background(scheme.surfaceVariant, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
