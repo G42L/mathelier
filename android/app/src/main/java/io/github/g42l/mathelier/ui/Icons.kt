@@ -43,6 +43,7 @@ object MathelierIcons {
         ).build()
 
     val Undo = icon("Undo", "M8 4.5L4 8.5L8 12.5M4 8.5H14A5.5 5.5 0 0 1 14 19.5H8")
+    val Redo = icon("Redo", "M16 4.5L20 8.5L16 12.5M20 8.5H10A5.5 5.5 0 0 0 10 19.5H16")
     val Copy = icon("Copy", "M9 9H19V20H9ZM15 9V4H5V15H9")
     val Cut = icon("Cut", "M8.2 15.8L18 4M15.8 15.8L6 4M8.5 18A2.5 2.5 0 1 1 3.5 18A2.5 2.5 0 1 1 8.5 18M20.5 18A2.5 2.5 0 1 1 15.5 18A2.5 2.5 0 1 1 20.5 18")
     val Paste = icon("Paste", "M9 5H6V20H18V5H15M9 3.5H15V7H9ZM9.5 11.5H14.5M9.5 15.5H14.5")

@@ -101,7 +101,8 @@ private fun Drawing(model: AppViewModel, modifier: Modifier) {
                 .padding(8.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
         ) {
-            IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoGeometry)
+            IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoGeometry, enabled = model.geometry.canUndo)
+            IconAction(MathelierIcons.Redo, tr("Redo"), onClick = model::redoGeometry, enabled = model.geometry.canRedo)
             IconAction(
                 MathelierIcons.Recenter,
                 tr("Reset view"),

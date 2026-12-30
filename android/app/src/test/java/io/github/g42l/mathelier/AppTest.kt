@@ -672,7 +672,7 @@ class AppTest {
         compose.onNodeWithText("Copy").assertIsNotEnabled()
         screenshot("paste")
         compose.onNodeWithText("Paste").performClick()
-        assertEquals("2*(x-1)^2/3", formula())
+        assertEquals("(2*(x-1)^2)/3", formula())
         // Where the cursor is, not instead of what is there.
         press("Plus", "1")
         hold()
@@ -1415,8 +1415,13 @@ class AppTest {
 
         compose.onNodeWithContentDescription("Clear all").performClick()
         assertTrue(model.geometry.objects.isEmpty())
+        compose.onNodeWithContentDescription("Redo").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Undo").performClick()
         assertTrue("90°" in texts())
+        compose.onNodeWithContentDescription("Redo").performClick()
+        assertTrue(model.geometry.objects.isEmpty())
+        compose.onNodeWithContentDescription("Undo").performClick()
+        screenshot("geometry-redo")
     }
 
     private fun AppViewModel.printed() =

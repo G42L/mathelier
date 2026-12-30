@@ -36,7 +36,13 @@ data class Drawn(
     val chosen: Boolean,
 )
 
-data class Geometry(val objects: List<Drawn>, val hint: String, val view: GraphView)
+data class Geometry(
+    val objects: List<Drawn>,
+    val hint: String,
+    val view: GraphView,
+    val canUndo: Boolean,
+    val canRedo: Boolean,
+)
 
 /** A finger's position in the plane, how far off it may be, and the grid. */
 data class Touch(val x: Double, val y: Double, val reach: Double, val grid: Double)

@@ -631,11 +631,14 @@ pub struct Workshop {
     pub tool: Tool,
     chosen: Vec<Id>,
     undo: Vec<Vec<Object>>,
+    redo: Vec<Vec<Object>>,
+    /// How it was when something was grabbed that hasn't moved yet.
+    grabbed: Option<Vec<Object>>,
 }
 
 impl Default for Workshop {
     fn default() -> Self {
-        Self { tool: Tool::Move, chosen: Vec::new(), undo: Vec::new() }
+        Self { tool: Tool::Move, chosen: Vec::new(), undo: Vec::new(), redo: Vec::new(), grabbed: None }
     }
 }
 
@@ -677,6 +680,7 @@ impl Workshop {
     }
 
     fn remember(&mut self, before: Vec<Object>) {
+        self.redo.clear();
         self.undo.push(before);
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
@@ -685,9 +689,27 @@ impl Workshop {
 
     pub fn undo(&mut self, g: &mut Geometry) {
         self.chosen.clear();
+        self.grabbed = None;
         if let Some(before) = self.undo.pop() {
-            g.objects = before;
+            self.redo.push(std::mem::replace(&mut g.objects, before));
         }
+    }
+
+    /// Brings back what `undo` took away, until something else changes.
+    pub fn redo(&mut self, g: &mut Geometry) {
+        self.chosen.clear();
+        self.grabbed = None;
+        if let Some(after) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut g.objects, after));
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
     }
 
     pub fn clear(&mut self, g: &mut Geometry) {
@@ -803,13 +825,13 @@ impl Workshop {
             .find(&v, &touch, |_| true)
             .filter(|id| movable(*id))
             .or_else(|| g.find(&v, &touch, |v| matches!(v, Value::Text { .. })))?;
-        self.remember(g.objects.clone());
+        self.grabbed = Some(g.objects.clone());
         Some(id)
     }
 
     /// Moves a grabbed object. A single point goes to the finger; a shape
     /// moves by the distance given.
-    pub fn drag(&self, g: &mut Geometry, id: Id, touch: Touch, by: P) {
+    pub fn drag(&mut self, g: &mut Geometry, id: Id, touch: Touch, by: P) {
         let v = g.values();
         let handles = g.handles(id);
         let single = handles == [id];
@@ -824,6 +846,11 @@ impl Workshop {
                 }
                 _ => o.shift = o.shift.plus(by, 1.0 / unit),
             }
+        }
+        // One step to undo for the whole drag, and none without a change.
+        if self.grabbed.as_ref().is_some_and(|before| *before != g.objects) {
+            let before = self.grabbed.take().unwrap_or_default();
+            self.remember(before);
         }
     }
 
@@ -1019,6 +1046,35 @@ mod tests {
         // Names are reused, so A to Z last longer.
         b.tap(Tool::Delete, &[(0.0, 0.0)]).tap(Tool::Point, &[(7.0, 7.0)]);
         assert!(b.point("A").is_some());
+    }
+
+    #[test]
+    fn undone_steps_can_come_back() {
+        let mut b = Board::new();
+        b.tap(Tool::Segment, &[(0.0, 0.0), (4.0, 0.0)]).tap(Tool::Point, &[(1.0, 3.0)]);
+        let states = |b: &Board| b.g.objects.clone();
+        let all = states(&b);
+        while b.w.can_undo() {
+            b.w.undo(&mut b.g);
+        }
+        assert!(b.g.objects.is_empty() && b.w.can_redo());
+        b.w.redo(&mut b.g);
+        b.w.undo(&mut b.g);
+        while b.w.can_redo() {
+            b.w.redo(&mut b.g);
+        }
+        assert_eq!(states(&b), all);
+        // Touching a point without moving it is no change.
+        b.w.undo(&mut b.g);
+        b.w.choose(Tool::Move);
+        assert!(b.w.grab(&b.g, Board::touch(4.0, 0.0)).is_some());
+        assert!(b.w.can_redo());
+        assert!(b.drag((4.0, 0.0), (5.0, 1.0)));
+        assert!(!b.w.can_redo(), "it doesn't fit any more");
+        b.w.undo(&mut b.g);
+        close(b.point("B"), 4.0, 0.0);
+        b.w.redo(&mut b.g);
+        close(b.point("B"), 5.0, 1.0);
     }
 
     #[test]

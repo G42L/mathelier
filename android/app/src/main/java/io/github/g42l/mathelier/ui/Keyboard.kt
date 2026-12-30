@@ -134,8 +134,5 @@ class FormulaKeys(private val editor: () -> EditorState, private val onEdit: (Ed
 
 private const val MAX_PASTE = 2_000
 
-/** Copied text as a formula, with signs as other apps write them. */
-internal fun asFormula(copied: String): String? =
-    copied.trim().removePrefix("=").replace(Regex("\\s+"), " ")
-        .replace('×', '*').replace('⋅', '*').replace('÷', '/').replace('−', '-').replace('–', '-')
-        .take(MAX_PASTE).trim().ifEmpty { null }
+/** Copied text; the core reads the signs that other apps use. */
+internal fun asFormula(copied: String): String? = copied.take(MAX_PASTE).trim().ifEmpty { null }

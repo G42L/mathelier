@@ -86,6 +86,7 @@ enum Request {
     GeometryGrab { touch: Touch },
     GeometryDrag { id: u64, touch: Touch, by: P },
     GeometryUndo,
+    GeometryRedo,
     GeometryClear,
     /// `width` is that of the screen in dp, if it changed.
     GeometryView { view: View, width: Option<f64> },
@@ -291,6 +292,7 @@ impl Session {
                 let g = &self.document.geometry;
                 return Ok(json!({
                     "objects": self.workshop.drawn(g), "hint": self.workshop.hint(g), "view": g.view,
+                    "can_undo": self.workshop.can_undo(), "can_redo": self.workshop.can_redo(),
                 }));
             }
             Request::GeometryTool { tool } => {
@@ -310,6 +312,10 @@ impl Session {
             }
             Request::GeometryUndo => {
                 self.workshop.undo(&mut self.document.geometry);
+                return Ok(Value::Null);
+            }
+            Request::GeometryRedo => {
+                self.workshop.redo(&mut self.document.geometry);
                 return Ok(Value::Null);
             }
             Request::GeometryClear => {
@@ -375,6 +381,7 @@ impl Session {
             | Request::GeometryGrab { .. }
             | Request::GeometryDrag { .. }
             | Request::GeometryUndo
+            | Request::GeometryRedo
             | Request::GeometryClear
             | Request::GeometryView { .. } => unreachable!("handled above"),
             Request::Table => table(d),

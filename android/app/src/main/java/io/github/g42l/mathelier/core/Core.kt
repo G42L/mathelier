@@ -440,6 +440,8 @@ class Core {
             },
             hint = o.getString("hint"),
             view = GraphView.from(o.getJSONObject("view")),
+            canUndo = o.getBoolean("can_undo"),
+            canRedo = o.getBoolean("can_redo"),
         )
     }
 
@@ -454,6 +456,7 @@ class Core {
         call("geometry_drag", "id" to id, "touch" to json(touch), "by" to JSONObject().put("x", dx).put("y", dy))
     }
     fun geometryUndo() = run { call("geometry_undo") }
+    fun geometryRedo() = run { call("geometry_redo") }
     fun geometryClear() = run { call("geometry_clear") }
     /** [width] is that of the screen in dp, if it changed. */
     fun geometryView(view: GraphView, width: Double?) = run {

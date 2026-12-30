@@ -143,6 +143,7 @@
  "Statistics": "Statistiques",
  "Finance": "Finance",
  "Undo": "Annuler la dernière action",
+ "Redo": "Rétablir",
  "Copy the table": "Copier le tableau",
  "Paste at {0}": "Coller en {0}",
  "Clear the table": "Vider le tableau",

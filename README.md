@@ -108,6 +108,7 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Textbook formulas:** fractions, roots, powers, integrals, sums, limits and
   matrices, typed on a maths keypad and shown the same way in results. Touch a
   formula to move the cursor. Tap a result to use it, hold it to copy it.
+  Hold the entry field to paste.
 - **Matrices** of up to 20 by 20: pick a size, then add or remove rows and columns
   while typing. Determinants, inverses, reduced row echelon form, eigenvalues and
   more have keys. Sizes that don't fit together give a clear message.

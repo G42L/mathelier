@@ -642,6 +642,12 @@ class AppViewModel @JvmOverloads constructor(
         geometryChanged()
     }
 
+    fun redoGeometry() {
+        geometryError = null
+        core.geometryRedo()
+        geometryChanged()
+    }
+
     fun clearGeometry() {
         geometryError = null
         core.geometryClear()

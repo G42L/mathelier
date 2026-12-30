@@ -393,7 +393,7 @@ impl State {
                 self.enter(self.pos - 1, 0, true);
             }
             Action::AddRow | Action::AddColumn | Action::RemoveRow | Action::RemoveColumn => self.resize_matrix(&action),
-            Action::Put { text } => self.insert(pretty(&text)),
+            Action::Put { text } => self.insert(pretty(&plain(&text))),
             Action::Paste { text } => {
                 let row = pretty(&text);
                 let single = row.iter().all(|n| matches!(n, Node::Char(c) if is_word(*c))) || row.len() == 1;
@@ -415,6 +415,49 @@ impl State {
             }
         }
     }
+}
+
+/// A formula copied from elsewhere, written as here: `2 × (x − 1)²` is
+/// `2*(x-1)^2`.
+fn plain(text: &str) -> String {
+    const RAISED: &str = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+    let mut out = String::new();
+    let mut gap = false;
+    let mut chars = text.trim().trim_start_matches('=').chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2061}' | '\u{2062}' | '\u{feff}') {
+            gap = true;
+            continue;
+        }
+        // Only between two names or numbers does a space mean something.
+        if gap && is_word(c) && out.ends_with(is_word) {
+            out.push('*');
+        }
+        gap = false;
+        if let Some(digit) = RAISED.chars().position(|r| r == c) {
+            let mut power = digit.to_string();
+            while let Some(d) = chars.peek().and_then(|n| RAISED.chars().position(|r| r == *n)) {
+                power += &d.to_string();
+                chars.next();
+            }
+            out += &format!("^{power}");
+            continue;
+        }
+        match c {
+            '×' | '⋅' | '·' | '∙' | '∗' => out.push('*'),
+            '÷' | '∕' | '⁄' => out.push('/'),
+            '−' | '–' | '‐' => out.push('-'),
+            '≤' => out += "<=",
+            '≥' => out += ">=",
+            '≠' => out += "!=",
+            '≔' => out += ":=",
+            'π' => out += "pi",
+            '∞' => out += "inf",
+            '½' => out += "(1/2)",
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 impl Editor {
@@ -495,6 +538,32 @@ mod tests {
             });
         }
         e
+    }
+
+    #[test]
+    fn formulas_from_elsewhere() {
+        for (copied, expected) in [
+            (" 2 × (x − 1)² ÷ 3\n", "(2*(x-1)^2)/3"),
+            ("= 3 + 4", "3+4"),
+            ("x¹² − 5", "x^12-5"),
+            ("2 x + a b", "2x+a*b"),
+            ("f(x) ≔ x² + 1", "f(x):=x^2+1"),
+            ("sin(x)/x", "sin(x)/x"),
+            ("√(x + 1) · π", "sqrt(x+1)*pi"),
+            ("x ≤ 2", "x<=2"),
+            ("integrate(x^2, x, 0, 1)", "integrate(x^2,x,0,1)"),
+            ("solve(2x + 3 = 7, x)", "solve(2x+3=7,x)"),
+            ("1.5e-3", "1.5*10^(-3)"),
+            ("3_km / 2_h", "(3_km)/(2_h)"),
+        ] {
+            let mut e = Editor::default();
+            e.apply(Action::Put { text: copied.into() });
+            assert_eq!(e.text().as_deref(), Ok(expected), "{copied}");
+            // What is copied from here can be pasted, too.
+            let mut again = Editor::default();
+            again.apply(Action::Put { text: expected.into() });
+            assert_eq!(again.text(), e.text(), "{copied}");
+        }
     }
 
     #[track_caller]
