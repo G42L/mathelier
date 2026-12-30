@@ -1,8 +1,10 @@
 package io.github.g42l.mathelier.math
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -14,6 +16,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.MathRow
+import io.github.g42l.mathelier.core.tr
 
 @Composable
 fun rememberMathBlock(row: MathRow, fontSize: TextUnit, ink: Color): Block {
@@ -37,10 +40,31 @@ fun MathText(
 ) {
     val block = rememberMathBlock(row, fontSize, color)
     val density = LocalDensity.current
+    if (block.width > MAX_WIDTH) {
+        LongText(description, modifier, fontSize, color)
+        return
+    }
     Canvas(
         with(density) { modifier.size(block.width.toDp(), block.height.toDp()) }
             .semantics { contentDescription = description },
     ) {
         block.draw(this, 0f, block.ascent)
+    }
+}
+
+/** In pixels. Nobody reads a line of fifty screens, and Android can't show one of 250. */
+internal const val MAX_WIDTH = 50_000f
+
+/** The start and the end of a result with thousands of characters. */
+@Composable
+private fun LongText(text: String, modifier: Modifier, fontSize: TextUnit, color: Color) {
+    val short = remember(text) { "${text.take(300)} … ${text.takeLast(100)}" }
+    Column(modifier) {
+        Text(short, fontSize = fontSize, color = color, maxLines = 1, softWrap = false)
+        Text(
+            tr("{0} characters. Hold to copy all of it.", text.length),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

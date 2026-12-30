@@ -40,6 +40,7 @@
  "Logarithmic": "Logaritmisk",
  "Power": "Potens",
  "Edit": "Redigera",
+ "{0} characters. Hold to copy all of it.": "{0} tecken. Håll ned för att kopiera allt.",
  "Stopped": "Stoppad",
  "Python stopped unexpectedly. The script may have used too much memory.": "Python avslutades oväntat. Skriptet kan ha använt för mycket minne.",
  "Calculator": "Räkna",

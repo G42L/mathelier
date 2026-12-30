@@ -516,6 +516,19 @@ class DeviceTest {
         assertEquals(before, again.document)
     }
 
+    /** Android can't show a line as wide as this one, not even after a restart. */
+    @Test
+    fun hugeResultsAreShortened() {
+        calculate("expand((x+y+z)^30)")
+        compose.waitForIdle()
+        compose.onNodeWithText("Hold to copy all of it", substring = true).assertIsDisplayed()
+        screenshot("device-huge")
+        onMain { model.save() }
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        compose.onNodeWithText("Hold to copy all of it", substring = true).assertIsDisplayed()
+    }
+
     /** Emulators are slower than phones, so this only catches big mistakes. */
     @Test
     fun curvesAreQuick() {

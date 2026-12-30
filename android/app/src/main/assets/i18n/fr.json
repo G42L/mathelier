@@ -40,6 +40,7 @@
  "Logarithmic": "Logarithmique",
  "Power": "Puissance",
  "Edit": "Modifier",
+ "{0} characters. Hold to copy all of it.": "{0} caractères. Appuyez longuement pour tout copier.",
  "Stopped": "Arrêté",
  "Python stopped unexpectedly. The script may have used too much memory.": "Python s'est arrêté de façon inattendue. Le script a peut-être utilisé trop de mémoire.",
  "Calculator": "Calculs",

@@ -138,7 +138,7 @@ fun MathField(
             Text(label, Modifier.padding(start = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box(Modifier.horizontalScroll(across).verticalScroll(down).padding(14.dp)) {
-            Canvas(with(density) { Modifier.size((block.width + margin / 4).toDp(), block.height.toDp()) }) {
+            Canvas(with(density) { Modifier.size((block.width + margin / 4).coerceAtMost(4 * MAX_WIDTH).toDp(), block.height.coerceAtMost(4 * MAX_WIDTH).toDp()) }) {
                 block.draw(this, 0f, block.ascent)
                 val cursor = block.cursor
                 if (active && cursor != null) {

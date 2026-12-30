@@ -490,6 +490,20 @@ class AppTest {
     @Config(sdk = [36], qualifiers = "w400dp-h640dp-xxhdpi")
     fun folded() = foldable("fold-outer")
 
+    @Test
+    fun hugeResults() {
+        val model = start()
+        for (line in listOf("1000!", "expand((x+y+z)^30)", "2^20000", "seq(k^2,k,1,2000)", "randmat(60,60)")) {
+            model.enter(line)
+            screenshot("huge")
+        }
+        assertTrue(compose.onAllNodesWithText("Hold to copy all of it", substring = true).fetchSemanticsNodes().size > 1)
+        // Using the longest one in a formula, and typing after it.
+        compose.runOnUiThread { model.insertResult((model.document.history[1].outcome as Outcome.Value).exact) }
+        press("Plus", "1")
+        screenshot("huge-edited")
+    }
+
     /** Types characters like a real keyboard would send them. */
     private fun AppViewModel.typed(text: String): String {
         press(Field.Calculator, Edit.Clear)
