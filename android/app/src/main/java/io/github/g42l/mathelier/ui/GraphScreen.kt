@@ -39,12 +39,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -60,6 +63,7 @@ import io.github.g42l.mathelier.core.View3
 import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathText
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 @Composable
 fun GraphScreen(model: AppViewModel) {
@@ -79,10 +83,14 @@ fun GraphScreen(model: AppViewModel) {
 
 @Composable
 private fun Plane(model: AppViewModel, modifier: Modifier) {
+    val layer = rememberGraphicsLayer()
     Box(modifier.fillMaxWidth()) {
-        if (model.solid) SurfaceCanvas(model, Modifier.fillMaxSize()) else GraphCanvas(model, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().kept(layer).background(MaterialTheme.colorScheme.surface)) {
+            if (model.solid) SurfaceCanvas(model, Modifier.fillMaxSize()) else GraphCanvas(model, Modifier.fillMaxSize())
+        }
         ViewActions(
             model,
+            layer,
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(8.dp)
@@ -342,8 +350,20 @@ private fun Values(
 }
 
 @Composable
-private fun ViewActions(model: AppViewModel, modifier: Modifier) {
+private fun ViewActions(model: AppViewModel, layer: GraphicsLayer, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val colors = List(6) { curveColor(it) }
+    val scheme = MaterialTheme.colorScheme
     Row(modifier) {
+        val shown = model.document.plots.filter { it.visible && it.surface == model.solid }
+        if (shown.isNotEmpty() || !model.solid && model.document.scatters.any { it.visible }) {
+            ShareButton { asPdf ->
+                scope.launch {
+                    val picture = layer.toImageBitmap()
+                    model.share(asPdf, scheme.surface) { graphSheet(model, picture, shown, colors, scheme.onSurface) }
+                }
+            }
+        }
         IconAction(
             if (model.solid) MathelierIcons.Plot else MathelierIcons.Cube,
             if (model.solid) tr("Flat graphs") else tr("3D graphs"),

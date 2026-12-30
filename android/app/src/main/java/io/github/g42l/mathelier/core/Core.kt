@@ -140,7 +140,7 @@ data class Trace(val y: Double?, val label: String)
 data class Tangent(val slope: Double, val y: Double, val text: String, val expr: String)
 
 /** What a graph encloses with the x-axis or with another graph. */
-class Area(
+class Enclosed(
     val from: Double,
     val to: Double,
     /** Null if there is no certain number. */
@@ -342,10 +342,10 @@ class Core {
     fun areaEnds(plot: Long, other: Long?): Pair<String, String> =
         (call("area_ends", "id" to plot, "other" to other) as JSONArray).run { getString(0) to getString(1) }
 
-    fun area(plot: Long, other: Long?, from: String, to: String): Area {
+    fun area(plot: Long, other: Long?, from: String, to: String): Enclosed {
         val o = call("area", "id" to plot, "other" to other, "from" to from, "to" to to) as JSONObject
         val points = o.getJSONArray("points")
-        return Area(
+        return Enclosed(
             o.getDouble("from"),
             o.getDouble("to"),
             if (o.isNull("integral")) null else o.getString("integral"),

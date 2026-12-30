@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.util.AtomicFile
+import android.util.Log
 import android.util.LruCache
 import android.view.KeyEvent
 import android.widget.Toast
@@ -23,7 +24,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.CasClient
-import io.github.g42l.mathelier.core.Area
 import io.github.g42l.mathelier.core.At
 import io.github.g42l.mathelier.core.Chance
 import io.github.g42l.mathelier.core.Comparison
@@ -33,6 +33,7 @@ import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.EditorState
 import io.github.g42l.mathelier.core.EditorText
+import io.github.g42l.mathelier.core.Enclosed
 import io.github.g42l.mathelier.core.Family
 import io.github.g42l.mathelier.core.Feature
 import io.github.g42l.mathelier.core.Field
@@ -295,6 +296,21 @@ class AppViewModel @JvmOverloads constructor(
         clipboard.copy(text)
         // Newer versions of Android show what was copied.
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(getApplication(), tr("Copied"), Toast.LENGTH_SHORT).show()
+    }
+
+    /** Hands a sheet to another app, as a picture or a PDF. */
+    fun share(asPdf: Boolean, paper: Color, sheet: Sheet.() -> Unit) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                val pieces = Sheet(app).apply(sheet)
+                val file = withContext(Dispatchers.IO) { pieces.write(sharedFile(app, asPdf), asPdf, paper) }
+                app.startActivity(sending(app, file, asPdf))
+            } catch (e: Exception) {
+                Log.w("Mathelier", "sharing", e)
+                Toast.makeText(app, tr("This couldn't be shared"), Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun pasteInto(field: Field) {
@@ -633,7 +649,7 @@ class AppViewModel @JvmOverloads constructor(
     var areaChoice by mutableStateOf<AreaChoice?>(null)
         private set
 
-    val area: Area? by derivedStateOf {
+    val area: Enclosed? by derivedStateOf {
         val choice = areaChoice?.takeIf { featureKind == FeatureKind.Area }
         val there = curves.map { it.id }
         choice?.takeIf { it.plot in there && (it.other == null || it.other in there) }?.let {

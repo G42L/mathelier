@@ -171,6 +171,44 @@ class DeviceTest {
         secret.delete()
     }
 
+    /** Another app gets a file that isn't empty, as a picture or a PDF. */
+    @Test
+    fun sharing() {
+        val folder = java.io.File(compose.activity.cacheDir, "shared")
+        fun shared(name: String, choice: String): java.io.File {
+            folder.deleteRecursively()
+            compose.onNodeWithContentDescription("Share").performClick()
+            compose.onNodeWithText(choice).performClick()
+            val file = java.io.File(folder, name)
+            compose.waitUntil(20_000) { file.length() > 2_000 }
+            // Android's list of apps lies on top now.
+            Thread.sleep(2_000)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            compose.waitUntil(20_000) { compose.activity.hasWindowFocus() }
+            return file
+        }
+        fun colors(bitmap: android.graphics.Bitmap): Int {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return pixels.toSet().size
+        }
+        onMain {
+            model.openScreen(Screen.Graphs)
+            model.addPlot("x^2-4")
+        }
+        compose.waitForIdle()
+        val picture = android.graphics.BitmapFactory.decodeFile(shared("Mathelier.png", "As a picture").path)
+        assertTrue("a curve, axes and a formula", colors(picture) > 20)
+        shared("Mathelier.pdf", "As a PDF").let { file ->
+            android.graphics.pdf.PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                assertEquals(1, pdf.pageCount)
+                val page = android.graphics.Bitmap.createBitmap(595, 842, android.graphics.Bitmap.Config.ARGB_8888)
+                pdf.openPage(0).use { it.render(page, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                assertTrue(colors(page) > 20)
+            }
+        }
+    }
+
     /** Dialogs with text fields only work on a device. */
     @Test
     fun tableOfFunctions() {

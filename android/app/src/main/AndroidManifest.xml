@@ -37,6 +37,16 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":python" />
+        <!-- Lets another app read a picture or PDF that is being shared. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared" />
+        </provider>
         <meta-data android:name="commit" android:value="${commit}" />
     </application>
 </manifest>

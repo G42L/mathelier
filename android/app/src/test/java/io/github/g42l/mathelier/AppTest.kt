@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -242,6 +243,26 @@ class AppTest {
 
         compose.runOnUiThread { model.addPlot("k*x") }
         compose.onNodeWithText("Add a slider for k").assertExists()
+    }
+
+    /** Sheets for other apps, always on white paper. */
+    @Test
+    fun sharedSteps() {
+        val model = start()
+        fun sheet(input: String, name: String) {
+            model.enter(input)
+            compose.onAllNodesWithContentDescription("Step by step").onLast().performClick()
+            waitFor { model.steps != null }
+            val sheet = Sheet(compose.activity).apply { stepsSheet(model, model.steps!!) }
+            val file = sheet.write(File("build/screenshots", "$name.png"), false, androidx.compose.ui.graphics.Color.White)
+            assertTrue(file.length() > 5_000)
+            screenshot("steps-$name")
+            compose.runOnUiThread { model.steps = null }
+        }
+        sheet("solve([2x+3y=7,5x-2y=8],[x,y])", "sheet-system")
+        sheet("solve(x^2-5x+6<0,x)", "sheet-inequality")
+        sheet("limit((1-cos(x))/x^2,x,0)", "sheet-limit")
+        sheet("diff(ln(x^2+1),x,2)", "sheet-second")
     }
 
     @Test
