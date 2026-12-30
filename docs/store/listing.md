@@ -131,6 +131,9 @@ C'est une version de jeunesse. Si quelque chose vous semble faux, signalez-le à
 | App icon | `icon.png` |
 | Feature graphic | `feature-graphic.png` |
 | Phone screenshots | `phone-1` to `phone-8` |
+| Foldable screenshots, unfolded 1:1 | `fold-1-square.png` |
+| Foldable screenshots, unfolded 4:3 | `fold-2-wide.png` |
+| Foldable screenshots, folded 10:16 | `fold-3-folded.png` |
 
 Alternative texts, for people who use a screen reader (at most 140):
 
