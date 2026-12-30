@@ -405,3 +405,88 @@ fn poles_are_noticed() {
         }
     }
 }
+
+fn check(cases: &[(&str, &[&str])]) {
+    let mut s = Session::default();
+    for (input, expected) in cases {
+        let found = steps(&mut s, input).unwrap_or_else(|| panic!("no steps for {input}"));
+        assert_eq!(answers(&found), *expected, "{input}");
+        for line in found["steps"].as_array().unwrap().iter().flat_map(|s| s["lines"].as_array().unwrap()) {
+            assert!(try_pretty(line.as_str().unwrap()).is_some(), "{input}: {line}");
+        }
+        for answer in answers(&found) {
+            assert!(try_pretty(&answer).is_some(), "{input}: {answer}");
+        }
+        assert!(try_pretty(found["equation"].as_str().unwrap()).is_some(), "{input}");
+    }
+}
+
+#[test]
+fn systems_have_checked_steps() {
+    check(&[
+        ("solve([x+y=3,x-y=1],[x,y])", &["x=2", "y=1"]),
+        ("linsolve([2x+3y=7,5x-2y=8],[x,y])", &["x=2", "y=1"]),
+        ("solve([x=2y+1,3x+y=10],[x,y])", &["x=3", "y=1"]),
+        ("solve([x/2+y=3,0.5x-y=1/3],[x,y])", &["x=10/3", "y=4/3"]),
+        ("solve([2x+y-z=1,x-y=0,x+z=3],[x,y,z])", &["x=1", "y=1", "z=2"]),
+        ("solve([x+y=3,2x+2y=6],[x,y])", &["x=-y+3"]),
+        ("solve([x+y=3,x+y=4],[x,y])", &[]),
+    ]);
+    let mut s = Session::default();
+    for input in ["solve([x*y=3,x+y=4],[x,y])", "solve([x+y=3],[x,y])", "solve([x+y=3,x-y=1],[x,x])"] {
+        assert!(steps(&mut s, input).is_none(), "{input}");
+    }
+}
+
+#[test]
+fn inequalities_have_checked_steps() {
+    check(&[
+        ("solve(2x+3>7,x)", &["x>2"]),
+        ("solve(5-2x>=1,x)", &["x<=2"]),
+        ("solve(3<x/2-1,x)", &["x>8"]),
+        ("solve(0.5x<1.5,x)", &["x<3"]),
+        ("solve(x+1<x+2,x)", &[]),
+        ("solve(x^2-5x+6<0,x)", &["x>2 and x<3"]),
+        ("solve(x^2-5x+6>=0,x)", &["x<=2 or x>=3"]),
+        ("solve(-x^2+4>=0,x)", &["x>=-2 and x<=2"]),
+        ("solve(x^2-2>0,x)", &["x<-sqrt(2) or x>sqrt(2)"]),
+        ("solve(x^2-2x+1<=0,x)", &["x=1"]),
+        ("solve(x^2>0,x)", &["x<0 or x>0"]),
+        ("solve(x^2+x+1<0,x)", &[]),
+    ]);
+}
+
+#[test]
+fn limits_have_checked_steps() {
+    check(&[
+        ("limit(x^2+1,x,2)", &["5"]),
+        ("limit((x^2-1)/(x-1),x,1)", &["2"]),
+        ("limit((x^3-3x+2)/(x-1)^2,x,1)", &["3"]),
+        ("limit((3x^2+1)/(2x^2-x),x,infinity)", &["3/2"]),
+        ("limit((x+1)/(x^2+3),x,inf)", &["0"]),
+        ("limit(x^3-5x^2,x,-inf)", &["-inf"]),
+        ("limit(sin(x)/x,x,0)", &["1"]),
+        ("limit((1-cos(x))/x^2,x,0)", &["1/2"]),
+        ("limit(ln(x)/x,x,inf)", &["0"]),
+        ("limit(x^2*e^(-x),x,inf)", &["0"]),
+        ("limit(((3+h)^2-3^2)/h,h,0)", &["6"]),
+        ("limit((x-3)/((x-3)*(x-8)),x,3)", &["1/-5"]),
+    ]);
+    let mut s = Session::default();
+    for input in ["limit(1/x,x,0)", "limit(abs(x)/x,x,0)", "limit(sin(x),x,inf)", "limit(floor(x),x,1)"] {
+        assert!(steps(&mut s, input).is_none(), "{input}");
+    }
+}
+
+#[test]
+fn higher_derivatives_have_checked_steps() {
+    check(&[
+        ("diff(x^3,x,2)", &["6*x"]),
+        ("diff(x^3,x,x)", &["6*x"]),
+        ("diff(x^4,x$2)", &["12*x^2"]),
+        ("diff(diff(x^4,x),x)", &["12*x^2"]),
+        ("diff(sin(x),x,3)", &["-cos(x)"]),
+        ("diff(x^2,x,3)", &["0"]),
+        ("diff(1/(x+1),x,2)", &["2/(x+1)^3"]),
+    ]);
+}

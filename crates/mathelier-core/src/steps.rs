@@ -8,7 +8,10 @@
 
 use crate::derive::derive;
 use crate::document::{format_number, split_items};
-use crate::eval::is_reserved;
+use crate::eval::{compile_with, is_reserved, Curve, Definitions};
+use crate::inequality::inequality;
+use crate::limits::limit;
+use crate::systems::system;
 use crate::integrate::integrate;
 use crate::parse::{names, number_length, parse, Ast, Op};
 use serde::Serialize;
@@ -47,15 +50,17 @@ pub struct Worked {
     #[serde(skip)]
     pub checks: Vec<String>,
     #[serde(skip)]
-    found: Found,
+    pub(crate) found: Found,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Found {
+pub(crate) enum Found {
     Everything,
     Numbers(Vec<f64>),
     /// Something else, compared by one of the checks.
     Checked,
+    /// The solutions of an inequality in `x`: numbers, and whether they are.
+    Where(String, Vec<(f64, bool)>),
 }
 
 // Fractions
@@ -67,7 +72,7 @@ pub(crate) struct Rat {
     pub d: i128,
 }
 
-fn gcd(a: i128, b: i128) -> i128 {
+pub(crate) fn gcd(a: i128, b: i128) -> i128 {
     if b == 0 { a.abs() } else { gcd(b, a % b) }
 }
 
@@ -155,7 +160,7 @@ impl Rat {
 
 /// Coefficients from the constant on, without zeros at the end.
 #[derive(Debug, Clone, PartialEq)]
-struct Poly(Vec<Rat>);
+pub(crate) struct Poly(pub Vec<Rat>);
 
 impl Poly {
     fn new(mut c: Vec<Rat>) -> Poly {
@@ -169,15 +174,15 @@ impl Poly {
         Poly::new(vec![v])
     }
 
-    fn at(&self, power: usize) -> Rat {
+    pub(crate) fn at(&self, power: usize) -> Rat {
         self.0.get(power).copied().unwrap_or(ZERO)
     }
 
-    fn degree(&self) -> usize {
+    pub(crate) fn degree(&self) -> usize {
         self.0.len().saturating_sub(1)
     }
 
-    fn is_zero(&self) -> bool {
+    pub(crate) fn is_zero(&self) -> bool {
         self.0.is_empty()
     }
 
@@ -185,7 +190,7 @@ impl Poly {
         self.0.iter().filter(|c| **c != ZERO).count() == 1
     }
 
-    fn leading(&self) -> Rat {
+    pub(crate) fn leading(&self) -> Rat {
         self.at(self.degree())
     }
 
@@ -198,7 +203,7 @@ impl Poly {
         Some(Poly::new(self.0.iter().map(|c| c.mul(r)).collect::<Option<_>>()?))
     }
 
-    fn sub(&self, o: &Poly) -> Option<Poly> {
+    pub(crate) fn sub(&self, o: &Poly) -> Option<Poly> {
         self.add(&o.times(Rat::whole(-1))?)
     }
 
@@ -278,11 +283,11 @@ impl Poly {
 // Roots such as `(1 + 2√3)/5`
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Root {
-    p: Rat,
+pub(crate) struct Root {
+    pub p: Rat,
     q: Rat,
     /// Without square factors; 1 if there is no root.
-    n: i128,
+    pub n: i128,
 }
 
 /// `√r` as `q√n`.
@@ -326,11 +331,11 @@ impl Root {
         Some(if n == 1 || q == ZERO { Root::rational(p.add(q)?) } else { Root { p, q, n } })
     }
 
-    fn value(self) -> f64 {
+    pub(crate) fn value(self) -> f64 {
         self.p.value() + self.q.value() * (self.n as f64).sqrt()
     }
 
-    fn text(self, decimals: bool) -> String {
+    pub(crate) fn text(self, decimals: bool) -> String {
         if self.n == 1 {
             return self.p.text(decimals);
         }
@@ -347,7 +352,7 @@ impl Root {
         }
     }
 
-    fn answer(self, x: &str, decimals: bool) -> Answer {
+    pub(crate) fn answer(self, x: &str, decimals: bool) -> Answer {
         let exact = self.text(decimals);
         let approx = format_number(self.value(), 7);
         Answer { approx: (approx != exact).then_some(approx), exact: format!("{x}={exact}") }
@@ -371,15 +376,15 @@ pub(crate) fn known(setup: &[String]) -> Known {
     setup.iter().filter_map(read).collect()
 }
 
-struct Reader<'a> {
-    x: &'a str,
-    known: &'a Known,
-    work: Cell<usize>,
+pub(crate) struct Reader<'a> {
+    pub x: &'a str,
+    pub known: &'a Known,
+    pub work: Cell<usize>,
 }
 
 impl Reader<'_> {
     /// `None` for whatever isn't a polynomial in `x` with fractions.
-    fn poly(&self, ast: &Ast, given: &BTreeMap<&str, Poly>, depth: usize) -> Option<Poly> {
+    pub(crate) fn poly(&self, ast: &Ast, given: &BTreeMap<&str, Poly>, depth: usize) -> Option<Poly> {
         self.work.set(self.work.get() + 1);
         if depth > MAX_DEPTH || self.work.get() > MAX_WORK {
             return None;
@@ -475,7 +480,7 @@ impl Reader<'_> {
     }
 
     /// Whether there is nothing to expand or to collect.
-    fn is_tidy(&self, ast: &Ast) -> bool {
+    pub(crate) fn is_tidy(&self, ast: &Ast) -> bool {
         let mut powers = Vec::new();
         if self.powers(ast, &mut powers).is_none() {
             return false;
@@ -512,7 +517,7 @@ impl Reader<'_> {
     }
 }
 
-fn names_of<'a>(ast: &'a Ast, out: &mut Vec<&'a str>) {
+pub(crate) fn names_of<'a>(ast: &'a Ast, out: &mut Vec<&'a str>) {
     match ast {
         Ast::Num(_) => {}
         Ast::Name(n) => out.push(n),
@@ -539,7 +544,7 @@ pub(crate) fn without_values_of(x: &str, known: &Known) -> bool {
 }
 
 /// Splits `2x+3=7`; without `=`, the right side is 0.
-fn sides(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn sides(text: &str) -> Option<(&str, &str)> {
     if text.contains(['<', '>', '!', '"', ':', '[', '?', '{']) || text.contains("==") {
         return None;
     }
@@ -552,21 +557,34 @@ fn sides(text: &str) -> Option<(&str, &str)> {
 
 // Solving
 
-struct Solver<'a> {
-    x: &'a str,
-    decimals: bool,
+/// The other way round.
+fn turned(relation: &'static str) -> &'static str {
+    match relation {
+        "<" => ">",
+        ">" => "<",
+        "<=" => ">=",
+        ">=" => "<=",
+        same => same,
+    }
+}
+
+pub(crate) struct Solver<'a> {
+    pub x: &'a str,
+    pub decimals: bool,
     /// The equation as typed, both sides in brackets.
-    typed: (String, String),
-    left: Poly,
-    right: Poly,
+    pub typed: (String, String),
+    pub left: Poly,
+    pub right: Poly,
+    /// `=`, or `<` and so on.
+    pub relation: &'static str,
     /// The typed equation is this many times the current one.
-    scale: Rat,
-    steps: Vec<Step>,
-    checks: Vec<String>,
+    pub scale: Rat,
+    pub steps: Vec<Step>,
+    pub checks: Vec<String>,
 }
 
 impl Solver<'_> {
-    fn text(&self, p: &Poly) -> String {
+    pub(crate) fn text(&self, p: &Poly) -> String {
         p.reads(self.x, self.decimals, false)
     }
 
@@ -579,11 +597,16 @@ impl Solver<'_> {
     }
 
     fn line(&self) -> String {
-        format!("{}={}", self.text(&self.left), self.text(&self.right))
+        format!("{}{}{}", self.text(&self.left), self.relation, self.text(&self.right))
+    }
+
+    /// `<` becomes `>` when both sides change their sign.
+    fn turn(&mut self) {
+        self.relation = turned(self.relation);
     }
 
     /// Says what was done and writes the equation down again.
-    fn say(&mut self, text: String) {
+    pub(crate) fn say(&mut self, text: String) {
         let line = self.line();
         self.checks.push(format!(
             "({})-({})-({})*(({})-({}))",
@@ -596,14 +619,15 @@ impl Solver<'_> {
         self.steps.push(Step { text, lines: vec![line] });
     }
 
-    fn same(&mut self, a: &str, b: &str) {
+    pub(crate) fn same(&mut self, a: &str, b: &str) {
         self.checks.push(format!("({a})-({b})"));
     }
 
-    fn swap(&mut self) {
+    pub(crate) fn swap(&mut self) {
         std::mem::swap(&mut self.left, &mut self.right);
         self.scale = self.scale.neg();
-        self.say(tr!("Swap the sides"));
+        self.turn();
+        self.say(if self.relation == "=" { tr!("Swap the sides") } else { tr!("Swap the sides and turn the sign around") });
     }
 
     fn take_away(&mut self, p: &Poly) -> Option<()> {
@@ -618,7 +642,7 @@ impl Solver<'_> {
         Some(())
     }
 
-    fn divide(&mut self, by: Rat) -> Option<()> {
+    pub(crate) fn divide(&mut self, by: Rat) -> Option<()> {
         self.left = self.left.times(ONE.div(by)?)?;
         self.right = self.right.times(ONE.div(by)?)?;
         self.scale = self.scale.mul(by)?;
@@ -627,12 +651,17 @@ impl Solver<'_> {
         } else {
             tr!("Divide both sides by {0}", self.number(by))
         };
-        self.say(text);
+        if by.n > 0 || self.relation == "=" {
+            self.say(text);
+        } else {
+            self.turn();
+            self.say(format!("{text}. {}", tr!("It is negative, so the sign turns around")));
+        }
         Some(())
     }
 
     /// Makes all coefficients whole.
-    fn clear_fractions(&mut self) -> Option<()> {
+    pub(crate) fn clear_fractions(&mut self) -> Option<()> {
         let (a, b) = (self.left.denominator()?, self.right.denominator()?);
         let all = (a / gcd(a, b)).checked_mul(b)?;
         if all != 1 {
@@ -643,7 +672,7 @@ impl Solver<'_> {
 
     /// Solves for `x^power`, if nothing else is left in the end. The answer is
     /// `None` if it disappears.
-    fn isolate(&mut self, power: usize) -> Option<Option<Rat>> {
+    pub(crate) fn isolate(&mut self, power: usize) -> Option<Option<Rat>> {
         if self.left.degree() == 0 && self.right.degree() > 0 {
             self.swap();
         }
@@ -713,7 +742,7 @@ impl Solver<'_> {
     }
 
     /// `product = 0`, given its factors.
-    fn product(&mut self, factors: &[(Poly, usize)]) -> Option<Vec<(Root, usize)>> {
+    pub(crate) fn product(&mut self, factors: &[(Poly, usize)]) -> Option<Vec<(Root, usize)>> {
         let mut roots: Vec<(Root, usize)> = Vec::new();
         let mut lines = Vec::new();
         let mut solved = true;
@@ -745,7 +774,7 @@ impl Solver<'_> {
     }
 
     /// From `ax²+bx+c=0` with whole numbers; `None` inside if there are no roots.
-    fn formula(&mut self) -> Option<Option<Vec<(Root, usize)>>> {
+    pub(crate) fn formula(&mut self) -> Option<Option<Vec<(Root, usize)>>> {
         let (a, b, c) = (self.left.at(2), self.left.at(1), self.left.at(0));
         let bracket = |r: Rat| if r.n < 0 { format!("({})", r.n) } else { r.n.to_string() };
         let d = b.mul(b)?.add(a.mul(c)?.mul(Rat::whole(-4))?)?;
@@ -784,7 +813,7 @@ impl Solver<'_> {
     }
 
     /// From `x²=k`.
-    fn square(&mut self, k: Rat) -> Option<Option<Vec<(Root, usize)>>> {
+    pub(crate) fn square(&mut self, k: Rat) -> Option<Option<Vec<(Root, usize)>>> {
         if k.n < 0 {
             self.steps.push(Step { text: tr!("The square of a real number is never negative"), lines: Vec::new() });
             return Some(None);
@@ -818,7 +847,12 @@ pub fn work_out(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
     if input.len() > MAX_BYTES {
         return None;
     }
-    derive(input, setup, exact).or_else(|| integrate(input, setup, exact)).or_else(|| equation(input, setup))
+    derive(input, setup, exact)
+        .or_else(|| integrate(input, setup, exact))
+        .or_else(|| limit(input, setup, exact))
+        .or_else(|| system(input, setup, exact))
+        .or_else(|| equation(input, setup))
+        .or_else(|| inequality(input, setup))
 }
 
 /// Steps for `solve(2x+3=7,x)` or `2x+3=7`.
@@ -868,6 +902,7 @@ fn equation(input: &str, setup: &[String]) -> Option<Worked> {
         typed: (l.into(), r.into()),
         left: polys.0.clone(),
         right: polys.1.clone(),
+        relation: "=",
         scale: ONE,
         steps: Vec::new(),
         checks: Vec::new(),
@@ -989,8 +1024,8 @@ fn without_decimals(text: &str) -> String {
 }
 
 impl Worked {
-    pub(crate) fn formula(equation: String, conclusion: String, steps: Vec<Step>, answer: Answer, checks: Vec<String>) -> Worked {
-        Worked { equation, steps, conclusion, answers: vec![answer], checks, found: Found::Checked }
+    pub(crate) fn formula(equation: String, conclusion: String, steps: Vec<Step>, answers: Vec<Answer>, checks: Vec<String>) -> Worked {
+        Worked { equation, steps, conclusion, answers, checks, found: Found::Checked }
     }
 
     /// What to calculate before the checks.
@@ -1032,6 +1067,24 @@ impl Worked {
                     && ours.iter().zip(&theirs).all(|(a, b)| (a - b).abs() <= 1e-7 * (1.0 + a.abs()))
             }
             (Found::Checked, _) => true,
+            (Found::Where(x, points), _) => {
+                let items: Vec<&str> = if inner.is_empty() { Vec::new() } else { split_items(inner) };
+                points.iter().all(|(at, is)| {
+                    let holds = |item: &&str| {
+                        // A number stands for itself, and `x` for all of them.
+                        if item.trim() == x {
+                            return Some(true);
+                        }
+                        let ast = parse(item).ok()?;
+                        let mut used = Vec::new();
+                        names_of(&ast, &mut used);
+                        let v = compile_with(&ast, &Definitions::new(), x).ok()?.value(*at);
+                        Some(if used.contains(&x.as_str()) { v == 1.0 } else { (v - at).abs() < 1e-9 })
+                    };
+                    let all: Option<Vec<bool>> = items.iter().map(holds).collect();
+                    all.is_some_and(|all| all.contains(&true) == *is)
+                })
+            }
             _ => false,
         }
     }

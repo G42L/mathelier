@@ -2,6 +2,9 @@
 pub mod words;
 pub mod analysis;
 mod area;
+mod inequality;
+mod limits;
+mod systems;
 pub mod chance;
 pub mod curves;
 mod derive;

@@ -9,6 +9,7 @@ use cas_core::DEGREES;
 use std::collections::BTreeMap;
 
 const MAX_STEPS: usize = 24;
+const MAX_ORDER: usize = 3;
 const MAX_DEPTH: usize = 60;
 const MAX_LINE: usize = 500;
 /// For functions that call each other over and over.
@@ -751,56 +752,99 @@ pub(crate) fn derivative(algebra: Algebra, e: &E) -> Option<E> {
     Deriver { x: algebra.x, algebra, steps: Vec::new(), checks: Vec::new(), done: Vec::new() }.derive(e)
 }
 
+/// `diff(f,x,2)`, `diff(f,x,x)`, `diff(f,x$2)` or `diff(diff(f,x),x)`: the
+/// function, the variable and how often.
+fn orders(input: &str) -> Option<(&str, &str, usize)> {
+    let inner = input.trim().strip_prefix("diff(")?.strip_suffix(')')?;
+    let (body, x, times) = match split_items(inner)[..] {
+        [body] => (body, "x", 1),
+        [body, x] => match x.split_once('$') {
+            Some((x, n)) => (body, x, n.trim().parse().ok()?),
+            None => (body, x, 1),
+        },
+        [body, x, n] if n.trim() == x.trim() => (body, x, 2),
+        [body, x, n] => (body, x, n.trim().parse().ok()?),
+        [body, x, ref more @ ..] if more.iter().all(|m| m.trim() == x.trim()) => (body, x, 1 + more.len()),
+        _ => return None,
+    };
+    let (body, x) = (body.trim(), x.trim());
+    match orders(body) {
+        Some((inside, y, more)) if y == x => Some((inside, x, times + more)),
+        Some(_) => None,
+        None => Some((body, x, times)),
+    }
+}
+
 /// Steps for `diff(x^2*sin(x),x)`, calculated after `setup` with the result
 /// `exact`.
 pub fn derive(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
-    let inner = input.trim().strip_prefix("diff(")?.strip_suffix(')')?;
-    let (body, x) = match split_items(inner)[..] {
-        [body] => (body.trim(), "x"),
-        [body, x] => (body.trim(), x.trim()),
-        _ => return None,
-    };
+    let (body, x, times) = orders(input)?;
+    if !(1..=MAX_ORDER).contains(&times) {
+        return None;
+    }
     let known = known(setup);
     if is_reserved(x) || names(x) != [x] || !without_values_of(x, &known) {
         return None;
     }
     let mut reader = Reader { x, known: &known, filled_in: false, angles: false, work: 0 };
-    let e = reader.read(&parse(body).ok()?, &BTreeMap::new(), 0)?;
+    let mut e = reader.read(&parse(body).ok()?, &BTreeMap::new(), 0)?;
     if reader.angles && setup.iter().any(|s| s == DEGREES) {
         return None;
     }
-    let mut d = Deriver { x, algebra: Algebra { x, decimals: body.contains('.') }, steps: Vec::new(), checks: Vec::new(), done: Vec::new() };
-    let equation = format!("diff({body},{x})");
-    if reader.filled_in {
-        let line = d.text(&diff(&e));
-        d.checks.push(format!("(({equation})-({line}))"));
-    }
-    let mut result = d.derive(&e)?;
-    if d.steps.is_empty() {
-        return None;
-    }
+    let algebra = Algebra { x, decimals: body.contains('.') };
+    let equation = match times {
+        1 => format!("diff({body},{x})"),
+        // `x$2` is only Giac's way of writing.
+        n if input.contains('$') => format!("diff({body},{x},{n})"),
+        _ => input.trim().to_string(),
+    };
     // `u` in a rule must not be mistaken for a letter of the formula.
-    let shows_u = d.steps.iter().any(|s| s.text.contains('′') && s.lines.iter().any(|l| l.starts_with("u=") || l.starts_with("v=")));
-    let letters = names(&d.text(&e));
-    if shows_u && letters.iter().any(|n| n == "u" || n == "v") {
-        return None;
-    }
-    if let (Sum(_), Some(p)) = (&result, result.poly(x)) {
-        if p.is_empty() {
-            result = num(0);
-        }
-    }
-    let text = d.text(&result);
-    d.checks.push(format!("(({equation})-({text}))"));
-    d.checks.push(format!("(({exact})-({text}))"));
-    if d.steps.len() > 1 {
-        d.step(tr!("Put everything together and simplify"), vec![text.clone()])?;
-    }
+    let taken = names(&algebra.text(&e)).iter().any(|n| n == "u" || n == "v");
+    let (mut steps, mut checks) = (Vec::new(), Vec::new());
     if reader.filled_in {
-        let line = d.text(&diff(&e));
-        d.steps.insert(0, Step { text: tr!("Put in the definitions"), lines: vec![line] });
+        let line = algebra.text(&diff(&e));
+        checks.push(format!("((diff({body},{x}))-({line}))"));
+        steps.push(Step { text: tr!("Put in the definitions"), lines: vec![line] });
     }
-    Some(Worked::formula(equation, tr!("Derivative"), d.steps, Answer { exact: text, approx: None }, d.checks))
+    for time in 1..=times {
+        if time > 1 {
+            steps.push(Step { text: tr!("Now find the derivative of this result"), lines: vec![algebra.text(&diff(&e))] });
+        }
+        let mut d = Deriver { x, algebra, steps: Vec::new(), checks: Vec::new(), done: Vec::new() };
+        let mut result = if e.has(x) { d.derive(&e)? } else { num(0) };
+        if d.steps.is_empty() {
+            if time == 1 {
+                return None;
+            }
+            d.step(tr!("The derivative of a constant is 0"), vec!["0".into()])?;
+        }
+        let shows_u = d.steps.iter().any(|s| s.text.contains('′') && s.lines.iter().any(|l| l.starts_with("u=") || l.starts_with("v=")));
+        if shows_u && taken {
+            return None;
+        }
+        if let (Sum(_), Some(p)) = (&result, result.poly(x)) {
+            if p.is_empty() {
+                result = num(0);
+            }
+        }
+        let text = algebra.text(&result);
+        checks.append(&mut d.checks);
+        checks.push(format!("(({})-({text}))", algebra.text(&diff(&e))));
+        if d.steps.len() > 1 || times > 1 && d.steps.last().and_then(|s| s.lines.last()).is_some_and(|l| *l != text && !l.ends_with(&format!("={text}"))) {
+            d.step(tr!("Put everything together and simplify"), vec![text])?;
+        }
+        steps.append(&mut d.steps);
+        e = result;
+    }
+    let text = algebra.text(&e);
+    checks.push(format!("(({equation})-({text}))"));
+    checks.push(format!("(({exact})-({text}))"));
+    let conclusion = match times {
+        1 => tr!("Derivative"),
+        2 => tr!("Second derivative"),
+        _ => tr!("Third derivative"),
+    };
+    Some(Worked::formula(equation, conclusion, steps, vec![Answer { exact: text, approx: None }], checks))
 }
 
 #[cfg(test)]
@@ -862,7 +906,7 @@ mod tests {
     #[test]
     fn no_steps() {
         for input in [
-            "diff(5,x)", "diff(abs(x),x)", "diff(x^2,x,2)", "diff(,x)", "diff(sin(u^2),u)", "diff(x^2,2)", "diff(x^2,sin)",
+            "diff(5,x)", "diff(abs(x),x)", "diff(x^2,x,4)", "diff(x*y,x,y)", "diff(,x)", "diff(sin(u^2),u)", "diff(x^2,2)", "diff(x^2,sin)",
             "diff([x,x^2],x)", "diff(x!,x)", "2+diff(x^2,x)", "diff(x^2=1,x)", "diff(x/0,x)", "diff(_m*x,x)", "diff(gg(x,1),x)",
         ] {
             assert_eq!(derive(input, &[], "0"), None, "{input}");

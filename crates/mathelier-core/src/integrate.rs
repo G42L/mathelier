@@ -96,7 +96,7 @@ impl E {
         })
     }
 
-    fn put(&self, name: &str, value: &E) -> E {
+    pub(crate) fn put(&self, name: &str, value: &E) -> E {
         self.map(&|e| if matches!(&e, Name(n) if n == name) { value.clone() } else { e })
     }
 
@@ -849,7 +849,7 @@ pub fn integrate(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
         };
         shared.steps.push(Step { text, lines: vec![found.clone()] });
         let answer = Answer { exact: found, approx: None };
-        return Some(Worked::formula(equation, tr!("Integral"), shared.steps, answer, shared.checks));
+        return Some(Worked::formula(equation, tr!("Integral"), shared.steps, vec![answer], shared.checks));
     };
     // A pole between the limits makes `F(b) − F(a)` wrong.
     let (from, to) = (value(&a, algebra)?, value(&b, algebra)?);
@@ -867,5 +867,5 @@ pub fn integrate(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
     shared.steps.push(Step { text: tr!("Put in the limits: {0}", "F(b) − F(a)"), lines: vec![line] });
     let approx = format_number(difference, 7);
     let answer = Answer { approx: (approx != exact).then_some(approx), exact: exact.into() };
-    Some(Worked::formula(equation, tr!("Integral"), shared.steps, answer, shared.checks))
+    Some(Worked::formula(equation, tr!("Integral"), shared.steps, vec![answer], shared.checks))
 }
