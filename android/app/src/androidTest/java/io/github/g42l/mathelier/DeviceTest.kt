@@ -551,6 +551,23 @@ class DeviceTest {
             return ((SystemClock.elapsedRealtimeNanos() - start) / 1_000_000 / times).also { Log.i(TAG, "$what took $it ms") }
         }
         val slider = time("a slider with a full history", 40) { model.setVariable("a", it / 10.0) }
+        var inside = 0L
+        repeat(40) { n -> onMain { inside -= System.nanoTime(); model.setVariable("a", n / 9.0); inside += System.nanoTime() } }
+        Log.i(TAG, "of that, the calculation took ${inside / 40_000} µs")
+        onMain { model.save() }
+        val core = io.github.g42l.mathelier.core.Core()
+        core.load(java.io.File(compose.activity.filesDir, "document.json").readText())
+        core.snapshot()
+        fun part(what: String, action: (Int) -> Unit) {
+            val from = System.nanoTime()
+            repeat(40) { action(it) }
+            Log.i(TAG, "$what alone took ${(System.nanoTime() - from) / 40_000} µs")
+        }
+        part("setting a variable") { core.setVariable("a", it / 8.0) }
+        part("reading the document") { core.snapshot() }
+        part("reading it after a change") { core.setVariable("a", it / 7.0); core.snapshot() }
+        part("reading the table") { core.table() }
+        core.close()
         val key = time("a key with a full history", 40) { model.press(Field.Calculator, Edit.type("1")) }
         val saving = time("saving a full history", 5) { model.save() }
         val start = SystemClock.elapsedRealtime()

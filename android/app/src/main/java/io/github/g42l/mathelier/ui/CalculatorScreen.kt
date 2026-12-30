@@ -102,7 +102,7 @@ private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () 
                     IconAction(MathelierIcons.Delete, tr("Clear history"), onClick = onClear)
                 }
             }
-            items(history, key = { it.id }) { HistoryItem(it, model) }
+            items(history, key = { it.id }) { HistoryItem(it, newest = it.id == history.last().id, model) }
         }
         Definitions(model)
         model.inputError?.let {
@@ -192,7 +192,7 @@ private fun Definitions(model: AppViewModel) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HistoryItem(entry: Entry, model: AppViewModel) {
+private fun HistoryItem(entry: Entry, newest: Boolean, model: AppViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MathText(
@@ -210,7 +210,6 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             // A new result is read aloud by itself.
-            val newest = entry.id == model.document.history.last().id
             Column(
                 Modifier.semantics { if (newest) liveRegion = LiveRegionMode.Polite },
                 verticalArrangement = Arrangement.spacedBy(6.dp),

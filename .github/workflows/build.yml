@@ -161,12 +161,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # The machines for private repositories have little space left.
       - name: Make space for the emulator
-        if: github.ref != 'refs/heads/work'
+        if: github.ref != 'refs/heads/work' || contains(github.event.head_commit.message, '[emulator]')
         run: |
           sudo rm -rf target/arm-test /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
       - name: Test on Android 15
-        if: github.ref != 'refs/heads/work'
+        if: github.ref != 'refs/heads/work' || contains(github.event.head_commit.message, '[emulator]')
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
