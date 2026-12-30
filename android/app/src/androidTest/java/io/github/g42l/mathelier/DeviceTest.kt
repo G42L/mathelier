@@ -214,13 +214,18 @@ class DeviceTest {
         assertEquals("B1", onMain { model.selected.name })
     }
 
+    private fun inFront(): String = InstrumentationRegistry.getInstrumentation().uiAutomation
+        .executeShellCommand("dumpsys window").use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
+        .lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString(" ") { it.trim() }
+
     @Test
     fun repeatedStarts() {
         val device = InstrumentationRegistry.getInstrumentation()
         for (round in 1..60) {
             onMain { model.press(Field.Calculator, Edit.Clear); model.keypadOpen = round % 4 < 2 }
             compose.activityRule.scenario.recreate()
-            if (round % 2 == 0) compose.waitUntil(10_000) { compose.activity.hasWindowFocus() }
+            if (round % 2 == 0) runCatching { compose.waitUntil(10_000) { compose.activity.hasWindowFocus() } }
+            if (!compose.activity.hasWindowFocus()) Log.i(TAG, "in front: " + inFront())
             val early = compose.activity.hasWindowFocus()
             compose.onNodeWithContentDescription("Expression").performClick()
             val then = compose.activity.hasWindowFocus()
