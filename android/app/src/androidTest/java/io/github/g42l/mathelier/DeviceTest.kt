@@ -171,6 +171,25 @@ class DeviceTest {
         secret.delete()
     }
 
+    /** Dialogs with text fields only work on a device. */
+    @Test
+    fun tableOfFunctions() {
+        onMain {
+            model.openScreen(Screen.Graphs)
+            model.addPlot("x^2")
+            model.addPlot("1/x")
+        }
+        compose.onNodeWithText("Table").performScrollTo().performClick()
+        compose.onNodeWithText("Table of values").assertExists()
+        compose.onNodeWithText("From").performTextReplacement("-1")
+        compose.onNodeWithText("Step").performTextReplacement("0.5")
+        compose.onNodeWithText("0.25").assertExists()
+        compose.onNodeWithText("–").assertExists()
+        compose.onNodeWithText("Step").performTextReplacement("0")
+        compose.onNodeWithText("The step can't be 0").assertExists()
+        compose.onNodeWithText("Close").performClick()
+    }
+
     private fun inFront(): String = InstrumentationRegistry.getInstrumentation().uiAutomation
         .executeShellCommand("dumpsys window").use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
         .lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString(" ") { it.trim() }

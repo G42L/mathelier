@@ -12,7 +12,7 @@ use crate::shapes;
 use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
-use crate::area::{doubt, settle};
+use crate::area::{self, doubt, settle};
 use crate::poles::pole;
 use crate::steps::{work_out, Worked};
 use crate::surface::{Rgb, Scene, View3};
@@ -99,6 +99,30 @@ pub struct Plot {
     /// Drawn as a cobweb instead of dots.
     #[serde(default)]
     pub web: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Tangent {
+    pub slope: f64,
+    /// The height where it touches.
+    pub y: f64,
+    /// For reading, and with more digits as a graph.
+    pub text: String,
+    pub expr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Area {
+    pub from: f64,
+    pub to: f64,
+    /// `None` if there is no certain number.
+    pub integral: Option<String>,
+    /// The same without parts that cancel out.
+    pub size: Option<String>,
+    /// What to ask the CAS.
+    pub exact: String,
+    /// x and both heights, to shade it.
+    pub points: Vec<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1395,6 +1419,119 @@ impl Document {
     }
 
     /// Features of the visible graphs, each with the graph it belongs to.
+    /// `y = f(x)` graphs only.
+    fn function(&self, id: u64) -> Result<Function, String> {
+        match self.plot_state(self.plot(id)?) {
+            PlotState::Ready(f) => Ok(f),
+            _ => Err(tr!("This works with functions y = f(x)")),
+        }
+    }
+
+    /// The straight line that touches a graph at `x`, as a formula, or `None`
+    /// at a corner or a gap.
+    pub fn tangent(&self, id: u64, x: f64) -> Result<Option<Tangent>, String> {
+        let f = self.function(id)?;
+        let at = f.dual(x);
+        let h = 1e-6 * (1.0 + x.abs());
+        let (left, right) = ((at.v - f.value(x - h)) / h, (f.value(x + h) - at.v) / h);
+        let smooth = |side: f64| (side - at.d).abs() <= 1e-2 * (1.0 + at.d.abs());
+        if !(at.v.is_finite() && at.d.is_finite() && smooth(left) && smooth(right)) {
+            return Ok(None);
+        }
+        let start = at.v - at.d * x;
+        let tidy = |v: f64| if v.abs() < 1e-9 * (1.0 + at.v.abs()) { 0.0 } else { v };
+        let line = |digits: usize| {
+            let (m, b) = (format_number(tidy(at.d), digits), format_number(tidy(start), digits));
+            let slope = match m.as_str() {
+                "0" => return b,
+                "1" => "x".to_string(),
+                "-1" => "-x".to_string(),
+                m => format!("{m}*x"),
+            };
+            match b.strip_prefix('-') {
+                _ if b == "0" => slope,
+                Some(b) => format!("{slope}-{b}"),
+                None => format!("{slope}+{b}"),
+            }
+        };
+        Ok(Some(Tangent { slope: at.d, y: at.v, text: line(5), expr: line(10) }))
+    }
+
+    /// Two ends for an area: crossings around the middle of the view, if there
+    /// are any.
+    pub fn area_ends(&self, id: u64, other: Option<u64>) -> Result<(String, String), String> {
+        let f = self.function(id)?;
+        let v = self.view;
+        let mut at: Vec<f64> = match other {
+            Some(g) => analysis::intersections(&f, &self.function(g)?, v),
+            None => analysis::zeros(&f, v),
+        }
+        .iter()
+        .map(|p| p.x)
+        .collect();
+        at.sort_by(f64::total_cmp);
+        let middle = (v.xmin + v.xmax) / 2.0;
+        let around = at.windows(2).min_by(|a, b| {
+            let far = |w: &[f64]| (w[0] + w[1] - 2.0 * middle).abs();
+            far(a).total_cmp(&far(b))
+        });
+        let text = |x: f64| format_number(if x.abs() < 1e-9 { 0.0 } else { x }, 7);
+        Ok(match around {
+            Some(w) => (text(w[0]), text(w[1])),
+            None => {
+                let step = 10f64.powf(((v.xmax - v.xmin) / 10.0).log10().floor());
+                let near = |x: f64| text((x / step).round() * step);
+                (near(middle), near(middle + (v.xmax - v.xmin) / 5.0))
+            }
+        })
+    }
+
+    /// The area between a graph and the axis, or another graph.
+    pub fn area(&self, id: u64, other: Option<u64>, from: &str, to: &str) -> Result<Area, String> {
+        const COLUMNS: usize = 240;
+        let f = self.function(id)?;
+        let g = other.map(|g| self.function(g)).transpose()?;
+        let (a, b) = (self.number(&tr!("From"), from)?, self.number(&tr!("To"), to)?);
+        let below = |x: f64| g.as_ref().map_or(0.0, |g| g.value(x));
+        let found = area::enclosed(&|x| f.value(x) - below(x), a, b);
+        let points = (0..=COLUMNS)
+            .map(|k| a + (b - a) * k as f64 / COLUMNS as f64)
+            .map(|x| [x, f.value(x), below(x)])
+            .filter(|p| p.iter().all(|v| v.is_finite()))
+            .collect();
+        let label = |v: f64| format_number(v, 7);
+        let body = match other {
+            Some(g) => format!("{}-({})", self.plot_expr(self.plot(id)?)?, self.plot_expr(self.plot(g)?)?),
+            None => self.plot_expr(self.plot(id)?)?,
+        };
+        Ok(Area {
+            from: a,
+            to: b,
+            integral: found.map(|(v, _)| label(v)),
+            size: found.map(|(_, v)| label(v)),
+            exact: format!("integrate({body},x,{},{})", from.trim(), to.trim()),
+            points,
+        })
+    }
+
+    /// `f(x)` for several graphs, row by row. Gaps are empty.
+    pub fn function_table(&self, ids: &[u64], from: &str, step: &str) -> Result<Vec<Vec<String>>, String> {
+        const ROWS: usize = 101;
+        let functions = ids.iter().map(|id| self.function(*id)).collect::<Result<Vec<_>, _>>()?;
+        let (from, step) = (self.number(&tr!("From"), from)?, self.number(&tr!("Step"), step)?);
+        if step == 0.0 {
+            return Err(tr!("The step can't be 0"));
+        }
+        let row = |k: usize| {
+            let x = from + step * k as f64;
+            // 0.1 · 3 is 0.30000000000000004, and 0.1 − 0.1 not quite 0.
+            let x = if x.abs() < 1e-9 * step.abs() { 0.0 } else { x };
+            let y = functions.iter().map(|f| Some(f.value(x)).filter(|v| v.is_finite()).map_or(String::new(), |v| format_number(v, 7)));
+            [format_number(x, 7)].into_iter().chain(y).collect()
+        };
+        Ok((0..ROWS).map(row).collect())
+    }
+
     pub fn features(&self, kind: FeatureSet) -> Vec<(u64, Feature)> {
         let ready: Vec<(u64, Function)> = self
             .plots

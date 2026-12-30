@@ -1,15 +1,16 @@
 package io.github.g42l.mathelier.ui
 
-import android.view.KeyEvent
-import android.content.ClipboardManager
-import android.widget.Toast
-import android.os.Build
-import android.content.ClipData
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.util.AtomicFile
 import android.util.LruCache
+import android.view.KeyEvent
+import android.widget.Toast
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.CasClient
+import io.github.g42l.mathelier.core.Area
 import io.github.g42l.mathelier.core.At
 import io.github.g42l.mathelier.core.Chance
 import io.github.g42l.mathelier.core.Comparison
@@ -45,14 +47,15 @@ import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Money
-import io.github.g42l.mathelier.core.PaymentLine
-import io.github.g42l.mathelier.core.Plan
 import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.core.PaymentLine
+import io.github.g42l.mathelier.core.Plan
 import io.github.g42l.mathelier.core.Plot
 import io.github.g42l.mathelier.core.Side
 import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
+import io.github.g42l.mathelier.core.Tangent
 import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.core.View3
 import io.github.g42l.mathelier.core.Words
@@ -83,16 +86,22 @@ enum class Screen(private val english: String) {
     val label get() = tr(english)
 }
 
-enum class FeatureKind(private val english: String, val key: String) {
+/** Tools for graphs. Those with a [key] find points. */
+enum class FeatureKind(private val english: String, val key: String?) {
     Zeros(word("Zeros"), "zeros"),
     Extrema(word("Min/max"), "extrema"),
-    Intersections(word("Intersections"), "intersections");
+    Intersections(word("Intersections"), "intersections"),
+    Area(word("Area"), null),
+    Tangent(word("Tangent"), null);
 
     val label get() = tr(english)
 }
 
 /** A result, or what is missing for one. */
 data class Answer<T>(val value: T?, val problem: String?)
+
+/** A graph and another one, or the x-axis, between two values of x. */
+data class AreaChoice(val plot: Long, val other: Long?, val from: String, val to: String)
 
 data class TracePoint(val plot: Long, val x: Double, val y: Double?, val label: String)
 
@@ -600,8 +609,73 @@ class AppViewModel @JvmOverloads constructor(
 
     fun toggleFeatures(kind: FeatureKind) {
         featureKind = if (featureKind == kind) null else kind
+        when (featureKind) {
+            FeatureKind.Area -> if (areaChoice == null) curves.firstOrNull()?.let { chooseArea(it.id, null) }
+            FeatureKind.Tangent -> if (curves.none { it.id == trace?.plot }) {
+                curves.firstOrNull()?.let { traceAt(it.id, (view.xmin + 3 * view.xmax) / 4) }
+            }
+            else -> Unit
+        }
         refreshFeatures()
     }
+
+    /** The graphs `y = f(x)` on the screen. */
+    val curves: List<Plot>
+        get() = document.plots.filter {
+            it.visible && !it.surface && it.kind == CurveKind.Function && it.error == null && !it.needsCas && it.undefined.isEmpty()
+        }
+
+    val tangent: Tangent? by derivedStateOf {
+        val at = trace.takeIf { featureKind == FeatureKind.Tangent && document.plots.isNotEmpty() }
+        at?.let { core.tangent(it.plot, it.x) }
+    }
+
+    var areaChoice by mutableStateOf<AreaChoice?>(null)
+        private set
+
+    val area: Area? by derivedStateOf {
+        val choice = areaChoice?.takeIf { featureKind == FeatureKind.Area }
+        val there = curves.map { it.id }
+        choice?.takeIf { it.plot in there && (it.other == null || it.other in there) }?.let {
+            try {
+                core.area(it.plot, it.other, it.from, it.to)
+            } catch (_: CoreException) {
+                null
+            }
+        }
+    }
+
+    /** Between these graphs, with ends that suit them. */
+    fun chooseArea(plot: Long, other: Long?) {
+        val (from, to) = core.areaEnds(plot, other)
+        areaChoice = AreaChoice(plot, other, from, to)
+    }
+
+    /** Returns what is wrong, if anything. */
+    fun setAreaEnds(from: String, to: String): String? {
+        val new = areaChoice?.copy(from = from, to = to) ?: return null
+        return try {
+            core.area(new.plot, new.other, from, to)
+            areaChoice = new
+            null
+        } catch (e: CoreException) {
+            e.message
+        }
+    }
+
+    /** One of both ends, by a finger. */
+    fun moveAreaEnd(isTo: Boolean, x: Double) {
+        val text = java.math.BigDecimal.valueOf(x).stripTrailingZeros().toPlainString()
+        areaChoice = areaChoice?.run { if (isTo) copy(to = text) else copy(from = text) }
+    }
+
+    fun calculateArea(exact: String) {
+        openScreen(Screen.Calculator)
+        submit(exact)
+    }
+
+    /** Throws a [CoreException] about what was typed. */
+    fun functionTable(from: String, step: String): List<List<String>> = core.values(curves.map { it.id }, from, step)
 
     fun openScreen(target: Screen) {
         if (tab == Screen.Data && target != Screen.Data) storeCell()
@@ -1049,7 +1123,14 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     private fun refreshFeatures() {
-        features = featureKind?.let { core.features(it.key) }.orEmpty()
+        features = featureKind?.key?.let(core::features).orEmpty()
+        // The graph may be gone by now.
+        val there = curves.map { it.id }
+        areaChoice?.let { c ->
+            if (c.plot !in there) areaChoice = null
+            else if (c.other != null && c.other !in there) areaChoice = c.copy(other = null)
+        }
+        if (featureKind == FeatureKind.Area && areaChoice == null) there.firstOrNull()?.let { chooseArea(it, null) }
     }
 
     /**

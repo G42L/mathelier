@@ -136,6 +136,23 @@ data class CasRequest(val setup: List<String>, val input: String)
 
 data class Trace(val y: Double?, val label: String)
 
+/** The line that touches a graph at a point of height [y]. */
+data class Tangent(val slope: Double, val y: Double, val text: String, val expr: String)
+
+/** What a graph encloses with the x-axis or with another graph. */
+class Area(
+    val from: Double,
+    val to: Double,
+    /** Null if there is no certain number. */
+    val integral: String?,
+    /** The same, but nothing cancels out. */
+    val size: String?,
+    /** What to calculate for the exact value. */
+    val exact: String,
+    /** In threes: x and both heights. */
+    val points: DoubleArray,
+)
+
 /** The closest point of a curve; [distance] is in pixels. */
 data class Near(val x: Double, val y: Double, val distance: Double, val label: String)
 
@@ -312,6 +329,37 @@ class Core {
         (call("features", "kind" to kind) as JSONArray).objects().map {
             Feature(it.getLong("plot"), it.getString("kind"), it.getDouble("x"), it.getDouble("y"), it.getString("label"))
         }
+
+    /** Null at a corner or a gap, and for other kinds of curves. */
+    fun tangent(plot: Long, x: Double): Tangent? = try {
+        (call("tangent", "id" to plot, "x" to x) as? JSONObject)?.let {
+            Tangent(it.getDouble("slope"), it.getDouble("y"), it.getString("text"), it.getString("expr"))
+        }
+    } catch (_: CoreException) {
+        null
+    }
+
+    fun areaEnds(plot: Long, other: Long?): Pair<String, String> =
+        (call("area_ends", "id" to plot, "other" to other) as JSONArray).run { getString(0) to getString(1) }
+
+    fun area(plot: Long, other: Long?, from: String, to: String): Area {
+        val o = call("area", "id" to plot, "other" to other, "from" to from, "to" to to) as JSONObject
+        val points = o.getJSONArray("points")
+        return Area(
+            o.getDouble("from"),
+            o.getDouble("to"),
+            if (o.isNull("integral")) null else o.getString("integral"),
+            if (o.isNull("size")) null else o.getString("size"),
+            o.getString("exact"),
+            DoubleArray(3 * points.length()) { points.getJSONArray(it / 3).getDouble(it % 3) },
+        )
+    }
+
+    /** Rows of `x` and the values of these graphs. */
+    fun values(plots: List<Long>, from: String, step: String): List<List<String>> {
+        val rows = call("values", "ids" to JSONArray(plots), "from" to from, "step" to step) as JSONArray
+        return List(rows.length()) { i -> rows.getJSONArray(i).run { List(length(), ::getString) } }
+    }
 
     /** Translations of the messages. They count for the whole app. */
     fun setWords(words: Map<String, String>) = run { call("set_words", "words" to JSONObject(words)) }

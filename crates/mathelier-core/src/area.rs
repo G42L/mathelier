@@ -99,6 +99,16 @@ fn replace(ast: &Ast, value: &mut impl FnMut(&Ast, &str, &Ast, &Ast) -> Option<f
     })
 }
 
+/// The integral of a function, and the area that it encloses with the axis.
+pub fn enclosed(f: &impl Fn(f64) -> f64, from: f64, to: f64) -> Option<(f64, f64)> {
+    let (low, high) = (from.min(to), from.max(to));
+    let size = sum(&|x| f(x).abs(), low, high)?;
+    // Zero within the size of what cancels out.
+    let whole = if size == 0.0 { 0.0 } else { sum(f, low, high).or_else(|| sum(&|x| f(x) + 1.0, low, high).map(|v| v - (high - low)))? };
+    let whole = if whole.abs() < 1e-10 * size { 0.0 } else { whole };
+    Some((if from > to { -whole } else { whole }, size))
+}
+
 fn limit(ast: &Ast, d: &Definitions) -> Option<f64> {
     match ast {
         Ast::Name(n) if n == "infinity" || n == "inf" => Some(f64::INFINITY),

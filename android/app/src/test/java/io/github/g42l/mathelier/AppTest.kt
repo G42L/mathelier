@@ -244,6 +244,59 @@ class AppTest {
         compose.onNodeWithText("Add a slider for k").assertExists()
     }
 
+    @Test
+    fun graphTools() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Graphs) }
+        compose.runOnUiThread { model.toggleFeatures(FeatureKind.Area) }
+        compose.onNodeWithText("Add a graph y = f(x) first").assertExists()
+        compose.runOnUiThread { model.toggleFeatures(FeatureKind.Area) }
+        compose.runOnUiThread { listOf("x^2-4", "x+2").forEach(model::addPlot) }
+
+        compose.onNodeWithText("Area").performScrollTo().performClick()
+        assertEquals("-2" to "2", model.areaChoice!!.run { from to to })
+        compose.onNodeWithText("Area = 10.66667").assertExists()
+        compose.onNodeWithText("∫ = −10.66667").assertExists()
+        screenshot("area")
+        compose.onNodeWithText("x-axis").performScrollTo().performClick()
+        compose.onNodeWithText("x+2").performClick()
+        assertEquals("-2" to "3", model.areaChoice!!.run { from to to })
+        compose.onNodeWithText("Area = 20.83333").assertExists()
+        screenshot("area-between")
+
+        // A handle follows the finger, and the graph stays.
+        val view = model.view
+        compose.onNodeWithContentDescription("Graph of", substring = true).performTouchInput {
+            fun x(v: Double) = ((v - view.xmin) / view.width * width).toFloat()
+            val y = ((view.ymax - 0) / view.height * height).toFloat()
+            down(androidx.compose.ui.geometry.Offset(x(3.0), y))
+            for (k in 1..10) moveTo(androidx.compose.ui.geometry.Offset(x(3.0 - 0.2 * k), y))
+            up()
+        }
+        assertEquals(view, model.view)
+        assertEquals("-2", model.areaChoice!!.from)
+        assertEquals(1.0, model.areaChoice!!.to.toDouble(), 0.2)
+        assertEquals("an end that isn't a number", true, model.setAreaEnds("0", "?") != null)
+        assertEquals(null, model.setAreaEnds("0", "pi"))
+        compose.onNodeWithText("0 ≤ x ≤ π").assertExists()
+
+        compose.onNodeWithText("Tangent").performScrollTo().performClick()
+        compose.runOnUiThread { model.traceAt(model.document.plots[0].id, 1.0) }
+        compose.onNodeWithText("y = 2x−5").assertExists()
+        screenshot("tangent")
+        compose.onNodeWithText("Add as a graph").performScrollTo().performClick()
+        assertEquals("2*x-5", model.document.plots.last().expr)
+        compose.runOnUiThread { model.openScreen(Screen.Calculator); model.openScreen(Screen.Graphs) }
+
+        assertEquals(listOf("0", "-4", "2", "-5"), model.functionTable("0", "0.5")[0])
+        assertEquals("-10" to "1", tableStart(io.github.g42l.mathelier.core.GraphView(-10.0, 10.0, -5.0, 5.0)))
+        assertEquals("-0.2" to "0.1", tableStart(io.github.g42l.mathelier.core.GraphView(-0.27, 0.8, -5.0, 5.0)))
+
+        compose.runOnUiThread { model.document.plots.forEach { model.deletePlot(it.id) } }
+        assertEquals(null, model.tangent)
+        assertEquals(null, model.areaChoice)
+    }
+
     /** Tap to correct, hold to copy, as in the calculator. */
     @Test
     fun graphsCanBeCorrected() {

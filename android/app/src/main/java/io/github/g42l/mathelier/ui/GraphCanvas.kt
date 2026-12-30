@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.g42l.mathelier.core.Area
 import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.tr
@@ -110,6 +111,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                 drawContext.canvas.nativeCanvas.drawLines(field, paint)
             }
             for (plot in plots) region(paths.getValue(plot.id).stripes, colors.getValue(plot.id))
+            model.area?.let { shade(map, it, colors[model.areaChoice?.plot] ?: axis) }
             for (plot in plots) {
                 val color = colors.getValue(plot.id)
                 val shape = paths.getValue(plot.id)
@@ -129,6 +131,19 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                 for (s in plot.starts) marker(map, s.x, s.y, paper, colors.getValue(plot.id), 6.dp.toPx())
             }
             for (f in model.features) marker(map, f.x, f.y, ink, paper, 5.dp.toPx())
+            model.tangent?.let { line ->
+                val at = model.trace ?: return@let
+                fun point(x: Double) = Offset(map.px(x), map.py(line.y + line.slope * (x - at.x)))
+                drawLine(ink, point(view.xmin), point(view.xmax), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 5.dp.toPx())))
+            }
+            model.area?.let { a ->
+                val y = handleHeight(map, 24.dp.toPx())
+                for (x in listOf(a.from, a.to)) {
+                    drawLine(ink, Offset(map.px(x), 0f), Offset(map.px(x), this.size.height), 1.dp.toPx())
+                    drawCircle(paper, 11.dp.toPx(), Offset(map.px(x), y))
+                    drawCircle(ink, 9.dp.toPx(), Offset(map.px(x), y))
+                }
+            }
             model.trace?.let { t ->
                 val y = t.y ?: return@let
                 if (plots.any { it.id == t.plot && it.kind == CurveKind.Function }) {
@@ -172,6 +187,25 @@ internal fun resized(view: GraphView, old: IntSize, new: IntSize): GraphView {
     return GraphView(
         if (x == 1.0) view.xmin else cx - across, if (x == 1.0) view.xmax else cx + across, cy - up, cy + up,
     )
+}
+
+/** The handles of an area are on the x-axis, or as near as the screen allows. */
+private fun handleHeight(map: Mapping, margin: Float) = map.py(0.0).coerceIn(margin, maxOf(margin, map.height - margin))
+
+private fun DrawScope.shade(map: Mapping, area: Area, color: Color) {
+    val count = area.points.size / 3
+    if (count < 2) return
+    // Far outside of the screen, floats become too coarse.
+    fun height(y: Double) = map.py(y).coerceIn(-size.height, 2 * size.height)
+    val path = Path()
+    for (i in 0 until count) {
+        val x = map.px(area.points[3 * i])
+        val y = height(area.points[3 * i + 1])
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    for (i in count - 1 downTo 0) path.lineTo(map.px(area.points[3 * i]), height(area.points[3 * i + 2]))
+    path.close()
+    drawPath(path, color.copy(alpha = 0.28f))
 }
 
 private class CurveShape(
@@ -287,7 +321,13 @@ private fun Modifier.graphGestures(model: AppViewModel, foldKeypad: () -> Boolea
                 }
                 if (index < 0) null else plot.id to index
             }
-            if (start != null) tracing = null
+            val end = model.area?.takeIf { start == null }?.let { a ->
+                val y = handleHeight(map(), 24.dp.toPx())
+                listOf(a.from, a.to)
+                    .map { (Offset(map().px(it), y) - down.position).getDistance() }
+                    .withIndex().filter { it.value < reach * 0.7f }.minByOrNull { it.value }?.index
+            }
+            if (start != null || end != null) tracing = null
             var moved = false
             do {
                 val event = awaitPointerEvent()
@@ -301,6 +341,8 @@ private fun Modifier.graphGestures(model: AppViewModel, foldKeypad: () -> Boolea
                     if (start != null && fingers == 1) {
                         val finger = event.changes.first().position
                         model.setStart(start.first, start.second, rounded(map().x(finger.x), map().view.width), rounded(map().y(finger.y), map().view.height))
+                    } else if (end != null && fingers == 1) {
+                        model.moveAreaEnd(end == 1, rounded(map().x(event.changes.first().position.x), map().view.width))
                     } else if (plot != null) {
                         val finger = event.changes.first().position
                         model.traceNear(plot, map().x(finger.x), map().y(finger.y))

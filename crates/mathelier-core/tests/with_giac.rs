@@ -806,3 +806,36 @@ fn graphs_can_be_corrected() {
     assert_eq!(after[1]["kind"], before[0]["kind"], "another kind of curve");
     assert_eq!(after[2]["range"], serde_json::json!(["0", "pi"]));
 }
+
+#[test]
+fn tools_for_graphs() {
+    let mut s = Session::default();
+    let ids: Vec<u64> = ["x^2", "x+2", "abs(x)", "1/x", "sin(x)"].map(|t| s.document.add_plot(t, false).unwrap()).to_vec();
+    let d = &s.document;
+    let [square, line, corner, pole, sine] = ids[..] else { unreachable!() };
+
+    let t = d.tangent(square, 3.0).unwrap().unwrap();
+    assert_eq!((t.text.as_str(), t.slope, t.y), ("6*x-9", 6.0, 9.0));
+    assert_eq!(d.tangent(square, 0.0).unwrap().unwrap().text, "0");
+    assert_eq!(d.tangent(line, 5.0).unwrap().unwrap().text, "x+2");
+    assert_eq!(d.tangent(corner, 0.0).unwrap(), None);
+    assert_eq!(d.tangent(corner, -2.0).unwrap().unwrap().text, "-x");
+    assert_eq!(d.tangent(pole, 0.0).unwrap(), None);
+
+    assert_eq!(d.area_ends(square, Some(line)).unwrap(), ("-1".into(), "2".into()));
+    let between = d.area(square, Some(line), "-1", "2").unwrap();
+    assert_eq!((between.integral.as_deref(), between.size.as_deref()), (Some("-4.5"), Some("4.5")));
+    assert_eq!(between.exact, "integrate(x^2-(x+2),x,-1,2)");
+    let wave = d.area(sine, None, "0", "2*pi").unwrap();
+    assert_eq!((wave.integral.as_deref(), wave.size.as_deref()), (Some("0"), Some("4")));
+    assert_eq!(d.area(square, None, "2", "0").unwrap().integral.as_deref(), Some("-2.666667"));
+    assert_eq!(d.area(pole, None, "-1", "1").unwrap().integral, None);
+    assert_eq!(d.area(pole, None, "1", "2").unwrap().integral.as_deref(), Some("0.6931472"));
+    assert!(d.area(square, None, "", "1").is_err());
+
+    let rows = d.function_table(&[square, pole], "-0.2", "0.1").unwrap();
+    assert_eq!(rows[..4], [["-0.2", "0.04", "-5"], ["-0.1", "0.01", "-10"], ["0", "0", ""], ["0.1", "0.01", "10"]]);
+    assert!(d.function_table(&[square], "0", "0").is_err());
+    let circle = s.document.add_plot("x^2+y^2=4", false).unwrap();
+    assert!(s.document.tangent(circle, 0.0).is_err());
+}

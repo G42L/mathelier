@@ -296,7 +296,7 @@ private fun TermsTable(plot: Plot, model: AppViewModel, onClose: () -> Unit) {
 
 /** A dialog for two short values. [onDone] returns what is wrong, if anything. */
 @Composable
-private fun TwoValues(
+internal fun TwoValues(
     title: String,
     first: Pair<String, String>,
     second: Pair<String, String>,
@@ -374,12 +374,21 @@ private fun Tools(model: AppViewModel) {
                 label = { Text(kind.label) },
             )
         }
+        if (model.curves.isNotEmpty()) {
+            var table by rememberSaveable { mutableStateOf(false) }
+            AssistChip(onClick = { table = true }, label = { Text(tr("Table")) }, leadingIcon = { SmallIcon(MathelierIcons.Table, null) })
+            if (table) FunctionTable(model, onClose = { table = false })
+        }
     }
 }
 
 @Composable
 private fun Results(model: AppViewModel) {
     val kind = model.featureKind ?: return
+    when {
+        kind == FeatureKind.Area -> return AreaResult(model)
+        kind == FeatureKind.Tangent -> return TangentResult(model)
+    }
     if (model.features.isEmpty()) {
         Text(
             tr("None in this part of the graph"),

@@ -101,6 +101,11 @@ enum Request {
     /// Stores a value from a script.
     Put { name: String, value: String },
     Features { kind: FeatureSet },
+    Tangent { id: u64, x: f64 },
+    AreaEnds { id: u64, other: Option<u64> },
+    Area { id: u64, other: Option<u64>, from: String, to: String },
+    /// A table of functions.
+    Values { ids: Vec<u64>, from: String, step: String },
     /// Translations of the messages; none for English.
     SetWords { words: HashMap<String, String> },
     /// Formula for a line of text.
@@ -644,6 +649,10 @@ impl Session {
                 let (near, label) = d.nearest(id, x, y, width, height)?;
                 json!({ "x": near.x, "y": near.y, "distance": near.distance, "label": label })
             }
+            Request::Tangent { id, x } => json!(d.tangent(id, x)?),
+            Request::AreaEnds { id, other } => json!(d.area_ends(id, other)?),
+            Request::Area { id, other, from, to } => json!(d.area(id, other, &from, &to)?),
+            Request::Values { ids, from, step } => json!(d.function_table(&ids, &from, &step)?),
             Request::Features { kind } => d
                 .features(kind)
                 .into_iter()
