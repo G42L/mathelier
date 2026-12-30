@@ -11,6 +11,7 @@ pub mod finance;
 pub mod geometry;
 pub mod inference;
 mod integrate;
+mod poles;
 pub mod math;
 pub mod parse;
 pub mod plot;

@@ -12,6 +12,7 @@ use crate::shapes;
 use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
+use crate::poles::pole;
 use crate::steps::{work_out, Worked};
 use crate::surface::{Rgb, Scene, View3};
 use cas_core::{validate, CasError, Evaluation, DEGREES};
@@ -45,6 +46,14 @@ pub enum Outcome {
     /// parameters.
     Defined { call: Option<String> },
     Error { message: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Remarks {
+    /// It can be shown how to get there.
+    pub steps: bool,
+    /// The variable of an integral that has no value, and where its pole is.
+    pub pole: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -711,24 +720,25 @@ impl Document {
         (!solved || worked.agrees(exact, value)).then_some(worked)
     }
 
-    /// Remembers the answer, because every change of the document asks again.
-    pub fn has_steps(&self, entry: &Entry) -> bool {
-        thread_local!(static SEEN: RefCell<HashMap<u64, bool>> = RefCell::default());
-        let Outcome::Value { exact, .. } = &entry.outcome else { return false };
+    /// What to say about a result, besides itself. It is remembered, because
+    /// every change of the document asks again.
+    pub fn remarks(&self, entry: &Entry) -> Remarks {
+        thread_local!(static SEEN: RefCell<HashMap<u64, Remarks>> = RefCell::default());
+        let Outcome::Value { exact, .. } = &entry.outcome else { return Remarks::default() };
         let mut key = DefaultHasher::new();
         (&entry.input, &entry.setup, exact).hash(&mut key);
         let key = key.finish();
-        if let Some(known) = SEEN.with_borrow(|s| s.get(&key).copied()) {
+        if let Some(known) = SEEN.with_borrow(|s| s.get(&key).cloned()) {
             return known;
         }
-        let has = self.steps(entry).is_some();
+        let remarks = Remarks { steps: self.steps(entry).is_some(), pole: pole(&entry.input, &entry.setup, exact) };
         SEEN.with_borrow_mut(|s| {
             if s.len() > 4 * MAX_HISTORY {
                 s.clear();
             }
-            s.insert(key, has);
+            s.insert(key, remarks.clone());
         });
-        has
+        remarks
     }
 
     pub fn steps_of(&self, id: u64) -> Result<(&Entry, Worked), String> {

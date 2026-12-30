@@ -69,6 +69,8 @@ data class Entry(
     val degrees: Boolean,
     /** It can be shown how to get there. */
     val steps: Boolean,
+    /** Why the result can't be trusted. */
+    val warning: String?,
 )
 
 enum class CurveKind { Function, Polar, Parametric, Equation, Slope, Sequence }
@@ -358,6 +360,7 @@ class Core {
             stale = o.getBoolean("stale"),
             degrees = o.getBoolean("degrees"),
             steps = o.getBoolean("steps"),
+            warning = o.text("warning"),
         )
     }
 

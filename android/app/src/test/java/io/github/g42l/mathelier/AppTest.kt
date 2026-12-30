@@ -838,6 +838,9 @@ class AppTest {
         val history = model.document.history
         // The last one has no value, so it must not have steps either.
         assertEquals(listOf(true, true, true, false), history.map { it.steps })
+        assertEquals(listOf(true, true, true, false), history.map { it.warning == null })
+        compose.onNodeWithText("Careful: the function has a pole at x = 0", substring = true).assertExists()
+        screenshot("integral-pole")
         for ((i, name) in listOf("parts", "substitution", "definite").withIndex()) {
             compose.runOnUiThread { model.showSteps(history[i].id) }
             waitFor { model.steps != null }

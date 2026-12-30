@@ -629,10 +629,14 @@ fn snapshot(d: &Document) -> Value {
         .history
         .iter()
         .map(|e| {
+            let remarks = d.remarks(e);
+            let warning = remarks.pole.map(|(x, at)| {
+                tr!("Careful: the function has a pole at {0}, so this integral has no value", format!("{x} = {at}"))
+            });
             json!({
                 "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
                 "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
-                "steps": d.has_steps(e),
+                "steps": remarks.steps, "warning": warning,
             })
         })
         .collect();

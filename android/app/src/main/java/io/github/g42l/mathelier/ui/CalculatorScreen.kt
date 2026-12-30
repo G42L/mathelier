@@ -191,6 +191,9 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
             when (val outcome = entry.outcome) {
                 is Outcome.Value -> {
                     Result(outcome, model)
+                    entry.warning?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                     if (entry.degrees) {
                         Text(
                             tr("in degrees"),

@@ -506,6 +506,7 @@
  "Rate for each period": "Tasso per periodo",
  "Years until the money doubles": "Anni per raddoppiare il denaro",
  "These steps couldn't be checked, so they aren't shown": "Non è stato possibile verificare questi passaggi, quindi non vengono mostrati",
+ "Careful: the function has a pole at {0}, so this integral has no value": "Attenzione: la funzione ha un polo in {0}, quindi questo integrale non ha valore",
  "{0} against {1}": "{0} rispetto a {1}",
  "The loan": "Il prestito",
  "The start": "L'importo iniziale",
