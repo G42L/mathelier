@@ -99,12 +99,13 @@ fun PythonScreen(model: AppViewModel) {
                         // Both don't fit next to the keyboard.
                         if (it.hasFocus && !wide) model.showConsole = false
                     },
+                    onTyped = { if (!wide) model.showConsole = false },
                 )
             }
         },
-        side = if (model.showConsole && (wide || !editing)) console else null,
+        side = if (model.showConsole) console else null,
         sideShare = 0.5f,
-        below = { if (editing) CodeKeys(model) },
+        below = { if (editing && (wide || !model.showConsole)) CodeKeys(model) },
     )
 }
 
@@ -203,7 +204,7 @@ private fun ScriptTools(model: AppViewModel, onRun: () -> Unit) {
 }
 
 @Composable
-private fun Editor(model: AppViewModel, modifier: Modifier) {
+private fun Editor(model: AppViewModel, modifier: Modifier, onTyped: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colors = mapOf(
         Token.Keyword to curveColor(0),
@@ -240,7 +241,10 @@ private fun Editor(model: AppViewModel, modifier: Modifier) {
         )
         BasicTextField(
             code,
-            model::changeCode,
+            {
+                if (it.text != code.text) onTyped()
+                model.changeCode(it)
+            },
             Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState())

@@ -9,10 +9,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -91,6 +93,10 @@ fun App(model: AppViewModel) {
             BoxWithConstraints {
                 CompositionLocalProvider(LocalSpace provides Space(maxWidth, maxHeight)) {
                     Column(Modifier.safeDrawingPadding().imePadding()) {
+                        // Before Android 9, the first place that can have the
+                        // focus gets it whenever a field loses it. That must
+                        // not be a text, which would open the keyboard.
+                        Spacer(Modifier.focusable())
                         // Another language builds everything again.
                         key(model.language) {
                             if (model.showSettings) {

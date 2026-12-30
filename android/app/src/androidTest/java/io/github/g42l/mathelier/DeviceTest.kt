@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -201,6 +203,18 @@ class DeviceTest {
         key(KeyEvent.KEYCODE_DPAD_UP)
         assertEquals(listOf(listOf("12", "7"), listOf("", "3")), onMain { model.table.map { c -> c.cells.map { it.typed } } })
         assertEquals("B1", onMain { model.selected.name })
+    }
+
+    /** Before Android 9, a lost focus went to the next text. */
+    @Test
+    fun theFocusDoesNotWander() {
+        compose.onNodeWithContentDescription("Expression").performClick()
+        onMain { model.openScreen(Screen.Python) }
+        compose.onNodeWithContentDescription("Code").assertIsNotFocused()
+        compose.onNodeWithContentDescription("Code").performClick()
+        press("Run")
+        compose.waitUntil(30_000) { onMain { !model.scriptRunning && model.console.output.isNotEmpty() } }
+        compose.onNodeWithText("3 squared is 9").assertIsDisplayed()
     }
 
     /** A new size as when a phone unfolds, without starting again. */
