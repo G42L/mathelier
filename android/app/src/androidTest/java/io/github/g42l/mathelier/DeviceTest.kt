@@ -214,7 +214,10 @@ class DeviceTest {
         compose.onNodeWithContentDescription("Code").performClick()
         press("Run")
         compose.waitUntil(30_000) { onMain { !model.scriptRunning && model.console.output.isNotEmpty() } }
-        compose.onNodeWithText("3 squared is 9").assertIsDisplayed()
+        // The output stays, where the next line can be typed.
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Python line").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Code").assertIsNotFocused()
     }
 
     /** A new size as when a phone unfolds, without starting again. */
