@@ -64,6 +64,9 @@ import io.github.g42l.mathelier.python.EventQueue
 import io.github.g42l.mathelier.python.NativePython
 import io.github.g42l.mathelier.python.ScriptRunner
 import io.github.g42l.mathelier.python.events
+import io.github.g42l.mathelier.ui.tableStart
+import io.github.g42l.mathelier.ui.stepsSheet
+import io.github.g42l.mathelier.ui.Sheet
 import io.github.g42l.mathelier.ui.App
 import io.github.g42l.mathelier.ui.AppViewModel
 import io.github.g42l.mathelier.ui.ColorPicker
