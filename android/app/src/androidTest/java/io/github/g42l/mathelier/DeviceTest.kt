@@ -171,22 +171,24 @@ class DeviceTest {
         secret.delete()
     }
 
+    private fun inFront(): String = InstrumentationRegistry.getInstrumentation().uiAutomation
+        .executeShellCommand("dumpsys window").use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
+        .lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString(" ") { it.trim() }
+
     /** Real key events, as from a connected keyboard. */
     @Test
     fun aRealKeyboardTypesFormulas() {
         val device = InstrumentationRegistry.getInstrumentation()
+        // Keys go to the window in front, which may be one of the emulator's.
+        runCatching { compose.waitUntil(20_000) { compose.activity.hasWindowFocus() } }
+        assertTrue("in front: ${inFront()}", compose.activity.hasWindowFocus())
         onMain { model.press(Field.Calculator, Edit.Clear) }
         compose.onNodeWithContentDescription("Expression").performClick()
-        // The first tap on a busy emulator can take so long that it is a hold.
-        fun menus() = compose.onAllNodes(hasText("Paste")).fetchSemanticsNodes().size
-        val held = menus() > 0
-        if (held) device.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
         device.sendStringSync("1/2")
         device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
         device.sendStringSync("+x^2")
         compose.waitForIdle()
-        assertEquals("held: $held, menus: ${menus()}", "1/2+x^2", onMain { model.editor(Field.Calculator).text })
+        assertEquals("1/2+x^2", onMain { model.editor(Field.Calculator).text })
         device.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
         device.sendStringSync("3")
         device.sendKeyDownUpSync(KeyEvent.KEYCODE_MOVE_HOME)
@@ -212,34 +214,6 @@ class DeviceTest {
         key(KeyEvent.KEYCODE_DPAD_UP)
         assertEquals(listOf(listOf("12", "7"), listOf("", "3")), onMain { model.table.map { c -> c.cells.map { it.typed } } })
         assertEquals("B1", onMain { model.selected.name })
-    }
-
-    private fun inFront(): String = InstrumentationRegistry.getInstrumentation().uiAutomation
-        .executeShellCommand("dumpsys window").use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
-        .lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString(" ") { it.trim() }
-
-    @Test
-    fun repeatedStarts() {
-        val device = InstrumentationRegistry.getInstrumentation()
-        for (round in 1..60) {
-            onMain { model.press(Field.Calculator, Edit.Clear); model.keypadOpen = round % 4 < 2 }
-            compose.activityRule.scenario.recreate()
-            if (round % 2 == 0) runCatching { compose.waitUntil(10_000) { compose.activity.hasWindowFocus() } }
-            if (!compose.activity.hasWindowFocus()) Log.i(TAG, "in front: " + inFront())
-            val early = compose.activity.hasWindowFocus()
-            compose.onNodeWithContentDescription("Expression").performClick()
-            val then = compose.activity.hasWindowFocus()
-            var texts = ""
-            for (c in "1/2") {
-                device.sendStringSync(c.toString())
-                texts += " " + onMain { if (model.editor(Field.Calculator).empty) "-" else "+" } + (if (compose.activity.hasWindowFocus()) "w" else "n")
-            }
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            device.sendStringSync("+x^2")
-            compose.waitForIdle()
-            val text = onMain { model.editor(Field.Calculator).text }
-            Log.i(TAG, "typing $round waited=${round % 2 == 0} keypad=${round % 4 < 2} focus before=$early after=$then keys=$texts now=${compose.activity.hasWindowFocus()} view=${onMain { compose.activity.currentFocus?.javaClass?.simpleName }} '$text' ${if (text == "1/2+x^2") "" else "WRONG"}")
-        }
     }
 
     /** Before Android 9, a lost focus went to the next text. */
