@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -409,6 +410,7 @@ class AppTest {
         unfold(false)
 
         // A question stays open.
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasContentDescription("1+1/2"))).performScrollToIndex(0)
         press("Clear history")
         unfold(true)
         compose.onNodeWithText("Clear the history?").assertExists()
@@ -416,6 +418,12 @@ class AppTest {
 
         press("Data")
         press("Finance")
+        val interest = compose.onNode(hasText("Interest % per year") and hasSetTextAction())
+        interest.performClick()
+        for (open in listOf(false, true)) {
+            unfold(open)
+            interest.assertIsFocused()
+        }
         compose.onNodeWithText("Cash flows").performScrollTo().performClick()
         unfold(false)
         compose.onNodeWithText("Type some numbers in the table first.").assertExists()

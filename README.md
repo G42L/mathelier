@@ -114,6 +114,12 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Eight languages:** English, French, Swedish, German, Spanish, Italian,
   Portuguese and Dutch. The app follows the phone, or what you choose in the
   settings.
+- **A real keyboard** works in formulas: `/` starts a fraction, `^` a power and
+  `(` brackets, the arrows move, the space bar leaves a fraction or power, and
+  Enter calculates. Ctrl+Z, C, X and V work too. In the table, arrows, Tab and
+  Enter go to other cells. The wheel of a mouse zooms graphs.
+- **Foldables:** open or close the phone at any time. What is typed, open or
+  scrolled stays as it is.
 - **Text mode** for typing Xcas syntax with the system keyboard.
 - **Exact results** with a decimal value where there is one.
 - **A warning** when an integral crosses a pole and so has no value, such as

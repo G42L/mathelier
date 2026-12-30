@@ -40,6 +40,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.PaymentLine
@@ -95,26 +97,33 @@ fun FinanceScreen(model: AppViewModel) {
 @Composable
 private fun PlanForm(model: AppViewModel, plan: Plan, onTable: () -> Unit, onChange: (Plan) -> Unit) {
     val answer = remember(model.document, plan) { model.finance(plan) }
-    val space = LocalSpace.current
-    if (space.wide && space.width >= 800.dp) {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlanNumbers(plan, onChange)
-                PlanChoices(plan, onChange)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Answered(plan, answer)
-                Details(answer.value, onTable)
+    val wide = LocalSpace.current.run { wide && width >= 800.dp }
+    val part: (@Composable () -> Unit) -> @Composable () -> Unit = { content ->
+        { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } }
+    }
+    // One layout for both, so that typing goes on when a phone unfolds. The
+    // answer stays next to the numbers, also with a keyboard open.
+    val parts = listOf(
+        part { PlanNumbers(plan, onChange) },
+        part { Answered(plan, answer) },
+        part { PlanChoices(plan, onChange) },
+        part { Details(answer.value, onTable) },
+    )
+    Layout(parts, Modifier.fillMaxWidth()) { measurables, space ->
+        val gap = 12.dp.roundToPx()
+        val between = if (wide) 24.dp.roundToPx() else 0
+        val width = if (wide) (space.maxWidth - between) / 2 else space.maxWidth
+        val placed = measurables.map { it.first().measure(Constraints(minWidth = width, maxWidth = width)) }
+        val columns = if (wide) listOf(listOf(0, 2), listOf(1, 3)) else listOf(listOf(0, 1, 2, 3))
+        layout(space.maxWidth, columns.maxOf { c -> c.sumOf { placed[it].height + gap } - gap }) {
+            columns.forEachIndexed { i, column ->
+                var y = 0
+                for (k in column) {
+                    placed[k].place(i * (width + between), y)
+                    y += placed[k].height + gap
+                }
             }
         }
-    } else {
-        // The answer stays next to the numbers, also with a keyboard open.
-        PlanNumbers(plan, onChange)
-        Answered(plan, answer)
-        HorizontalDivider()
-        PlanChoices(plan, onChange)
-        if (answer.value != null) HorizontalDivider()
-        Details(answer.value, onTable)
     }
 }
 
