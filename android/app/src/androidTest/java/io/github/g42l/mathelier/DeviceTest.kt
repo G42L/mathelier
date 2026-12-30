@@ -188,13 +188,17 @@ class DeviceTest {
         onMain { model.openScreen(Screen.Data) }
         compose.onNodeWithContentDescription("A1 ").performClick()
         compose.onNode(hasSetTextAction()).performClick()
+        // The screen follows between two keys, as it does for a person.
+        fun key(code: Int) {
+            device.sendKeyDownUpSync(code)
+            compose.waitForIdle()
+        }
         device.sendStringSync("12")
-        device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+        key(KeyEvent.KEYCODE_ENTER)
         device.sendStringSync("7")
-        device.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        key(KeyEvent.KEYCODE_TAB)
         device.sendStringSync("3")
-        device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-        compose.waitForIdle()
+        key(KeyEvent.KEYCODE_DPAD_UP)
         assertEquals(listOf(listOf("12", "7"), listOf("", "3")), onMain { model.table.map { c -> c.cells.map { it.typed } } })
         assertEquals("B1", onMain { model.selected.name })
     }
@@ -205,8 +209,9 @@ class DeviceTest {
         fun shell(command: String) = InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand(command).use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
         val before = compose.activity
-        for (n in 1..3) calculate("$n+1/2")
-        compose.onNodeWithContentDescription("Clear history").performScrollTo().performClick()
+        calculate("1+1/2")
+        onMain { model.keypadOpen = false }
+        compose.onNodeWithContentDescription("Clear history").performClick()
         compose.onNodeWithText("Clear the history?").assertExists()
         try {
             for (size in listOf("1800x1800", "1080x1800", "1800x1350")) {
