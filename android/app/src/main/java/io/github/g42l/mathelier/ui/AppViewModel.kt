@@ -108,6 +108,11 @@ class AppViewModel @JvmOverloads constructor(
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val file = AtomicFile(File(app.filesDir, "document.json"))
 
+    /** Nothing has ever been saved on this device. */
+    private var firstStart = false
+    /** The page for people who are new here. */
+    var showIntro by mutableStateOf(false)
+
     var tab by mutableStateOf(Screen.Calculator)
         private set
     var document by mutableStateOf(core.snapshot())
@@ -263,7 +268,7 @@ class AppViewModel @JvmOverloads constructor(
 
     /** The same when nothing on the screen wanted the key. */
     fun strayKey(event: KeyEvent): Boolean {
-        val typing = !textMode && !showSettings && steps == null && event.keyCode != KeyEvent.KEYCODE_ESCAPE
+        val typing = !textMode && !showSettings && !showIntro && steps == null && event.keyCode != KeyEvent.KEYCODE_ESCAPE
         return when (tab) {
             Screen.Calculator -> typing && key(Field.Calculator, event)
             Screen.Graphs -> typing && key(if (solid) Field.Surface else Field.Graph, event)
@@ -345,6 +350,24 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     // Calculator
+
+    /** Greets people, but only once and not those who know the app already. */
+    fun welcome() {
+        if (firstStart && !settings.getBoolean(WELCOMED, false)) showIntro = true
+    }
+
+    fun closeIntro() {
+        showIntro = false
+        showSettings = false
+        settings.edit().putBoolean(WELCOMED, true).apply()
+    }
+
+    /** An example from the introduction. */
+    fun tryOut(example: String) {
+        closeIntro()
+        openScreen(Screen.Calculator)
+        submit(example)
+    }
 
     fun submit(input: String) {
         if (running || input.isBlank()) return
@@ -1078,7 +1101,8 @@ class AppViewModel @JvmOverloads constructor(
         val text = try {
             file.readFully().decodeToString()
         } catch (_: IOException) {
-            return // First start.
+            firstStart = true
+            return
         }
         try {
             core.load(text)
@@ -1241,6 +1265,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     private companion object {
+        private const val WELCOMED = "welcomed"
         const val TEXT_MODE = "text_mode"
         private const val GRAPH_SIZE = "graph_size"
         private const val GEOMETRY_SIZE = "geometry_size"

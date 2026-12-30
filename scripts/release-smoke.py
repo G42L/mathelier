@@ -66,6 +66,7 @@ def main():
         sys.exit("the app asks for the internet")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/{ACTIVITY}")
+    tap("Start")  # below the introduction, which only appears the first time
     for key in ("7", "Times", "8", "Enter"):
         tap(key)
     wait_for("56")  # Giac, in its process

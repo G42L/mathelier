@@ -658,6 +658,39 @@ class AppTest {
     }
 
     @Test
+    fun introduction() {
+        val model = start()
+        assertEquals(false, model.showIntro)
+        compose.runOnUiThread { model.welcome() }
+        screenshot("intro")
+        compose.onNodeWithContentDescription("1/3+1/4").performScrollTo().performClick()
+        waitFor { !model.running }
+        assertEquals("7/12", model.lastValue())
+        compose.runOnUiThread { model.welcome() }
+        assertEquals("only once", false, model.showIntro)
+        press("Settings")
+        compose.onNodeWithText("Introduction").performScrollTo().performClick()
+        for (language in Language.entries) {
+            compose.runOnUiThread { model.changeLanguage(language) }
+            screenshot("intro-${language.code}")
+        }
+        compose.runOnUiThread { model.closeIntro() }
+        compose.onNodeWithContentDescription("7/12").assertExists()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", fontScale = 2f)
+    fun introductionInLargeText() {
+        val model = start()
+        compose.runOnUiThread { model.welcome() }
+        screenshot("intro-large")
+        compose.onNodeWithContentDescription("integrate(x*e^x,x)").performScrollTo()
+        screenshot("intro-large-end")
+        compose.onNodeWithText("Start").performClick()
+        assertEquals(false, model.showIntro)
+    }
+
+    @Test
     fun copyAndPaste() {
         val model = start()
         val clipboard = compose.activity.getSystemService(android.content.ClipboardManager::class.java)

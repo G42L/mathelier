@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model.followLanguage()
+        if (savedInstanceState == null) model.welcome()
         setContent {
             val dark = model.look.isDark()
             // Readable icons in the system bars, also if the app's colours
@@ -105,7 +106,9 @@ fun App(model: AppViewModel) {
                         Spacer(Modifier.focusable())
                         // Another language builds everything again.
                         key(model.language) {
-                            if (model.showSettings) {
+                            if (model.showIntro) {
+                                Centered { IntroScreen(model) }
+                            } else if (model.showSettings) {
                                 Centered { SettingsScreen(model) }
                             } else {
                                 Screens(model)

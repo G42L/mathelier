@@ -154,6 +154,7 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         Note(tr("The app has no access to the internet and collects nothing."))
         val links = LocalUriHandler.current
         val phone = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+        Line(MathelierIcons.Next, tr("Introduction")) { model.showIntro = true }
         Line(MathelierIcons.Mail, tr("Send feedback")) {
             // Without an app for mail there is nobody to open it.
             runCatching {

@@ -64,6 +64,7 @@ class DeviceTest {
 
     @Before
     fun startEmpty() = onMain {
+        model.closeIntro()
         model.clearHistory()
         model.document.definitions.forEach { model.deleteDefinition(it.name) }
         model.document.plots.forEach { model.deletePlot(it.id) }
@@ -554,6 +555,28 @@ class DeviceTest {
         var inside = 0L
         repeat(40) { n -> onMain { inside -= System.nanoTime(); model.setVariable("a", n / 9.0); inside += System.nanoTime() } }
         Log.i(TAG, "of that, the calculation took ${inside / 40_000} µs")
+        // SAMPLING
+        val main = android.os.Looper.getMainLooper().thread
+        val seen = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        var samples = 0
+        val sampling = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sampler = kotlin.concurrent.thread {
+            while (sampling.get()) {
+                val stack = main.stackTrace
+                if (stack.none { it.methodName == "nativePollOnce" }) {
+                    samples++
+                    for (f in stack.map { "${it.className.substringAfter("androidx.compose.")}.${it.methodName}" }.toSet()) seen.merge(f, 1, Int::plus)
+                    stack.firstOrNull()?.let { seen.merge("TOP ${it.className}.${it.methodName}", 1, Int::plus) }
+                }
+                Thread.sleep(1)
+            }
+        }
+        repeat(100) { n -> onMain { model.setVariable("a", n / 9.0) } }
+        sampling.set(false)
+        sampler.join()
+        Log.i(TAG, "busy samples: $samples")
+        for ((f, n) in seen.entries.sortedByDescending { it.value }.filter { it.value * 50 > samples }.take(260)) Log.i(TAG, "sample $n $f")
+        // SAMPLED
         onMain { model.save() }
         val core = io.github.g42l.mathelier.core.Core()
         core.load(java.io.File(compose.activity.filesDir, "document.json").readText())
