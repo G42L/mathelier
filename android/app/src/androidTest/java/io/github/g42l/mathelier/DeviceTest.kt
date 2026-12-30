@@ -214,6 +214,29 @@ class DeviceTest {
         assertEquals("B1", onMain { model.selected.name })
     }
 
+    @Test
+    fun repeatedStarts() {
+        val device = InstrumentationRegistry.getInstrumentation()
+        for (round in 1..60) {
+            onMain { model.press(Field.Calculator, Edit.Clear); model.keypadOpen = round % 4 < 2 }
+            compose.activityRule.scenario.recreate()
+            if (round % 2 == 0) compose.waitUntil(10_000) { compose.activity.hasWindowFocus() }
+            val early = compose.activity.hasWindowFocus()
+            compose.onNodeWithContentDescription("Expression").performClick()
+            val then = compose.activity.hasWindowFocus()
+            var texts = ""
+            for (c in "1/2") {
+                device.sendStringSync(c.toString())
+                texts += " " + onMain { if (model.editor(Field.Calculator).empty) "-" else "+" } + (if (compose.activity.hasWindowFocus()) "w" else "n")
+            }
+            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            device.sendStringSync("+x^2")
+            compose.waitForIdle()
+            val text = onMain { model.editor(Field.Calculator).text }
+            Log.i(TAG, "typing $round waited=${round % 2 == 0} keypad=${round % 4 < 2} focus before=$early after=$then keys=$texts now=${compose.activity.hasWindowFocus()} view=${onMain { compose.activity.currentFocus?.javaClass?.simpleName }} '$text' ${if (text == "1/2+x^2") "" else "WRONG"}")
+        }
+    }
+
     /** Before Android 9, a lost focus went to the next text. */
     @Test
     fun theFocusDoesNotWander() {
