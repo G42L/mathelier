@@ -177,11 +177,16 @@ class DeviceTest {
         val device = InstrumentationRegistry.getInstrumentation()
         onMain { model.press(Field.Calculator, Edit.Clear) }
         compose.onNodeWithContentDescription("Expression").performClick()
+        // The first tap on a busy emulator can take so long that it is a hold.
+        fun menus() = compose.onAllNodes(hasText("Paste")).fetchSemanticsNodes().size
+        val held = menus() > 0
+        if (held) device.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
         device.sendStringSync("1/2")
         device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
         device.sendStringSync("+x^2")
         compose.waitForIdle()
-        assertEquals("1/2+x^2", onMain { model.editor(Field.Calculator).text })
+        assertEquals("held: $held, menus: ${menus()}", "1/2+x^2", onMain { model.editor(Field.Calculator).text })
         device.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
         device.sendStringSync("3")
         device.sendKeyDownUpSync(KeyEvent.KEYCODE_MOVE_HOME)
@@ -207,27 +212,6 @@ class DeviceTest {
         key(KeyEvent.KEYCODE_DPAD_UP)
         assertEquals(listOf(listOf("12", "7"), listOf("", "3")), onMain { model.table.map { c -> c.cells.map { it.typed } } })
         assertEquals("B1", onMain { model.selected.name })
-    }
-
-    @Test
-    fun repeatedTyping() {
-        val device = InstrumentationRegistry.getInstrumentation()
-        for (round in 1..40) {
-            onMain { model.press(Field.Calculator, Edit.Clear) }
-            val start = SystemClock.elapsedRealtime()
-            compose.onNodeWithContentDescription("Expression").performClick()
-            val clicked = SystemClock.elapsedRealtime() - start
-            device.sendStringSync("1/2")
-            device.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            device.sendStringSync("+x^2")
-            compose.waitForIdle()
-            val text = onMain { model.editor(Field.Calculator).text }
-            val empty = onMain { model.editor(Field.Calculator).empty }
-            val menu = compose.onAllNodes(androidx.compose.ui.test.hasText("Paste")).fetchSemanticsNodes().size
-            Log.i(TAG, "typing $round: '$text' empty=$empty menu=$menu click=$clicked ms ${if (text == "1/2+x^2") "" else "WRONG"}")
-            if (menu > 0) device.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            compose.waitForIdle()
-        }
     }
 
     /** Before Android 9, a lost focus went to the next text. */
