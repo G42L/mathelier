@@ -139,6 +139,7 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   are refused.
 - **Live results:** mark a calculation *Live* and it follows its variables.
 - **Graphs** of anything in `x`, including calculus such as `diff(f(x),x)`.
+  Tap a formula in the list to correct it, hold it to copy it.
   Drag to move and pinch to zoom, or double-tap to zoom in. With one finger: tap,
   then touch again and slide down to zoom in or up to zoom out. Tap a curve to
   trace it.
