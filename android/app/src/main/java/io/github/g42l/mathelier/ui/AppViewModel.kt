@@ -299,7 +299,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     /** Hands a sheet to another app, as a picture or a PDF. */
-    fun share(asPdf: Boolean, paper: Color, sheet: Sheet.() -> Unit) {
+    internal fun share(asPdf: Boolean, paper: Color, sheet: Sheet.() -> Unit) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             try {
