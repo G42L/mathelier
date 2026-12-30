@@ -174,6 +174,8 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   summary.
 - **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
   with R². On the graph, the curve follows the table.
+- **Checked twice:** every definite integral is also calculated numerically, and
+  a warning appears if the two don't agree or if the integral has no value.
 - **Finance:** loans and savings with any one number unknown, the balance as a
   graph and every payment in a table. Nominal and effective interest rates, and
   the present value and internal rate of return of a column of cash flows.
@@ -327,6 +329,11 @@ run the installed app on a device or emulator, with Giac in its isolated
 process: `cd android && ../scripts/device-test.sh`. To refresh the pictures above, copy
 `android/app/build/screenshots` to `docs/images`. The 3D picture comes from
 `emulator-results`, because the simulator swaps red and blue there.
+
+`crates/mathelier-core/tests/answers.jsonl` holds more than 500 calculations with
+their answers according to mpmath and SymPy, from determinants to integrals. A
+test compares the calculator with them. `scripts/reference_answers.py` writes the
+file; with another seed as argument it tries other calculations.
 
 `scripts/arm-test.sh` runs the Giac tests as the ARM code that phones use. The
 emulators on GitHub are Intel ones, and some problems only exist on ARM.

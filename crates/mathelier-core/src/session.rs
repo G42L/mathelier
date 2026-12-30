@@ -22,13 +22,19 @@ use cas_core::{CasError, Evaluation};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 type CasResult = Result<Evaluation, CasError>;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
-    Snapshot,
+    /// With `changes`, only what changed in the history since the last time:
+    /// a full one would take longer than moving a slider may.
+    Snapshot {
+        #[serde(default)]
+        changes: bool,
+    },
     Save,
     Load { document: String },
     Prepare { input: String },
@@ -201,6 +207,8 @@ pub struct Session {
     editors: [Editor; 3],
     table_undo: Vec<Sheet>,
     workshop: Workshop,
+    /// Entries as they were sent last, as hashes.
+    sent: HashMap<u64, u64>,
 }
 
 const MAX_UNDO: usize = 50;
@@ -477,9 +485,23 @@ impl Session {
                     }
                 }
             }
-            Request::Snapshot => {
+            Request::Snapshot { changes } => {
                 d.refuse_live();
-                snapshot(d)
+                let mut all = snapshot(d);
+                if changes {
+                    let Value::Array(entries) = all["history"].take() else { unreachable!() };
+                    all["ids"] = d.history.iter().map(|e| e.id).collect();
+                    let before = std::mem::take(&mut self.sent);
+                    let changed = d.history.iter().zip(entries).filter(|(e, value)| {
+                        let mut hasher = DefaultHasher::new();
+                        value.to_string().hash(&mut hasher);
+                        let new = hasher.finish();
+                        self.sent.insert(e.id, new);
+                        before.get(&e.id) != Some(&new)
+                    });
+                    all["history"] = changed.map(|(_, value)| value).collect();
+                }
+                all
             }
             Request::Save => json!(d.save()),
             Request::SetDegrees { degrees } => {
@@ -633,6 +655,7 @@ fn snapshot(d: &Document) -> Value {
             let warning = remarks.pole.map(|(x, at)| {
                 tr!("Careful: the function has a pole at {0}, so this integral has no value", format!("{x} = {at}"))
             });
+            let warning = warning.or(remarks.doubt.map(|v| tr!("Careful: calculating it another way gives {0}", v)));
             json!({
                 "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
                 "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),

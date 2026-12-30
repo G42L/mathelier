@@ -526,6 +526,7 @@
  "Years until the money doubles": "År tills pengarna fördubblas",
  "These steps couldn't be checked, so they aren't shown": "De här stegen kunde inte kontrolleras och visas därför inte",
  "Careful: the function has a pole at {0}, so this integral has no value": "Se upp: funktionen har en pol vid {0}, så integralen har inget värde",
+ "Careful: calculating it another way gives {0}": "Se upp: ett annat sätt att räkna ger {0}",
  "{0} against {1}": "{0} mot {1}",
  "The loan": "Lånet",
  "The start": "Startbeloppet",

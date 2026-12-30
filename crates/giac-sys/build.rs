@@ -1,7 +1,10 @@
 //! Compiles Giac for whichever target Cargo is building,
 //! then links the GMP/MPFR archives that ship in GeoGebra's Giac repository.
 
-use std::{env, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 // Same list as GIAC_SOURCES in Giac's CMakeLists.txt.
 const SOURCES: &[&str] = &[
@@ -30,6 +33,58 @@ const DEFINES: &[(&str, Option<&str>)] = &[
     ("HAVE_SYS_TIME_H", None),
     ("HAVE_SYSCONF", None),
 ];
+
+/// Corrections to Giac: file, the text before which to insert, and what.
+const FIXES: &[(&str, &str, &str)] = &[
+    // Looks for the smallest and largest value of an expression and overlooks
+    // the poles of a tangent, so that abs(tan(x+6)) became -tan(x+6).
+    (
+        "alg_ext.cc",
+        "    if (range[0]==minus_inf || range[1]==plus_inf){\n      // periodic function?",
+        r#"    {
+      vecteur tans=lop(expr,at_tan);
+      for (unsigned i=0;i<tans.size();++i){
+	gen arg=tans[i]._SYMBptr->feuille,a,b;
+	if (!contains(arg,var))
+	  continue;
+	if (is_inf(range[0]) || is_inf(range[1]) || !is_linear_wrt(arg,var,a,b,contextptr))
+	  return undef;
+	gen from=evalf_double(a*range[0]+b,1,contextptr),to=evalf_double(a*range[1]+b,1,contextptr);
+	if (from.type!=_DOUBLE_ || to.type!=_DOUBLE_ || std::floor(from._DOUBLE_val/M_PI+0.5)!=std::floor(to._DOUBLE_val/M_PI+0.5))
+	  return undef;
+      }
+    }
+"#,
+    ),
+    // For z<0 it is the integral of the real power, whose sign depends on the
+    // power: integrate(x*exp(x^3),x,-1,1) was -1.13 instead of 0.43.
+    (
+        "usual.cc",
+        "      return regularize?std::exp(-lngamma(s))*zs:zs;",
+        r#"      for (int q=1;q<100;q+=2){
+	double p=std::floor(s*q+0.5);
+	if (std::fabs(s*q-p)<1e-11*q){
+	  if (std::fmod(p,2)==0)
+	    zs=-zs;
+	  break;
+	}
+      }
+"#,
+    ),
+];
+
+/// Writes corrected copies of Giac's files and returns their folder.
+fn with_fixes(cpp: &Path) -> PathBuf {
+    let folder = PathBuf::from(env::var("OUT_DIR").unwrap()).join("fixed");
+    fs::create_dir_all(&folder).unwrap();
+    for (file, before, addition) in FIXES {
+        let copy = folder.join(file);
+        let text = fs::read_to_string(cpp.join(file)).unwrap();
+        assert_eq!(text.matches(before).count(), 1, "Giac's {file} changed; check the fix in build.rs");
+        fs::write(copy, text.replace(before, &format!("{addition}{before}"))).unwrap();
+    }
+    folder
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -104,7 +159,12 @@ fn main() {
     if android {
         lib.cpp_link_stdlib("c++_static");
     }
-    lib.files(SOURCES.iter().map(|f| cpp.join(f))).compile("giac");
+    let fixed = with_fixes(&cpp);
+    lib.files(SOURCES.iter().map(|f| match fixed.join(f) {
+        path if path.exists() => path,
+        _ => cpp.join(f),
+    }));
+    lib.compile("giac");
 
     let mut font = cc::Build::new();
     configure(&mut font);

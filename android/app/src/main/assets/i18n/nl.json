@@ -526,6 +526,7 @@
  "Years until the money doubles": "Jaren tot het geld verdubbelt",
  "These steps couldn't be checked, so they aren't shown": "Deze stappen konden niet worden gecontroleerd en worden daarom niet getoond",
  "Careful: the function has a pole at {0}, so this integral has no value": "Let op: de functie heeft een pool bij {0}, dus deze integraal heeft geen waarde",
+ "Careful: calculating it another way gives {0}": "Let op: op een andere manier berekend komt er {0} uit",
  "{0} against {1}": "{0} tegen {1}",
  "The loan": "De lening",
  "The start": "Het beginbedrag",

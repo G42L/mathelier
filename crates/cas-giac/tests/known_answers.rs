@@ -111,3 +111,36 @@ fn errors_are_reported() {
     assert!(matches!(eval("0/0"), Err(CasError::Evaluation(_))));
     assert_eq!(eval("1+1").unwrap().exact, "2", "engine still usable after errors");
 }
+
+/// Giac alone overlooks the poles of tangents; giac-sys/build.rs corrects it.
+#[test]
+fn a_tangent_has_no_fixed_sign() {
+    for (input, expected) in [
+        ("abs(tan(x+6))", "abs(tan(x+6))"),
+        ("abs(tan(5*x-8))", "abs(tan(5*x-8))"),
+        ("abs(tan(1/x))", "abs(tan(1/x))"),
+        ("sqrt(tan(x+6)^2)", "abs(tan(x+6))"),
+        ("sign(tan(x-7))", "sign(tan(x-7))"),
+        ("abs(tan(6))", "-tan(6)"),
+        ("abs(sin(x)-2)", "-sin(x)+2"),
+    ] {
+        assert_eq!(eval(input).unwrap().exact, expected, "{input}");
+    }
+    let slope = eval("subst(diff(abs(tan(x+6)),x),x=0.0)").unwrap();
+    assert!((slope.exact.parse::<f64>().unwrap() + 1.0846).abs() < 1e-3, "{}", slope.exact);
+}
+
+/// Corrected in giac-sys/build.rs too.
+#[test]
+fn integrals_of_exponentials_of_powers() {
+    // Compared with mpmath.
+    for (input, expected) in [
+        ("integrate(x*exp(x^3),x,-1,1)", 0.431300867228),
+        ("integrate(x*exp(x^3),x,-2,-1)", -0.10142259532),
+        ("integrate(exp(x^3),x,-2,1)", 2.23485793227),
+        ("integrate(exp(x^5),x,-1,1)", 2.09496817132),
+        ("integrate(exp(-x^4),x,-1,2)", 1.75124106845),
+    ] {
+        assert!((number(input) - expected).abs() < 1e-9, "{input}");
+    }
+}

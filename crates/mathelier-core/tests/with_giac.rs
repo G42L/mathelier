@@ -729,3 +729,46 @@ fn sequences_on_the_graph() {
     d.reduce_plot(id, r.setup.clone(), giac(&r.setup, &r.input)).unwrap();
     assert_eq!(d.terms(id, 4).unwrap(), [(0, 0.0), (1, 1.0), (2, 5.0), (3, 14.0)]);
 }
+
+#[test]
+fn infinity_as_a_word_is_positive() {
+    let mut s = Session::default();
+    for (input, expected) in [
+        ("limit(ln(x)/x,x,infinity)", "0"),
+        ("limit(x^3,x,infinity)", "+infinity"),
+        ("limit(x^3,x,-infinity)", "-infinity"),
+        ("integrate(exp(-x^2),x,-infinity,infinity)", "√pi"),
+        ("infinity2+1", "infinity2+1"),
+        ("myinfinity", "myinfinity"),
+    ] {
+        submit(&mut s, input, |a, b| GiacEngine.evaluate(a, b, Duration::from_secs(10)));
+        let Outcome::Value { exact, .. } = &s.document.history.last().unwrap().outcome else { panic!("{input}") };
+        assert_eq!(exact, expected, "{input}");
+    }
+}
+
+/// Only what is new or different in the history is sent again.
+#[test]
+fn changes_of_the_history() {
+    let mut s = Session::default();
+    let changes = |s: &mut Session| -> (Vec<u64>, Vec<u64>) {
+        let answer: serde_json::Value = serde_json::from_str(&s.call(r#"{"op":"snapshot","changes":true}"#)).unwrap();
+        let list = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|v| v["id"].as_u64().or(v.as_u64()).unwrap()).collect();
+        (list(&answer["ok"]["ids"]), list(&answer["ok"]["history"]))
+    };
+    let run = |s: &mut Session, input: &str| submit(s, input, |a, b| GiacEngine.evaluate(a, b, Duration::from_secs(10)));
+    run(&mut s, "a:=2");
+    run(&mut s, "a+1");
+    run(&mut s, "5+5");
+    let ids = changes(&mut s).0;
+    assert_eq!(changes(&mut s), (ids.clone(), vec![]));
+    let [_, sum, _] = ids[..] else { panic!("{ids:?}") };
+    s.call(&format!(r#"{{"op":"set_live","id":{sum},"live":true}}"#));
+    assert_eq!(changes(&mut s), (ids.clone(), vec![sum]));
+    s.call(r#"{"op":"set_variable","name":"a","value":3}"#);
+    assert_eq!(changes(&mut s), (ids.clone(), vec![sum]), "its result is out of date");
+    s.call(&format!(r#"{{"op":"delete_entry","id":{sum}}}"#));
+    assert_eq!(changes(&mut s), (vec![ids[0], ids[2]], vec![]));
+    let whole: serde_json::Value = serde_json::from_str(&s.call(r#"{"op":"snapshot"}"#)).unwrap();
+    assert_eq!(whole["ok"]["history"].as_array().unwrap().len(), 2);
+}

@@ -12,6 +12,7 @@ use crate::shapes;
 use crate::slope::Slope;
 use crate::sheet::{letter, Sheet, Value, Values};
 use crate::stats::{self, Fit, Model};
+use crate::area::{doubt, settle};
 use crate::poles::pole;
 use crate::steps::{work_out, Worked};
 use crate::surface::{Rgb, Scene, View3};
@@ -54,6 +55,8 @@ pub struct Remarks {
     pub steps: bool,
     /// The variable of an integral that has no value, and where its pole is.
     pub pole: Option<(String, String)>,
+    /// What an integral is according to a second calculation that disagrees.
+    pub doubt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -351,6 +354,23 @@ impl Entry {
     }
 }
 
+/// Giac's `infinity` has no sign, which few limits can be calculated with.
+/// People mean `inf`, which the key ∞ writes.
+fn signed_infinity(text: &str) -> String {
+    const WORD: &str = "infinity";
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(WORD) {
+        let (before, after) = (&rest[..at], &rest[at + WORD.len()..]);
+        let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let joined = part(before.chars().next_back().or(out.chars().next_back())) || part(after.chars().next());
+        out.push_str(before);
+        out.push_str(if joined { WORD } else { "inf" });
+        rest = after;
+    }
+    out + rest
+}
+
 impl Document {
     /// Makes the most of unusual values that a file may contain.
     fn repair(&mut self) {
@@ -607,6 +627,11 @@ impl Document {
 
     /// The CAS request for a line typed in the calculator.
     pub fn prepare(&self, input: &str) -> Result<CasRequest, String> {
+        let request = self.request(input)?;
+        Ok(CasRequest { input: signed_infinity(&request.input), ..request })
+    }
+
+    fn request(&self, input: &str) -> Result<CasRequest, String> {
         Ok(match parse_statement(input)? {
             Statement::Calculate(text) => {
                 self.check_shapes(text)?;
@@ -628,7 +653,7 @@ impl Document {
     pub fn commit(&mut self, input: &str, result: Result<Evaluation, CasError>) -> u64 {
         let input = input.trim().to_string();
         let setup = self.prepare(&input).map(|r| r.setup).unwrap_or_default();
-        let outcome = match result {
+        let outcome = match settle(&input, &setup, result) {
             Err(e) => Outcome::Error { message: message(&e) },
             Ok(value) => self
                 .apply(&input, value)
@@ -724,14 +749,16 @@ impl Document {
     /// every change of the document asks again.
     pub fn remarks(&self, entry: &Entry) -> Remarks {
         thread_local!(static SEEN: RefCell<HashMap<u64, Remarks>> = RefCell::default());
-        let Outcome::Value { exact, .. } = &entry.outcome else { return Remarks::default() };
+        let Outcome::Value { exact, approx } = &entry.outcome else { return Remarks::default() };
         let mut key = DefaultHasher::new();
         (&entry.input, &entry.setup, exact).hash(&mut key);
         let key = key.finish();
         if let Some(known) = SEEN.with_borrow(|s| s.get(&key).cloned()) {
             return known;
         }
-        let remarks = Remarks { steps: self.steps(entry).is_some(), pole: pole(&entry.input, &entry.setup, exact) };
+        let pole = pole(&entry.input, &entry.setup, exact);
+        let doubt = if pole.is_some() { None } else { doubt(&entry.input, &entry.setup, exact, approx.as_deref()) };
+        let remarks = Remarks { steps: self.steps(entry).is_some(), pole, doubt };
         SEEN.with_borrow_mut(|s| {
             if s.len() > 4 * MAX_HISTORY {
                 s.clear();
@@ -789,7 +816,7 @@ impl Document {
         result: Result<Evaluation, CasError>,
     ) -> Result<(), String> {
         let input = self.entry(id)?.input.clone();
-        let outcome = match result.map_err(|e| message(&e)).and_then(|v| self.with_units(&input, v)) {
+        let outcome = match settle(&input, &setup, result).map_err(|e| message(&e)).and_then(|v| self.with_units(&input, v)) {
             Ok(v) => Outcome::Value { exact: v.exact, approx: v.approx },
             Err(message) => Outcome::Error { message },
         };

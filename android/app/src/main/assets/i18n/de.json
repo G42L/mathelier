@@ -526,6 +526,7 @@
  "Years until the money doubles": "Jahre, bis sich das Geld verdoppelt",
  "These steps couldn't be checked, so they aren't shown": "Dieser Rechenweg konnte nicht geprüft werden und wird daher nicht gezeigt",
  "Careful: the function has a pole at {0}, so this integral has no value": "Achtung: Die Funktion hat einen Pol bei {0}, daher hat dieses Integral keinen Wert",
+ "Careful: calculating it another way gives {0}": "Achtung: Auf anderem Weg berechnet ergibt sich {0}",
  "{0} against {1}": "{0} gegen {1}",
  "The loan": "Das Darlehen",
  "The start": "Der Anfangsbetrag",

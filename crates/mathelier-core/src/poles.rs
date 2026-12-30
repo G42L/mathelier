@@ -25,7 +25,7 @@ pub fn pole(input: &str, setup: &[String], exact: &str) -> Option<(String, Strin
     search(&parse(text).ok()?, &definitions(setup))
 }
 
-fn definitions(setup: &[String]) -> Definitions {
+pub fn definitions(setup: &[String]) -> Definitions {
     let read = |line: &String| {
         let (left, body) = line.split_once(":=")?;
         let (name, params) = match left.split_once('(') {

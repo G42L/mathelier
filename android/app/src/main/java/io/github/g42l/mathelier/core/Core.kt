@@ -325,10 +325,30 @@ class Core {
         else EditorText.Missing(o.getString("missing"), EditorState.parse(o.getJSONObject("editor")))
     }
 
+    private var history = emptyList<Entry>()
+
+    /** The history as it is now, although only its changes are sent. */
+    private fun update(o: JSONObject): List<Entry>? {
+        val changed = o.getJSONArray("history").objects().map(::entry)
+        val ids = o.getJSONArray("ids")
+        val same = ids.length() == history.size && history.indices.all { ids.getLong(it) == history[it].id }
+        if (changed.isEmpty() && same) return history
+        val known = HashMap<Long, Entry>()
+        history.associateByTo(known) { it.id }
+        changed.associateByTo(known) { it.id }
+        return List(ids.length()) { known[ids.getLong(it)] ?: return null }
+    }
+
+    @Synchronized
     fun snapshot(): Snapshot {
-        val o = call("snapshot") as JSONObject
+        var o = call("snapshot", "changes" to true) as JSONObject
+        // Everything, should an earlier answer have been lost.
+        history = update(o) ?: run {
+            o = call("snapshot") as JSONObject
+            o.getJSONArray("history").objects().map(::entry)
+        }
         return Snapshot(
-            history = o.getJSONArray("history").objects().map(::entry),
+            history = history,
             plots = o.getJSONArray("plots").objects().map(::plot),
             definitions = o.getJSONArray("definitions").objects()
                 .map { Definition(it.getString("name"), it.getString("text")) },

@@ -10,8 +10,8 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C target-feature=+crt-stat
 export CARGO_TARGET_DIR=$PWD/target/arm-test
 cargo ndk -t arm64-v8a --platform 26 test --release --locked --no-run \
     -p cas-giac --test known_answers --test degrees
-cargo ndk -t arm64-v8a --platform 26 test --release --locked --no-run -p mathelier-core --test with_giac
-for name in known_answers degrees with_giac; do
+cargo ndk -t arm64-v8a --platform 26 test --release --locked --no-run -p mathelier-core --test with_giac --test answers
+for name in known_answers degrees with_giac answers; do
     program=$(find "$CARGO_TARGET_DIR/aarch64-linux-android/release" -type f -executable -name "$name-*" -printf "%T@ %p\n" | sort -rn | sed -n "1s/^[^ ]* //p")
     [ -n "$program" ] || { echo "$name wasn't built" >&2; exit 1; }
     echo "$name"

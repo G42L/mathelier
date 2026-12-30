@@ -1,6 +1,7 @@
 #[macro_use]
 pub mod words;
 pub mod analysis;
+mod area;
 pub mod chance;
 pub mod curves;
 mod derive;
