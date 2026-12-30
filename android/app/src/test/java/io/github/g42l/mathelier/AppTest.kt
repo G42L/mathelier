@@ -1592,6 +1592,8 @@ class AppTest {
         assertEquals(model.view3, again.view3)
         assertEquals(1, model.geometry.objects.size)
         assertEquals("print(3)", again.code.text)
-        assertEquals(model.geometry.copy(hint = ""), again.geometry.copy(hint = ""))
+        // What could be undone is not kept.
+        fun kept(m: AppViewModel) = m.geometry.copy(hint = "", canUndo = false, canRedo = false)
+        assertEquals(kept(model), kept(again))
     }
 }
