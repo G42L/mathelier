@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -46,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -183,8 +186,16 @@ private fun Note(text: String) = Text(
 )
 
 /** One of a few, all in sight. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) {
+    if (LocalDensity.current.fontScale > 1.5f) {
+        // Words this large need a line of their own.
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (choice in choices) FilterChip(choice == chosen, { onChoose(choice) }, { Text(label(choice)) })
+        }
+        return
+    }
     SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth()) {
         choices.forEachIndexed { i, choice ->
             SegmentedButton(
@@ -208,7 +219,7 @@ private fun LanguageMenu(model: AppViewModel) {
             value = model.chosenLanguage?.title ?: like,
             onValueChange = {},
             readOnly = true,
-            singleLine = true,
+            maxLines = 2,
             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                 .semantics { contentDescription = tr("Language") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },

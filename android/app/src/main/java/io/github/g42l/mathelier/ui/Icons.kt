@@ -130,10 +130,16 @@ fun FittingText(text: String, size: TextUnit, color: Color, modifier: Modifier =
     BasicText(
         text,
         modifier,
-        style = LocalTextStyle.current.copy(color = color, textAlign = TextAlign.Center, fontWeight = weight),
+        style = LocalTextStyle.current.copy(
+            color = color,
+            textAlign = TextAlign.Center,
+            fontWeight = weight,
+            // Otherwise the empty space above and below has to fit as well.
+            lineHeight = TextUnit.Unspecified,
+        ),
         maxLines = 1,
         softWrap = false,
-        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = size, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = 4.sp, maxFontSize = size, stepSize = 0.5.sp),
     )
 }
 
