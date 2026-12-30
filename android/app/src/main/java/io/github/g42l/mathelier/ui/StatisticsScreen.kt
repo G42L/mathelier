@@ -62,7 +62,7 @@ fun StatisticsScreen(model: AppViewModel) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(MathelierIcons.Back, tr("Back to the table"), onClick = { model.showStatistics = false })
-            Text(tr("Statistics"), style = MaterialTheme.typography.titleLarge)
+            Title(tr("Statistics"))
         }
         var part by rememberSaveable { mutableStateOf(if (usable.isEmpty()) Part.Distributions else Part.Columns) }
         Options(Part.entries, part, { it.label }) { part = it }

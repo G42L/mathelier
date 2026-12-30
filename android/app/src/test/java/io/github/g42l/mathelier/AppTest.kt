@@ -8,12 +8,17 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
@@ -58,16 +63,23 @@ import io.github.g42l.mathelier.python.ScriptRunner
 import io.github.g42l.mathelier.python.events
 import io.github.g42l.mathelier.ui.App
 import io.github.g42l.mathelier.ui.AppViewModel
+import io.github.g42l.mathelier.ui.ColorPicker
 import io.github.g42l.mathelier.ui.FeatureKind
 import io.github.g42l.mathelier.ui.FormulaKeys
+import io.github.g42l.mathelier.ui.Gold
 import io.github.g42l.mathelier.ui.Look
+import io.github.g42l.mathelier.ui.MathelierTheme
 import io.github.g42l.mathelier.ui.Output
 import io.github.g42l.mathelier.ui.Screen
 import io.github.g42l.mathelier.ui.Token
 import io.github.g42l.mathelier.ui.afterTyping
+import io.github.g42l.mathelier.ui.colorFrom
+import io.github.g42l.mathelier.ui.contrast
+import io.github.g42l.mathelier.ui.hex
 import io.github.g42l.mathelier.ui.insert
 import io.github.g42l.mathelier.ui.pythonTokens
 import io.github.g42l.mathelier.ui.resized
+import io.github.g42l.mathelier.ui.schemeFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -490,6 +502,145 @@ class AppTest {
     @Config(sdk = [36], qualifiers = "w400dp-h640dp-xxhdpi")
     fun folded() = foldable("fold-outer")
 
+    /** What a screen reader or a large finger would stumble over, on one screen. */
+    private fun audit(where: String): List<String> {
+        compose.waitForIdle()
+        val found = mutableListOf<String>()
+        val least = 48 * compose.density.density - 1
+        for (node in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes(atLeastOneRootRequired = false)) {
+            val names = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.let { "field" })
+            val name = names.joinToString(" ").trim()
+            val size = node.touchBoundsInRoot
+            if (name.isEmpty()) found += "$where: no name at ${node.boundsInRoot}"
+            if (node.boundsInRoot.width > 0 && (size.width < least || size.height < least)) {
+                val d = compose.density.density
+                found += "$where: small ${(size.width / d).toInt()}x${(size.height / d).toInt()} $name"
+            }
+        }
+        return found
+    }
+
+    /** Opens every screen in turn. */
+    private fun everyScreen(model: AppViewModel, visit: (String) -> Unit) {
+        model.enter("a:=2")
+        model.enter("solve(x^2-2x-1=0,x)")
+        model.enter("diff(sqrt(x)/(x+1),x)")
+        for ((page, name) in listOf("123" to "numbers", "f(x)" to "functions", "abc" to "letters", "km" to "units", "[ ]" to "matrices")) {
+            press("Page $page")
+            visit("calculator-$name")
+        }
+        press("Page 123")
+        compose.runOnUiThread { model.showSteps(model.document.history[1].id) }
+        waitFor { model.steps != null }
+        visit("steps")
+        press("Graphs")
+        compose.runOnUiThread {
+            model.keypadOpen = false
+            model.addPlot("a*sin(x)")
+            model.addPlot("x^2/9-3")
+            model.toggleFeatures(FeatureKind.Intersections)
+        }
+        visit("graphs")
+        press("Geometry")
+        visit("geometry")
+        press("Data")
+        compose.runOnUiThread { model.paste("1\t2.1\n2\t3.9\n3\t6.2\n4\t8.1") }
+        visit("table")
+        press("Column B")
+        visit("column")
+        compose.runOnUiThread { model.editColumn(null) }
+        press("Statistics")
+        visit("statistics")
+        press("Back to the table")
+        press("Finance")
+        visit("finance")
+        press("Python")
+        visit("python")
+        press("Settings")
+        visit("settings")
+    }
+
+    @Test
+    fun everythingHasANameAndRoom() {
+        val model = start()
+        val found = mutableListOf<String>()
+        everyScreen(model) { found += audit(it) }
+        assertEquals(emptyList<String>(), found.distinct())
+    }
+
+    private fun largeText(name: String) {
+        val model = start()
+        everyScreen(model) { screenshot("$name-$it") }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", fontScale = 1.3f)
+    fun largerText() = largeText("text130")
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", fontScale = 2f)
+    fun largestText() = largeText("text200")
+
+    @Test
+    fun accentColours() {
+        // Whatever is chosen: readable, and it stands out.
+        val extremes = listOf(Color.Black, Color.White, Color.Gray, Color.Yellow, Color.Blue, Color.Red, Color.Green, Color.Cyan, Color.Magenta)
+        val random = kotlin.random.Random(1)
+        for (accent in extremes + List(3000) { Color(random.nextInt() or 0xFF000000.toInt()) }) {
+            for (dark in listOf(false, true)) {
+                val c = schemeFor(accent, dark)
+                val what = "${hex(accent)} dark=$dark"
+                assertTrue("$what button", contrast(c.primary, c.onPrimary) >= 4.5f)
+                assertTrue("$what on paper", contrast(c.primary, c.surface) >= 4.5f)
+                assertTrue("$what marked", contrast(c.primaryContainer, c.onPrimaryContainer) >= 4.5f)
+                assertTrue("$what stands out", contrast(c.primaryContainer, c.surface) >= 1.19f)
+            }
+        }
+        assertEquals(Color(0xFF1A2B3C), colorFrom(" #1a2B3c"))
+        assertEquals(Color(0xFFAABBCC), colorFrom("abc"))
+        for (bad in listOf("", "#", "12345", "ggg", "#1234567", "-12345")) assertEquals(bad, null, colorFrom(bad))
+
+        val model = start()
+        press("Settings")
+        press("Blue")
+        assertEquals(Color(0xFF3D7DD8), model.accent)
+        screenshot("accent-settings")
+        assertEquals("kept", model.accent, AppViewModel(ApplicationProvider.getApplicationContext<Application>(), DirectCas()).accent)
+        press("Back")
+        model.enter("solve(x^2=2,x)")
+        compose.runOnUiThread { model.changeAccent(Color(0xFFD02020)) }
+        screenshot("accent-red")
+        compose.runOnUiThread { model.changeLook(Look.Dark) }
+        screenshot("accent-red-dark")
+        compose.runOnUiThread { model.changeAccent(Color(0xFF3D7DD8)) }
+        screenshot("accent-blue-dark")
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w330dp-h620dp-xhdpi")
+    fun anyColour() {
+        var typed by mutableStateOf(hex(Gold))
+        compose.setContent {
+            MathelierTheme(false) { Surface { Box(Modifier.padding(16.dp)) { ColorPicker(Gold, typed) { typed = it } } } }
+        }
+        screenshot("wheel-gold")
+        // The right edge of the wheel is red, as bright as before.
+        val wheel = compose.onNodeWithContentDescription("Colour wheel")
+        wheel.performTouchInput { click(Offset(width - 1f, height / 2f)) }
+        val red = colorFrom(typed)!!
+        assertTrue(typed, red.red > 0.9f && red.green < 0.03f && red.blue < 0.03f)
+        // Green is a third of the way round, and the middle has no colour.
+        wheel.performTouchInput { swipe(Offset(width - 1f, height / 2f), Offset(width * 0.25f + 1, height * 0.93f)) }
+        val green = colorFrom(typed)!!
+        assertTrue(typed, green.green > 0.9f && green.red < 0.1f && green.blue < 0.1f)
+        screenshot("wheel-green")
+        wheel.performTouchInput { click(Offset(width / 2f, height / 2f)) }
+        val grey = colorFrom(typed)!!
+        assertEquals(grey.red, grey.green, 0.02f)
+    }
+
     @Test
     fun hugeResults() {
         val model = start()
@@ -572,6 +723,8 @@ class AppTest {
     fun languages() {
         val model = start()
         press("Settings")
+        compose.onNodeWithContentDescription("Language").performClick()
+        screenshot("language-menu")
         compose.onNodeWithText("Français").performScrollTo().performClick()
         compose.onNodeWithText("Réglages").assertExists()
         screenshot("french-settings")

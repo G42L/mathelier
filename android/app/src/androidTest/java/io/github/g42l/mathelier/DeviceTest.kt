@@ -6,12 +6,15 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -514,6 +517,47 @@ class DeviceTest {
         onMain { model.save() }
         val again = onMain { AppViewModel(compose.activity.application) }
         assertEquals(before, again.document)
+    }
+
+    @Test
+    fun anyAccentColour() {
+        val before = onMain { model.accent }
+        onMain { model.showSettings = true }
+        try {
+            compose.onNodeWithContentDescription("Any colour").performScrollTo().performClick()
+            compose.onNode(hasSetTextAction() and hasText("Hex code")).performTextReplacement("#12")
+            compose.onNodeWithText("OK").assertIsNotEnabled()
+            compose.onNode(hasSetTextAction() and hasText("Hex code")).performTextReplacement("0a7f3c")
+            compose.onNodeWithText("OK").performClick()
+            compose.waitForIdle()
+            assertEquals(0xFF0A7F3C.toInt(), onMain { model.accent.toArgb() })
+        } finally {
+            onMain {
+                model.changeAccent(before)
+                model.showSettings = false
+            }
+        }
+    }
+
+    /** Three hundred calculations, the most the history keeps. */
+    @Test
+    fun aFullHistoryIsQuick() {
+        calculate("a:=1")
+        val lines = listOf("integrate(x^N*e^x,x)", "diff(x^N*sin(3x)/(x+1),x)", "solve(x^2-Nx+6=0,x)", "a*N/7+2/3", "sqrt(N)*a")
+        for (n in 1..300) calculate(lines[n % lines.size].replace("N", "${n % 9 + 1}"))
+        fun time(what: String, times: Int, action: (Int) -> Unit): Long {
+            val start = SystemClock.elapsedRealtimeNanos()
+            repeat(times) { n -> onMain { action(n) } }
+            return ((SystemClock.elapsedRealtimeNanos() - start) / 1_000_000 / times).also { Log.i(TAG, "$what took $it ms") }
+        }
+        val slider = time("a slider with a full history", 40) { model.setVariable("a", it / 10.0) }
+        val key = time("a key with a full history", 40) { model.press(Field.Calculator, Edit.type("1")) }
+        val saving = time("saving a full history", 5) { model.save() }
+        val start = SystemClock.elapsedRealtime()
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        Log.i(TAG, "showing a full history took ${SystemClock.elapsedRealtime() - start} ms")
+        assertTrue("slider $slider ms, key $key ms, saving $saving ms", slider < 100 && key < 50 && saving < 200)
     }
 
     /** Android can't show a line as wide as this one, not even after a restart. */

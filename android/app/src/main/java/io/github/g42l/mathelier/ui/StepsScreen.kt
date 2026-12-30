@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,7 +39,7 @@ fun StepsScreen(model: AppViewModel, worked: Worked) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(MathelierIcons.Back, tr("Back"), onClick = { model.steps = null })
-            Text(tr("Step by step"), style = MaterialTheme.typography.titleLarge)
+            Title(tr("Step by step"))
         }
         Line(model, worked.equation, 24.sp)
         worked.steps.forEachIndexed { i, step -> StepItem(model, i + 1, step) }
@@ -50,7 +51,8 @@ fun StepsScreen(model: AppViewModel, worked: Worked) {
 private fun StepItem(model: AppViewModel, number: Int, step: Step) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            Modifier.size(28.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+            // Grows with the text.
+            Modifier.size(with(LocalDensity.current) { 28.sp.toDp() }).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             Alignment.Center,
         ) {
             Text("$number", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)

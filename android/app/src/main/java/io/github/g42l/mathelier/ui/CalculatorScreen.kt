@@ -38,7 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -100,7 +102,11 @@ private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () 
         }
         Definitions(model)
         model.inputError?.let {
-            Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+            Text(
+                it,
+                Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+            )
         }
         InputBar(model, Field.Calculator, label = tr("Expression"), action = tr("Calculate"), icon = MathelierIcons.Enter)
     }
@@ -193,22 +199,29 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
                 fontSize = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            when (val outcome = entry.outcome) {
-                is Outcome.Value -> {
-                    Result(outcome, model)
-                    entry.warning?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            // A new result is read aloud by itself.
+            val newest = entry.id == model.document.history.last().id
+            Column(
+                Modifier.semantics { if (newest) liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (val outcome = entry.outcome) {
+                    is Outcome.Value -> {
+                        Result(outcome, model)
+                        entry.warning?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        if (entry.degrees) {
+                            Text(
+                                tr("in degrees"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    if (entry.degrees) {
-                        Text(
-                            tr("in degrees"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    is Outcome.Defined -> Text(tr("Defined"))
+                    is Outcome.Error -> Text(outcome.message, color = MaterialTheme.colorScheme.error)
                 }
-                is Outcome.Defined -> Text(tr("Defined"))
-                is Outcome.Error -> Text(outcome.message, color = MaterialTheme.colorScheme.error)
             }
         }
         (entry.outcome as? Outcome.Defined)?.call?.let { call ->

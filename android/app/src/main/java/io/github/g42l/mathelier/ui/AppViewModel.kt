@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.AndroidViewModel
@@ -126,6 +128,9 @@ class AppViewModel @JvmOverloads constructor(
     var language by mutableStateOf(Language.English)
         private set
     var showSettings by mutableStateOf(false)
+    /** Marks what is chosen or active. */
+    var accent by mutableStateOf(Color(settings.getInt(ACCENT, Gold.toArgb())))
+        private set
     var look by mutableStateOf(Look.entries.find { it.name == settings.getString(LOOK, null) } ?: Look.System)
         private set
     private val previousFile = AtomicFile(File(app.filesDir, "previous.json"))
@@ -1092,7 +1097,9 @@ class AppViewModel @JvmOverloads constructor(
         changed()
     }
 
-    private fun wantedLanguage(): Language = chosenLanguage ?: run {
+    private fun wantedLanguage(): Language = chosenLanguage ?: phoneLanguage()
+
+    fun phoneLanguage(): Language = run {
         val locales = getApplication<Application>().resources.configuration.locales
         (0 until locales.size()).firstNotNullOfOrNull { i ->
             Language.entries.find { it.code == locales[i].language }
@@ -1107,6 +1114,11 @@ class AppViewModel @JvmOverloads constructor(
     fun changeLook(new: Look) {
         look = new
         settings.edit().putString(LOOK, new.name).apply()
+    }
+
+    fun changeAccent(new: Color) {
+        accent = new
+        settings.edit().putInt(ACCENT, new.toArgb()).apply()
     }
 
     fun changeDegrees(degrees: Boolean) = change { core.setDegrees(degrees) }
@@ -1213,6 +1225,7 @@ class AppViewModel @JvmOverloads constructor(
         private const val GRAPH_SIZE = "graph_size"
         private const val GEOMETRY_SIZE = "geometry_size"
         const val LOOK = "look"
+        const val ACCENT = "accent"
         private const val LANGUAGE = "language"
         const val MAX_FILE = 20_000_000
         const val SCRIPT = "script"

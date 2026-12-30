@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,9 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Edit
@@ -186,7 +190,7 @@ fun Keypad(
         if (matrix != null) MatrixRow(matrix, onEdit)
         KeyRow {
             for (p in KeypadPage.entries) {
-                TextKey(p.label, tr("Page {0}", p.label), if (p == page) strong else Color.Transparent, 36) { onPage(p) }
+                TextKey(p.label, tr("Page {0}", p.label), if (p == page) strong else Color.Transparent, 36, chosen = p == page) { onPage(p) }
             }
             IconKey(MathelierIcons.Keyboard, tr("Type as text"), Color.Transparent, 36, onClick = onText)
             IconKey(MathelierIcons.HideKeyboard, tr("Hide keypad"), Color.Transparent, 36, onClick = onHide)
@@ -307,7 +311,11 @@ private fun RowScope.KeyButton(key: Key, color: Color, onEdit: (Edit) -> Unit) {
     KeyFace(key.spoken(), color, onClick = { onEdit(key.edit) }) {
         if (key.formula != null) {
             // The key itself is already described.
-            MathText(key.formula, "", fontSize = 15.sp)
+            // Keys don't grow with the text, so their formulas can't either.
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
+                MathText(key.formula, "", fontSize = 15.sp)
+            }
         } else {
             KeyLabel(key.label, MaterialTheme.colorScheme.onSurface)
         }
@@ -320,9 +328,11 @@ private fun RowScope.TextKey(
     name: String,
     color: Color,
     height: Int = USUAL,
+    /** For keys of which one is chosen. */
+    chosen: Boolean? = null,
     onClick: () -> Unit,
 ) {
-    KeyFace(name, color, height, onClick = onClick) {
+    KeyFace(name, color, height, chosen = chosen, onClick = onClick) {
         KeyLabel(label, MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -349,7 +359,7 @@ private fun KeyLabel(label: String, ink: Color) {
         label.length <= 5 -> 15.sp
         else -> 13.sp
     }
-    Text(label, color = ink, fontSize = size, maxLines = 1, softWrap = false)
+    FittingText(label, size, ink, Modifier.padding(horizontal = 2.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -361,6 +371,7 @@ private fun RowScope.KeyFace(
     longName: String? = null,
     onLong: (() -> Unit)? = null,
     onClick: () -> Unit,
+    chosen: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
     Box(
@@ -375,7 +386,10 @@ private fun RowScope.KeyFace(
                 onLongClick = onLong,
                 onClick = onClick,
             )
-            .semantics(mergeDescendants = true) { contentDescription = name },
+            .semantics(mergeDescendants = true) {
+                contentDescription = name
+                if (chosen != null) selected = chosen
+            },
         contentAlignment = Alignment.Center,
     ) { content() }
 }

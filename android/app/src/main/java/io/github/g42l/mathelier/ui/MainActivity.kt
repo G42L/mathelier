@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -25,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
@@ -44,8 +46,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.tr
 
 class MainActivity : ComponentActivity() {
@@ -88,7 +92,7 @@ private val Screen.icon: ImageVector
 
 @Composable
 fun App(model: AppViewModel) {
-    MathelierTheme(model.look.isDark()) {
+    MathelierTheme(model.look.isDark(), model.accent) {
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints {
                 CompositionLocalProvider(LocalSpace provides Space(maxWidth, maxHeight)) {
@@ -155,7 +159,7 @@ private fun Rail(model: AppViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 SmallIcon(tab.icon, null)
-                Text(tab.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                FittingText(tab.label, 11.sp, LocalContentColor.current, Modifier.fillMaxWidth().padding(horizontal = 2.dp), FontWeight.Medium)
             }
         }
         IconAction(MathelierIcons.Settings, tr("Settings"), onClick = { model.showSettings = true })
@@ -175,7 +179,7 @@ private fun Tabs(model: AppViewModel) {
                     // Five names side by side only fit in small print.
                     Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SmallIcon(tab.icon, null)
-                        Text(tab.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        FittingText(tab.label, 11.sp, LocalContentColor.current, Modifier.fillMaxWidth().padding(horizontal = 2.dp), FontWeight.Medium)
                     }
                 }
             }

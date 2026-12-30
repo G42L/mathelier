@@ -1,6 +1,8 @@
 package io.github.g42l.mathelier.ui
 
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,21 +10,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +48,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.R
 import io.github.g42l.mathelier.core.Language
@@ -48,6 +63,7 @@ import kotlinx.coroutines.withContext
 
 const val SOURCE_CODE = "https://github.com/G42L/mathelier"
 private const val PRIVACY = "$SOURCE_CODE/blob/main/PRIVACY.md"
+private const val MAIL = "g42l.dev@gmail.com"
 private const val JSON = "application/json"
 
 @Composable
@@ -61,7 +77,7 @@ fun SettingsScreen(model: AppViewModel) {
                 tr("Back"),
                 onClick = { if (licences) licences = false else model.showSettings = false },
             )
-            Text(if (licences) tr("Licences") else tr("Settings"), style = MaterialTheme.typography.titleLarge)
+            Title(if (licences) tr("Licences") else tr("Settings"))
         }
         if (licences) Licences() else Settings(model, onLicences = { licences = true })
     }
@@ -70,6 +86,7 @@ fun SettingsScreen(model: AppViewModel) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
+    var noMail by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<Question?>(null) }
     // Some apps don't give JSON files their proper type.
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -95,21 +112,15 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         Heading(tr("Angles"))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice(tr("Radians"), !model.document.degrees) { model.changeDegrees(false) }
-            Choice(tr("Degrees"), model.document.degrees) { model.changeDegrees(true) }
-        }
+        Toggle(listOf(false, true), model.document.degrees, { if (it) tr("Degrees") else tr("Radians") }, model::changeDegrees)
         Note(tr("For the calculator, graphs and table. Variables keep their values. Python always uses radians, and geometry shows degrees."))
 
         Heading(tr("Language"))
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice(tr("Like the phone"), model.chosenLanguage == null) { model.changeLanguage(null) }
-            for (l in Language.entries) Choice(l.title, model.chosenLanguage == l) { model.changeLanguage(l) }
-        }
+        LanguageMenu(model)
         Heading(tr("Colours"))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (look in Look.entries) Choice(look.label, model.look == look) { model.changeLook(look) }
-        }
+        Toggle(Look.entries, model.look, { it.label }, model::changeLook)
+        Note(tr("Accent colour"))
+        AccentChoice(model.accent, model::changeAccent)
 
         Heading(tr("Document"))
         Note(tr("Everything in the app is one document. It is saved automatically."))
@@ -139,6 +150,14 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         Note(tr("{0} {1}. Free software under the GNU GPL, version 3 or later, without any warranty.", stringResource(R.string.app_name), version))
         Note(tr("The app has no access to the internet and collects nothing."))
         val links = LocalUriHandler.current
+        val phone = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+        Line(MathelierIcons.Mail, tr("Send feedback")) {
+            // Without an app for mail there is nobody to open it.
+            runCatching {
+                links.openUri("mailto:$MAIL?subject=" + Uri.encode("Mathelier $version") + "&body=" + Uri.encode("\n\n$phone"))
+            }.onFailure { noMail = true }
+        }
+        if (noMail) Note(tr("There is no app for mail here. The address is {0}", MAIL))
         Line(MathelierIcons.Code, tr("Source code")) { links.openUri(SOURCE_CODE) }
         Line(MathelierIcons.Shield, tr("Privacy policy")) { links.openUri(PRIVACY) }
         Line(MathelierIcons.Text, tr("Licences"), onLicences)
@@ -150,7 +169,7 @@ private class Question(val title: String, val button: String, val action: () -> 
 @Composable
 private fun Heading(text: String) = Text(
     text,
-    Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
+    Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp).semantics { heading() },
     style = MaterialTheme.typography.titleMedium,
     color = MaterialTheme.colorScheme.primary,
 )
@@ -163,9 +182,52 @@ private fun Note(text: String) = Text(
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
+/** One of a few, all in sight. */
 @Composable
-private fun Choice(text: String, chosen: Boolean, onClick: () -> Unit) =
-    FilterChip(selected = chosen, onClick = onClick, label = { Text(text) })
+private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth()) {
+        choices.forEachIndexed { i, choice ->
+            SegmentedButton(
+                selected = choice == chosen,
+                onClick = { onChoose(choice) },
+                shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                // The colour says it, and long words need the room.
+                icon = {},
+            ) { Text(label(choice), textAlign = TextAlign.Center) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguageMenu(model: AppViewModel) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val like = "${tr("Like the phone")} (${model.phoneLanguage().title})"
+    ExposedDropdownMenuBox(open, { open = it }, Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth()) {
+        OutlinedTextField(
+            value = model.chosenLanguage?.title ?: like,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                .semantics { contentDescription = tr("Language") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+        )
+        ExposedDropdownMenu(open, { open = false }) {
+            for (language in listOf(null) + Language.entries) {
+                DropdownMenuItem(
+                    text = {
+                        Text(language?.title ?: like, fontWeight = if (language == model.chosenLanguage) FontWeight.Bold else null)
+                    },
+                    onClick = {
+                        open = false
+                        model.changeLanguage(language)
+                    },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun Line(icon: ImageVector, text: String, onClick: () -> Unit) {

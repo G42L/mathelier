@@ -82,7 +82,7 @@ fun FinanceScreen(model: AppViewModel) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(MathelierIcons.Back, tr("Back to the table"), onClick = { model.showFinance = false })
-            Text(tr("Finance"), style = MaterialTheme.typography.titleLarge)
+            Title(tr("Finance"))
         }
         Options(FinancePart.entries, part, { it.label }) { part = it }
         when (part) {

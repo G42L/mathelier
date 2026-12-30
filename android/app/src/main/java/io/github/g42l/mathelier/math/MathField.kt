@@ -33,9 +33,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Edit
@@ -115,6 +118,13 @@ fun MathField(
             .focusable()
             .semantics(mergeDescendants = true) {
                 contentDescription = label
+                stateDescription = when {
+                    editor.empty -> tr("Empty")
+                    editor.text.isEmpty() -> tr("Not complete yet")
+                    else -> editor.text
+                }
+                // Says what a key has changed.
+                liveRegion = LiveRegionMode.Polite
                 onClick(label = tr("Edit")) {
                     onActivate()
                     true

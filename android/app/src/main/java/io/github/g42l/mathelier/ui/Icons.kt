@@ -1,10 +1,14 @@
 package io.github.g42l.mathelier.ui
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
@@ -18,7 +22,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Line icons on a 24 by 24 grid. */
 object MathelierIcons {
@@ -89,6 +99,7 @@ object MathelierIcons {
     val Save = icon("Save", "M12 4V15M7.5 10.5L12 15L16.5 10.5M4 16V20H20V16")
     val Open = icon("Open", "M3 19.5V5H9.5L11.5 7.5H20V11M3 19.5L6 11H22L19 19.5Z")
     val Text = icon("Text", "M6 3.5H18V20.5H6ZM9 8H15M9 12H15M9 16H13")
+    val Mail = icon("Mail", "M3 6H21V18H3ZM3 6.5L12 13L21 6.5")
     val Money = icon("Money", "M3 7H21V17H3ZM12 9.5A2.5 2.5 0 1 0 12 14.5A2.5 2.5 0 1 0 12 9.5M6 12H6.01M18 12H18.01")
     val Bars = icon("Bars", "M4 20H20M7.5 16V12M12 16V5M16.5 16V9")
     val FitHeight = icon("FitHeight", "M5 3.5H19M5 20.5H19M12 7V17M9 10L12 7L15 10M9 14L12 17L15 14")
@@ -107,6 +118,23 @@ object MathelierIcons {
     val Hidden = icon("Hidden", EYE + "M4.5 3.5L19.5 20.5")
     val Back = icon("Back", "M20 12H4.5M10.5 6L4.5 12L10.5 18")
     val Next = icon("Next", "M12 4V19.5M6 13.5L12 19.5L18 13.5")
+}
+
+/** The name of a page. Screen readers jump from one to the next. */
+@Composable
+fun Title(text: String) = Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+
+/** One line that gets smaller rather than being cut off. */
+@Composable
+fun FittingText(text: String, size: TextUnit, color: Color, modifier: Modifier = Modifier, weight: FontWeight? = null) {
+    BasicText(
+        text,
+        modifier,
+        style = LocalTextStyle.current.copy(color = color, textAlign = TextAlign.Center, fontWeight = weight),
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = size, stepSize = 0.5.sp),
+    )
 }
 
 /** An icon button. Its name is read aloud, and shown when it is held. */
