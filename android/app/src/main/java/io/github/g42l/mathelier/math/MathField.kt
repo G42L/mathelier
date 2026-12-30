@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,8 @@ fun MathField(
     active: Boolean,
     onEdit: (Edit) -> Unit,
     onActivate: () -> Unit,
+    /** Held: time for a menu. */
+    onHold: () -> Unit,
     modifier: Modifier = Modifier,
     /** For a real keyboard. Returns whether the key was understood. */
     onKey: (android.view.KeyEvent) -> Boolean = { false },
@@ -66,6 +69,7 @@ fun MathField(
     val block = rememberMathBlock(editor.row, 24.sp, ink)
     val current by rememberUpdatedState(block)
     val density = LocalDensity.current
+    val hold by rememberUpdatedState(onHold)
     val margin = with(density) { 14.dp.toPx() }
     val across = rememberScrollState()
     val down = rememberScrollState()
@@ -129,9 +133,13 @@ fun MathField(
                     onActivate()
                     true
                 }
+                onLongClick(label = tr("Copy or paste")) {
+                    hold()
+                    true
+                }
             }
             .pointerInput(Unit) {
-                detectTapGestures { at ->
+                val touch = { at: Offset ->
                     focus.requestFocus()
                     onActivate()
                     val b = current
@@ -140,7 +148,10 @@ fun MathField(
                     b.nearest(at.x + across.value - margin, y - b.ascent)?.let {
                         onEdit(Edit.move(it.path, it.pos))
                     }
+                    Unit
                 }
+                // Held, the cursor comes along, because that is where to paste.
+                detectTapGestures(onLongPress = { touch(it); hold() }, onTap = touch)
             },
         contentAlignment = Alignment.CenterStart,
     ) {

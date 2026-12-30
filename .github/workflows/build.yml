@@ -1,6 +1,9 @@
 name: build
 on:
   push:
+    branches: ["**"]
+    # Tags such as v1.0.0 publish a release; 0.11.0 only marks what is on Google Play.
+    tags: ["v*"]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
   workflow_dispatch:

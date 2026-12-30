@@ -2,6 +2,7 @@ package io.github.g42l.mathelier.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -18,7 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,6 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.CurveKind
+import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathField
@@ -43,16 +50,21 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
             if (model.textMode) {
                 PlainField(model, field, label, Modifier.weight(1f))
             } else {
-                MathField(
-                    model.editor(field),
-                    label,
-                    active = model.keypadOpen,
-                    onEdit = { model.press(field, it) },
-                    onActivate = { model.keypadOpen = true },
-                    modifier = Modifier.weight(1f),
-                    onKey = { model.key(field, it) },
-                    ready = hasKeyboard(),
-                )
+                Box(Modifier.weight(1f)) {
+                    var menu by remember { mutableStateOf(false) }
+                    MathField(
+                        model.editor(field),
+                        label,
+                        active = model.keypadOpen,
+                        onEdit = { model.press(field, it) },
+                        onActivate = { model.keypadOpen = true },
+                        onHold = { menu = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        onKey = { model.key(field, it) },
+                        ready = hasKeyboard(),
+                    )
+                    CopyMenu(model, field, menu, onClose = { menu = false })
+                }
             }
             if (model.running) {
                 ActionButton(MathelierIcons.Stop, tr("Stop"), onClick = model::stop)
@@ -65,6 +77,30 @@ fun InputBar(model: AppViewModel, field: Field, label: String, action: String, i
         } else if (model.keypadOpen && !LocalSpace.current.wide) {
             FieldKeypad(model, field)
         }
+    }
+}
+
+@Composable
+private fun CopyMenu(model: AppViewModel, field: Field, open: Boolean, onClose: () -> Unit) {
+    // There is no text yet while something is missing in a formula.
+    val copyable = model.editor(field).text.isNotEmpty()
+    DropdownMenu(open, onClose) {
+        @Composable
+        fun item(name: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) = DropdownMenuItem(
+            text = { Text(name) },
+            leadingIcon = { Icon(icon, null) },
+            enabled = enabled,
+            onClick = {
+                onClose()
+                action()
+            },
+        )
+        item(tr("Copy"), MathelierIcons.Copy, copyable) { model.copy(model.editor(field).text) }
+        item(tr("Cut"), MathelierIcons.Cut, copyable) {
+            model.copy(model.editor(field).text)
+            model.press(field, Edit.Clear)
+        }
+        item(tr("Paste"), MathelierIcons.Paste, enabled = true) { model.pasteInto(field) }
     }
 }
 

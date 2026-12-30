@@ -24,6 +24,7 @@ private fun isWord(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' ||
 class FormulaKeys(private val editor: () -> EditorState, private val onEdit: (Edit) -> Unit, private val clipboard: Clipboard) {
     interface Clipboard {
         fun copy(text: String)
+        /** The text as a formula, if there is any. */
         fun paste(): String?
     }
 
@@ -119,7 +120,7 @@ class FormulaKeys(private val editor: () -> EditorState, private val onEdit: (Ed
                 clipboard.copy(editor().text)
                 onEdit(Edit.Clear)
             }
-            KeyEvent.KEYCODE_V -> clipboard.paste()?.trim()?.takeIf { it.isNotEmpty() }?.let { onEdit(Edit.put(it.take(MAX_PASTE))) }
+            KeyEvent.KEYCODE_V -> clipboard.paste()?.let { onEdit(Edit.put(it)) }
             KeyEvent.KEYCODE_DEL -> onEdit(Edit.Clear)
             else -> return false
         }
@@ -128,6 +129,13 @@ class FormulaKeys(private val editor: () -> EditorState, private val onEdit: (Ed
 
     private companion object {
         const val DEAD = '\u0302'
-        const val MAX_PASTE = 2_000
     }
 }
+
+private const val MAX_PASTE = 2_000
+
+/** Copied text as a formula, with signs as other apps write them. */
+internal fun asFormula(copied: String): String? =
+    copied.trim().removePrefix("=").replace(Regex("\\s+"), " ")
+        .replace('×', '*').replace('⋅', '*').replace('÷', '/').replace('−', '-').replace('–', '-')
+        .take(MAX_PASTE).trim().ifEmpty { null }

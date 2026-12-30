@@ -3,6 +3,7 @@ package io.github.g42l.mathelier.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,12 +38,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,8 +65,10 @@ fun CalculatorScreen(model: AppViewModel) {
     var seen by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(history.size, model.keypadOpen) {
         val now = "${history.size} ${model.keypadOpen}"
-        // One more than the entries: the first item is the "Clear" button.
-        if (now != seen && history.isNotEmpty()) list.animateScrollToItem(history.size)
+        // Folding the keypad doesn't move what is being read. The first item is
+        // the "Clear" button, so there is one more than the entries.
+        val folded = now == "${history.size} false" && seen == "${history.size} true"
+        if (now != seen && !folded && history.isNotEmpty()) list.animateScrollToItem(history.size)
         seen = now
     }
 
@@ -85,9 +87,11 @@ fun CalculatorScreen(model: AppViewModel) {
 @Composable
 private fun RowScope.Work(model: AppViewModel, list: LazyListState, onClear: () -> Unit) {
     val history = model.document.history
+    val fold = keypadFolder(model)
     Column(Modifier.weight(1f).fillMaxHeight()) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            // Formulas and buttons take their own taps.
+            Modifier.weight(1f).fillMaxWidth().pointerInput(fold) { detectTapGestures { fold() } },
             state = list,
             contentPadding = PaddingValues(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -186,6 +190,7 @@ private fun Definitions(model: AppViewModel) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryItem(entry: Entry, model: AppViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +200,12 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
                 entry.input,
                 Modifier
                     .horizontalScroll(rememberScrollState())
-                    .clickable(onClickLabel = tr("Edit again")) { model.reuse(entry.input) },
+                    .combinedClickable(
+                        onClickLabel = tr("Edit again"),
+                        onLongClickLabel = tr("Copy"),
+                        onLongClick = { model.copy(entry.input) },
+                        onClick = { model.reuse(entry.input) },
+                    ),
                 fontSize = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -242,26 +252,26 @@ private fun HistoryItem(entry: Entry, model: AppViewModel) {
 
 /** Tap to use the result in the next formula; hold to copy it as text. */
 @OptIn(ExperimentalFoundationApi::class)
-@Suppress("DEPRECATION") // The replacement clipboard is asynchronous for no gain here.
 @Composable
 private fun Result(value: Outcome.Value, model: AppViewModel) {
-    val clipboard = LocalClipboardManager.current
+    @Composable
+    fun use(text: String) = Modifier.combinedClickable(
+        onClickLabel = tr("Use this result"),
+        onLongClickLabel = tr("Copy"),
+        onLongClick = { model.copy(text) },
+        onClick = { model.insertResult(text) },
+    )
     MathText(
         model.formula(value.exact),
         value.exact,
         Modifier
             .horizontalScroll(rememberScrollState())
-            .combinedClickable(
-                onClickLabel = tr("Use this result"),
-                onLongClickLabel = tr("Copy"),
-                onLongClick = { clipboard.setText(AnnotatedString(value.exact)) },
-                onClick = { model.insertResult(value.exact) },
-            ),
+            .then(use(value.exact)),
         fontSize = 24.sp,
     )
     value.approx?.let {
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+            Modifier.horizontalScroll(rememberScrollState()).then(use(it)),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

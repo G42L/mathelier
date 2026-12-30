@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
@@ -653,6 +655,48 @@ class AppTest {
         compose.runOnUiThread { model.insertResult((model.document.history[1].outcome as Outcome.Value).exact) }
         press("Plus", "1")
         screenshot("huge-edited")
+    }
+
+    @Test
+    fun copyAndPaste() {
+        val model = start()
+        val clipboard = compose.activity.getSystemService(android.content.ClipboardManager::class.java)
+        fun copied() = clipboard.primaryClip?.getItemAt(0)?.text.toString()
+        fun copyElsewhere(text: String) = clipboard.setPrimaryClip(android.content.ClipData.newPlainText(null, text))
+        fun formula() = model.editor(Field.Calculator).text
+        fun hold(): Unit = compose.onNodeWithContentDescription("Expression").performTouchInput { longClick() }.let {}
+
+        // As other apps write it.
+        copyElsewhere(" 2 × (x − 1)² ÷ 3\n")
+        hold()
+        compose.onNodeWithText("Copy").assertIsNotEnabled()
+        screenshot("paste")
+        compose.onNodeWithText("Paste").performClick()
+        assertEquals("2*(x-1)^2/3", formula())
+        // Where the cursor is, not instead of what is there.
+        press("Plus", "1")
+        hold()
+        compose.onNodeWithText("Copy").performClick()
+        assertEquals(formula(), copied())
+        hold()
+        compose.onNodeWithText("Cut").performClick()
+        assertTrue(model.isEmpty(Field.Calculator) && copied().endsWith("+1"))
+
+        model.enter("1/3+1/4")
+        compose.onNodeWithContentDescription("7/12").performTouchInput { longClick() }
+        assertEquals("7/12", copied())
+        compose.onNodeWithContentDescription("1/3+1/4").performTouchInput { longClick() }
+        assertEquals("1/3+1/4", copied())
+        assertTrue("copying changes nothing", model.isEmpty(Field.Calculator))
+
+        // Anything that isn't a formula.
+        assertTrue(model.keypadOpen)
+        compose.onNodeWithText("≈").performTouchInput { click(androidx.compose.ui.geometry.Offset(width + 400f, height / 2f)) }
+        assertEquals("a tap beside the results folds the keypad", false, model.keypadOpen)
+        screenshot("folded-calculator")
+        compose.onNodeWithContentDescription("7/12").performClick()
+        assertEquals("7/12", formula())
+        assertTrue("to go on typing", model.keypadOpen)
     }
 
     /** Types characters like a real keyboard would send them. */

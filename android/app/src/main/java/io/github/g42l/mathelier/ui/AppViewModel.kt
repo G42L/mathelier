@@ -2,6 +2,8 @@ package io.github.g42l.mathelier.ui
 
 import android.view.KeyEvent
 import android.content.ClipboardManager
+import android.widget.Toast
+import android.os.Build
 import android.content.ClipData
 import android.app.Application
 import android.content.Context
@@ -272,7 +274,17 @@ class AppViewModel @JvmOverloads constructor(
     private val clipboard = object : FormulaKeys.Clipboard {
         private val system get() = getApplication<Application>().getSystemService(ClipboardManager::class.java)
         override fun copy(text: String) = system.setPrimaryClip(ClipData.newPlainText(null, text))
-        override fun paste() = system.primaryClip?.getItemAt(0)?.coerceToText(getApplication())?.toString()
+        override fun paste() = system.primaryClip?.getItemAt(0)?.coerceToText(getApplication())?.toString()?.let(::asFormula)
+    }
+
+    fun copy(text: String) {
+        clipboard.copy(text)
+        // Newer versions of Android show what was copied.
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(getApplication(), tr("Copied"), Toast.LENGTH_SHORT).show()
+    }
+
+    fun pasteInto(field: Field) {
+        clipboard.paste()?.let { press(field, Edit.put(it)) }
     }
 
     /** The text of the formula, or null after showing what is missing. */
@@ -297,12 +309,14 @@ class AppViewModel @JvmOverloads constructor(
 
     /** Puts a line back into the calculator to change it. */
     fun reuse(text: String) {
+        keypadOpen = true
         if (textMode) changePlainText(Field.Calculator, text) else press(Field.Calculator, Edit.set(text))
     }
 
     /** Adds a result to what is being typed. */
     fun insertResult(text: String) {
         val field = Field.Calculator
+        keypadOpen = true
         if (textMode) changePlainText(field, plainText(field) + "($text)") else press(field, Edit.paste(text))
     }
 
