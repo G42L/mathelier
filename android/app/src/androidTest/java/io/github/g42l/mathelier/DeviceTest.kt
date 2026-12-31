@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -176,6 +177,7 @@ class DeviceTest {
     fun sharing() {
         val folder = java.io.File(compose.activity.cacheDir, "shared")
         fun shared(name: String, choice: String): java.io.File {
+            waitForFront()
             folder.deleteRecursively()
             compose.onNodeWithContentDescription("Share").performClick()
             compose.onNodeWithText(choice).performClick()
@@ -184,7 +186,7 @@ class DeviceTest {
             // Android's list of apps lies on top now.
             Thread.sleep(2_000)
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-            compose.waitUntil(20_000) { compose.activity.hasWindowFocus() }
+            waitForFront()
             return file
         }
         fun colors(bitmap: android.graphics.Bitmap): Int {
@@ -268,17 +270,31 @@ class DeviceTest {
         compose.onNodeWithText("Close").performClick()
     }
 
-    private fun inFront(): String = InstrumentationRegistry.getInstrumentation().uiAutomation
-        .executeShellCommand("dumpsys window").use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
-        .lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString(" ") { it.trim() }
+    private fun shell(command: String): String = InstrumentationRegistry.getInstrumentation().uiAutomation
+        .executeShellCommand(command).use { ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }
+
+    /**
+     * Keys and taps go to the window in front. That may be a message that the
+     * emulator's own home screen doesn't respond, which stopping it closes.
+     */
+    private fun waitForFront() {
+        var front = ""
+        repeat(20) {
+            compose.waitForIdle()
+            if (compose.activity.hasWindowFocus()) return
+            front = shell("dumpsys window").lines().filter { "mCurrentFocus" in it }.joinToString(" ") { it.trim() }
+            val hanging = Regex("Application Not Responding: ([\\w.]+)").find(front)?.groupValues?.get(1)
+            if (hanging != null && hanging != compose.activity.packageName) shell("am force-stop $hanging")
+            Thread.sleep(1_000)
+        }
+        fail("in front: $front")
+    }
 
     /** Real key events, as from a connected keyboard. */
     @Test
     fun aRealKeyboardTypesFormulas() {
         val device = InstrumentationRegistry.getInstrumentation()
-        // Keys go to the window in front, which may be one of the emulator's.
-        runCatching { compose.waitUntil(20_000) { compose.activity.hasWindowFocus() } }
-        assertTrue("in front: ${inFront()}", compose.activity.hasWindowFocus())
+        waitForFront()
         onMain { model.press(Field.Calculator, Edit.Clear) }
         compose.onNodeWithContentDescription("Expression").performClick()
         device.sendStringSync("1/2")
