@@ -80,6 +80,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/steps-french.png" width="250" alt="An integral by parts, explained in French"></td>
   </tr>
   <tr>
+    <th>Systems of equations</th>
+    <th>Piecewise functions</th>
+    <th>Several documents</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/system.png" width="250" alt="Two equations behind a brace, ready to solve"></td>
+    <td align="center"><img src="docs/images/piecewise-history.png" width="250" alt="A piecewise function and its derivative"></td>
+    <td align="center"><img src="docs/images/documents.png" width="250" alt="A list of documents to open, rename, copy and delete"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>

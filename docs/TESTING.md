@@ -34,7 +34,10 @@ Please try these without reading any help first, and note where you got stuck.
 - **School or university:** do some of your real exercises. Is any result wrong?
   Do the steps for equations, derivatives and integrals say it the way you learnt it?
 - **Graphs:** several curves at once, sliders, intersections, 3D.
-- **Geometry:** a triangle with its circles, then drag its corners.
+- **Geometry:** a triangle with its circles, then drag its corners. Measure
+  a side, tap the number with the tool Move and use it in the calculator.
+- **Documents:** make one for each subject, in the settings. Is your work from
+  earlier versions still there?
 - **Data:** type or paste a table, look at statistics, a regression, a loan.
 - **Python:** write or change a script and run it.
 - **Languages:** read the texts in your own language. What sounds odd?
@@ -87,7 +90,11 @@ Essayez d'abord sans aide, et notez où vous avez été bloqué.
 - **École ou université :** faites vos vrais exercices. Un résultat est-il faux ?
   Les étapes des équations, dérivées et intégrales le disent-elles comme en cours ?
 - **Graphiques :** plusieurs courbes, curseurs, intersections, 3D.
-- **Géométrie :** un triangle et ses cercles, puis déplacez les sommets.
+- **Géométrie :** un triangle et ses cercles, puis déplacez les sommets. Mesurez
+  un côté, touchez le nombre avec l'outil Déplacer et utilisez-le dans la
+  calculatrice.
+- **Documents :** créez-en un par matière, dans les réglages. Votre travail des
+  versions précédentes est-il toujours là ?
 - **Données :** tapez ou collez un tableau, regardez les statistiques, une
   régression, un prêt.
 - **Python :** écrivez ou modifiez un script et lancez-le.
