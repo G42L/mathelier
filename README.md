@@ -100,6 +100,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/steps-determinant.png" width="250" alt="A determinant expanded along a row"></td>
   </tr>
   <tr>
+    <th>Transformations</th>
+    <th>Path of a point</th>
+    <th>Sliders that play</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/transformations.png" width="250" alt="A triangle, its reflection and its rotation"></td>
+    <td align="center"><img src="docs/images/locus.png" width="250" alt="An ellipse drawn by a point while another moves on a circle"></td>
+    <td align="center"><img src="docs/images/sliders-play.png" width="250" alt="A sine curve whose height a slider changes by itself"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>
