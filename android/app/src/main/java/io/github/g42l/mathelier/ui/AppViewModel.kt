@@ -36,6 +36,7 @@ import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.EditorState
 import io.github.g42l.mathelier.core.EditorText
 import io.github.g42l.mathelier.core.Enclosed
+import io.github.g42l.mathelier.core.Entry
 import io.github.g42l.mathelier.core.Family
 import io.github.g42l.mathelier.core.Feature
 import io.github.g42l.mathelier.core.Field
