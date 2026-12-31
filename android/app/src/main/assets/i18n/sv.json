@@ -552,6 +552,7 @@
  "Image of a line": "Bild av en linje",
  "Path of {0} while {1} moves": "Banan för {0} när {1} rör sig",
  "Choose a tool to start drawing": "Välj ett verktyg för att börja rita",
+ "Drag points and shapes. Tap an image to change its angle or factor": "Dra i punkter och former. Tryck på en bild för att ändra vinkel eller faktor",
  "Drag points and shapes. Tap a measurement to use it in the calculator": "Dra i punkter och former. Tryck på ett mått för att använda det i räknaren",
  "Tap to place a point": "Tryck för att placera en punkt",
  "Tap the first point": "Tryck på den första punkten",

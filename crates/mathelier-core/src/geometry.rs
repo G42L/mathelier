@@ -1071,8 +1071,17 @@ impl Workshop {
     pub fn hint(&self, g: &Geometry) -> String {
         let n = self.chosen.len();
         let first_is_point = self.chosen.first().and_then(|id| g.shape(*id)).is_some_and(Shape::is_point);
+        let turned = |g: &Geometry| {
+            let last = g.objects.iter().rev().find_map(|o| match o.shape {
+                Shape::Distance { .. } | Shape::Size { .. } | Shape::Angle { .. } => Some(false),
+                _ => g.amount_of(o.id).map(|_| true),
+            });
+            last == Some(true)
+        };
         let hint = match (self.tool, n) {
             (Tool::Move, _) if g.objects.is_empty() => word("Choose a tool to start drawing"),
+            // About what was made last.
+            (Tool::Move, _) if turned(g) => word("Drag points and shapes. Tap an image to change its angle or factor"),
             (Tool::Move, _) => word("Drag points and shapes. Tap a measurement to use it in the calculator"),
             (Tool::Point, _) => word("Tap to place a point"),
             (Tool::Segment | Tool::Line, 0) => word("Tap the first point"),
@@ -1495,6 +1504,11 @@ mod tests {
         assert!(b.w.set_amount(&mut b.g, amount.id, 0.0).is_err(), "everything in one point");
         let image = Board::touch(-5.0, 0.5);
         assert_eq!(b.g.amount(&image).unwrap().value, -0.5);
+        b.w.choose(Tool::Move);
+        assert!(b.w.hint(&b.g).contains("Tap an image"));
+        b.tap(Tool::Measure, &[(1.0, 1.0)]);
+        b.w.choose(Tool::Move);
+        assert!(b.w.hint(&b.g).contains("Tap a measurement"));
         assert!(b.g.amount(&Board::touch(1.0, 1.0)).is_none(), "the original");
 
         let mut b = Board::new();

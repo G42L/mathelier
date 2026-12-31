@@ -552,6 +552,7 @@
  "Image of a line": "Image d'une droite",
  "Path of {0} while {1} moves": "Lieu de {0} quand {1} se déplace",
  "Choose a tool to start drawing": "Choisissez un outil pour commencer",
+ "Drag points and shapes. Tap an image to change its angle or factor": "Faites glisser des points et des formes. Touchez une image pour changer son angle ou son rapport",
  "Drag points and shapes. Tap a measurement to use it in the calculator": "Faites glisser des points et des formes. Touchez une mesure pour l'utiliser dans la calculatrice",
  "Tap to place a point": "Touchez pour placer un point",
  "Tap the first point": "Touchez le premier point",
