@@ -36,14 +36,17 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -447,6 +450,8 @@ private fun VariableSlider(variable: Variable, onChange: (Double) -> Unit) {
     // The range stays put while dragging and grows if the value leaves it.
     var limit by remember(variable.name) { mutableStateOf(sliderLimit(variable.value)) }
     if (abs(variable.value) > limit) limit = sliderLimit(variable.value)
+    var playing by remember(variable.name) { mutableStateOf(false) }
+    if (playing) Play(variable.value, limit, onChange)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             "${variable.name} = ${variable.label}",
@@ -457,12 +462,48 @@ private fun VariableSlider(variable: Variable, onChange: (Double) -> Unit) {
         )
         Slider(
             value = variable.value.toFloat(),
-            onValueChange = { onChange(Math.round(it / limit * 100) * limit / 100) },
+            onValueChange = {
+                playing = false
+                onChange(Math.round(it / limit * 100) * limit / 100)
+            },
             valueRange = -limit.toFloat()..limit.toFloat(),
             modifier = Modifier.weight(1f).semantics { contentDescription = tr("Value of {0}", variable.name) },
         )
+        IconAction(
+            if (playing) MathelierIcons.Stop else MathelierIcons.Run,
+            if (playing) tr("Stop {0}", variable.name) else tr("Play {0}", variable.name),
+            onClick = { playing = !playing },
+        )
     }
 }
+
+/** Moves a variable to and fro between -[limit] and [limit], for as long as it is on the screen. */
+@Composable
+private fun Play(start: Double, limit: Double, onChange: (Double) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    LaunchedEffect(limit) {
+        var at = start
+        var shown = start
+        var direction = 1
+        var before = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            // After a pause it goes on where it was.
+            val seconds = minOf((now - before) / 1e9, 0.1)
+            before = now
+            at += direction * seconds * 2 * limit / SWEEP_SECONDS
+            if (abs(at) >= limit) {
+                at = at.coerceIn(-limit, limit)
+                direction = if (at > 0) -1 else 1
+            }
+            val value = Math.round(at / limit * 500) * limit / 500
+            if (value != shown) change(value)
+            shown = value
+        }
+    }
+}
+
+private const val SWEEP_SECONDS = 5
 
 private fun sliderLimit(value: Double): Double = maxOf(10.0, 2 * abs(value))
 

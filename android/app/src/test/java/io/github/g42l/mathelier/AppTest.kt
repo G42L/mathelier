@@ -56,6 +56,7 @@ import io.github.g42l.mathelier.core.Core
 import io.github.g42l.mathelier.core.Documents
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
+import io.github.g42l.mathelier.core.DrawnKind
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Language
@@ -1595,6 +1596,110 @@ class AppTest {
         assertTrue(model.geometry.objects.isEmpty())
         compose.onNodeWithContentDescription("Undo").performClick()
         screenshot("geometry-redo")
+    }
+
+    @Test
+    fun transformations() {
+        val model = start()
+        compose.runOnUiThread { model.openScreen(Screen.Geometry) }
+        val points = { model.geometry.objects.filter { it.kind == DrawnKind.Point }.associate { it.name to it.points[0] } }
+        fun near(x: Double, y: Double, name: String) {
+            val (a, b) = points().getValue(name)
+            assertEquals("$name: ${points()}", x, a, 0.05)
+            assertEquals("$name: ${points()}", y, b, 0.05)
+        }
+        tool("Polygon")
+        tapPlane(model, 2.0 to 2.0, 7.0 to 2.0, 3.0 to 7.0, 2.0 to 2.0)
+        tool("Line")
+        tapPlane(model, 0.0 to 9.0, 0.0 to -9.0)
+        tool("Reflect")
+        compose.onNodeWithText("Reflect: Tap a point, a line, a circle or a polygon").assertExists()
+        tapPlane(model, 4.0 to 4.0)
+        compose.onNodeWithText("Reflect: Now tap the mirror line").assertExists()
+        tapPlane(model, 0.0 to -4.0)
+        near(-7.0, 2.0, "B′")
+
+        // Turned around a new point. The dialog isn't opened by hand here:
+        // the text field in it would keep the test waiting.
+        compose.runOnUiThread {
+            model.chooseTool(GeometryTool.Rotate)
+            model.tapGeometry(Touch(4.0, 4.0, 0.5, 0.0))
+            model.tapGeometry(Touch(4.0, 0.0, 0.5, 0.0))
+            assertEquals("90", model.amount!!.label)
+            assertTrue(model.amount!!.isAngle)
+            model.setAmount("oops(")
+            assertTrue(model.amountError != null)
+            model.setAmount("360/2")
+            assertEquals(null, model.amount)
+        }
+        compose.waitForIdle()
+        near(1.0, -2.0, "B″")
+        // A tap on the image asks again.
+        compose.runOnUiThread {
+            model.chooseTool(GeometryTool.Move)
+            model.tapGeometry(Touch(4.0, -4.0, 0.2, 0.0))
+            assertEquals("180", model.amount!!.label)
+            model.closeAmount()
+        }
+        compose.waitForIdle()
+        screenshot("transformations")
+
+        // An ellipse: a point on a circle, brought closer to its diameter.
+        compose.onNodeWithContentDescription("Clear all").performClick()
+        tool("Circle")
+        tapPlane(model, 0.0 to 0.0, 6.0 to 0.0)
+        tool("Line")
+        tapPlane(model, 0.0 to 0.0, 6.0 to 0.0)
+        tool("Point")
+        tapPlane(model, 3.6 to 4.8)
+        tool("Perpendicular")
+        tapPlane(model, 3.6 to 4.8, -3.0 to 0.0)
+        tool("Point")
+        tapPlane(model, 3.6 to 0.0)
+        tool("Midpoint")
+        tapPlane(model, 3.6 to 4.8, 3.6 to 0.0)
+        tool("Path of a point")
+        tapPlane(model, 3.6 to 2.4, 3.6 to 4.8)
+        val path = model.geometry.objects.single { it.kind == DrawnKind.Path }
+        assertTrue(path.pieces.isNotEmpty())
+        for (piece in path.pieces) for (i in piece.indices step 2) {
+            val r = model.geometry.objects.first { it.kind == DrawnKind.Circle }.radius
+            assertEquals(1.0, (piece[i] * piece[i] + 4 * piece[i + 1] * piece[i + 1]) / (r * r), 0.02)
+        }
+        compose.onNodeWithContentDescription("Path of E while C moves", substring = true).assertExists()
+        tool("Move")
+        screenshot("locus")
+    }
+
+    @Test
+    fun sliders_play() {
+        val model = start()
+        compose.runOnUiThread {
+            model.setVariable("a", 2.0)
+            model.openScreen(Screen.Graphs)
+            model.addPlot("a*sin(x)")
+        }
+        compose.waitForIdle()
+        val value = { model.document.sliders.single { it.name == "a" }.value }
+        val first = value()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Play a").performScrollTo().performClick()
+        val seen = mutableListOf(first)
+        repeat(12) {
+            compose.mainClock.advanceTimeBy(500)
+            seen += value()
+        }
+        assertTrue("$seen", seen.distinct().size > 6)
+        assertTrue("both ways: $seen", seen.zipWithNext().any { (a, b) -> b > a } && seen.zipWithNext().any { (a, b) -> b < a })
+        assertTrue("$seen", seen.all { it in -10.0..10.0 })
+        compose.onNodeWithContentDescription("Stop a").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        val last = value()
+        compose.mainClock.advanceTimeBy(2000)
+        assertEquals(last, value(), 0.0)
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("Play a").assertExists()
+        screenshot("sliders-play")
     }
 
     private fun AppViewModel.printed() =

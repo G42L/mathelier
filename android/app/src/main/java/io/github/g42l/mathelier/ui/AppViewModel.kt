@@ -24,6 +24,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.CasClient
+import io.github.g42l.mathelier.core.Amount
 import io.github.g42l.mathelier.core.At
 import io.github.g42l.mathelier.core.Chance
 import io.github.g42l.mathelier.core.Comparison
@@ -789,6 +790,11 @@ class AppViewModel @JvmOverloads constructor(
         private set
     var linkError by mutableStateOf<String?>(null)
 
+    /** The rotation or scaling whose number is asked for. */
+    var amount by mutableStateOf<Amount?>(null)
+        private set
+    var amountError by mutableStateOf<String?>(null)
+
     /** Lets variables follow the numbers, or not where the name is empty. */
     fun linkMeasured(names: List<String>) {
         val m = measured ?: return
@@ -832,14 +838,33 @@ class AppViewModel @JvmOverloads constructor(
         geometryError = null
         if (geometryTool == GeometryTool.Move) {
             measured = core.geometryMeasured(touch)
+            if (measured == null) amount = core.geometryAmount(touch)
             return
         }
         try {
-            core.geometryTap(touch)
+            amount = core.geometryTap(touch)
         } catch (e: CoreException) {
             geometryError = e.message
         }
         geometryChanged()
+    }
+
+    /** Closes the dialog if [text] was a good answer. */
+    fun setAmount(text: String) {
+        val a = amount ?: return
+        try {
+            core.geometrySetAmount(a.id, text)
+        } catch (e: CoreException) {
+            amountError = e.message
+            return
+        }
+        closeAmount()
+        geometryChanged()
+    }
+
+    fun closeAmount() {
+        amount = null
+        amountError = null
     }
 
     fun grabGeometry(touch: Touch): Long? = core.geometryGrab(touch)

@@ -93,6 +93,10 @@ enum Request {
     /// The measurement here, to use its numbers in the calculator.
     GeometryMeasured { touch: Touch },
     GeometryLink { id: u64, names: Vec<String> },
+    /// The angle or factor of the image here.
+    GeometryAmount { touch: Touch },
+    /// `text` is a number or an expression for one.
+    GeometrySetAmount { id: u64, text: String },
     /// Passes changed measurements on to their variables.
     GeometryFollow,
     GeometryUndo,
@@ -316,8 +320,7 @@ impl Session {
                 return Ok(Value::Null);
             }
             Request::GeometryTap { touch } => {
-                self.workshop.tap(&mut self.document.geometry, touch)?;
-                return Ok(Value::Null);
+                return Ok(json!(self.workshop.tap(&mut self.document.geometry, touch)?));
             }
             Request::GeometryGrab { touch } => {
                 return Ok(json!(self.workshop.grab(&self.document.geometry, touch)));
@@ -331,6 +334,12 @@ impl Session {
                 self.document.check_links(&names)?;
                 self.workshop.link(&mut self.document.geometry, id, names);
                 self.document.follow_geometry();
+                return Ok(Value::Null);
+            }
+            Request::GeometryAmount { touch } => return Ok(json!(self.document.geometry.amount(&touch))),
+            Request::GeometrySetAmount { id, text } => {
+                let value = self.document.number(&tr!("Number"), &text.trim().replace(',', "."))?;
+                self.workshop.set_amount(&mut self.document.geometry, id, value)?;
                 return Ok(Value::Null);
             }
             Request::GeometryFollow => return Ok(json!(self.document.follow_geometry())),
@@ -411,6 +420,8 @@ impl Session {
             | Request::GeometryDrag { .. }
             | Request::GeometryMeasured { .. }
             | Request::GeometryLink { .. }
+            | Request::GeometryAmount { .. }
+            | Request::GeometrySetAmount { .. }
             | Request::GeometryFollow
             | Request::GeometryUndo
             | Request::GeometryRedo

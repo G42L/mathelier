@@ -33,9 +33,11 @@ Please try these without reading any help first, and note where you got stuck.
 
 - **School or university:** do some of your real exercises. Is any result wrong?
   Do the steps for equations, derivatives and integrals say it the way you learnt it?
-- **Graphs:** several curves at once, sliders, intersections, 3D.
+- **Graphs:** several curves at once, sliders with their play button,
+  intersections, 3D.
 - **Geometry:** a triangle with its circles, then drag its corners. Measure
   a side, tap the number with the tool Move and use it in the calculator.
+  Reflect or rotate the triangle and drag the original.
 - **Documents:** make one for each subject, in the settings. Is your work from
   earlier versions still there?
 - **Data:** type or paste a table, look at statistics, a regression, a loan.

@@ -47,7 +47,8 @@ pub enum Value {
 pub type Values = Vec<Vec<Value>>;
 
 pub fn letter(column: usize) -> char {
-    (b'A' + column as u8) as char
+    // A damaged file can name any column.
+    (b'A' + column.min(25) as u8) as char
 }
 
 fn cell_name((column, row): At) -> String {

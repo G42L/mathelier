@@ -13,12 +13,17 @@ enum class GeometryTool(val key: String, private val english: String) {
     Bisector("bisector", word("Perpendicular bisector")),
     Measure("measure", word("Measure")),
     Angle("angle", word("Angle")),
+    Reflect("reflect", word("Reflect")),
+    Rotate("rotate", word("Rotate")),
+    Translate("translate", word("Translate")),
+    Scale("scale", word("Scale")),
+    Locus("locus", word("Path of a point")),
     Delete("delete", word("Delete"));
 
     val label get() = tr(english)
 }
 
-enum class DrawnKind { Point, Line, Circle, Polygon, Text, Angle }
+enum class DrawnKind { Point, Line, Circle, Polygon, Text, Angle, Path }
 
 /** An object to draw, in the coordinates of the plane. */
 data class Drawn(
@@ -28,6 +33,8 @@ data class Drawn(
     val text: String,
     val name: String,
     val points: List<Pair<Double, Double>>,
+    /** Of a path: x and y by turns. */
+    val pieces: List<DoubleArray>,
     /** Where the text of a measurement goes. */
     val label: Pair<Double, Double>?,
     val radius: Double,
@@ -40,6 +47,11 @@ data class Drawn(
 data class Measured(val id: Long, val quantities: List<Quantity>)
 
 data class Quantity(val what: String, val value: String, val name: String)
+
+/** What a rotation or a scaling does: [value] is an angle in degrees or a factor. */
+data class Amount(val id: Long, val isAngle: Boolean, val value: Double) {
+    val label: String get() = value.toBigDecimal().stripTrailingZeros().toPlainString()
+}
 
 data class Geometry(
     val objects: List<Drawn>,

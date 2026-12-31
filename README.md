@@ -189,7 +189,13 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   label if it is in the way. Tap a measurement to give it a name, and the
   calculator, graphs and scripts can use it: it follows the drawing,
   and so do results marked *Live*.
-- **Sliders** for the variables a graph uses.
+- **Transformations:** reflect, rotate, translate or scale a shape. Its image
+  follows when you drag the original. Tap an image with *Move* to change the
+  angle or factor, which may be an expression such as `360/5`.
+- **Paths:** the curve that one point draws while another moves along a line or
+  a circle, such as a parabola or an ellipse. It follows the drawing too.
+- **Sliders** for the variables a graph uses, with a play button that moves them
+  by itself.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
 - **Area** under a curve or between two, shaded, with ends to drag, and the
@@ -403,7 +409,8 @@ After changing dependencies, run `scripts/licences.py`.
   other methods. As in Giac, `stddev` divides by n and `stddevp` by n-1.
 - In degrees, a few functions that mix angles with other numbers, such as
   `polar_coordinates`, are refused.
-- Geometry: at most 400 objects. Its measurements are decimal numbers.
+- Geometry: at most 400 objects and 12 paths. Its measurements are decimal
+  numbers. Paths belong to points only, not to lines or circles.
 - Python: scripts can't use files, the network, threads or packages such as
   NumPy. RustPython is about 3 to 4 times slower than standard Python. The
   calculator's functions take real numbers there, and those that need Giac, such

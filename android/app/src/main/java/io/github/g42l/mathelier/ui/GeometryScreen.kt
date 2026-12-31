@@ -28,11 +28,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -51,13 +57,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import io.github.g42l.mathelier.core.Amount
 import io.github.g42l.mathelier.core.Drawn
 import io.github.g42l.mathelier.core.DrawnKind
 import io.github.g42l.mathelier.core.GeometryTool
@@ -83,6 +92,11 @@ private val GeometryTool.icon: ImageVector
         GeometryTool.Bisector -> MathelierIcons.Bisector
         GeometryTool.Measure -> MathelierIcons.Measure
         GeometryTool.Angle -> MathelierIcons.Angle
+        GeometryTool.Reflect -> MathelierIcons.Reflect
+        GeometryTool.Rotate -> MathelierIcons.Rotate
+        GeometryTool.Translate -> MathelierIcons.Translate
+        GeometryTool.Scale -> MathelierIcons.Scale
+        GeometryTool.Locus -> MathelierIcons.Locus
         GeometryTool.Delete -> MathelierIcons.Delete
     }
 
@@ -96,10 +110,51 @@ fun GeometryScreen(model: AppViewModel) {
                 Hint(model)
             }
         },
-        side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, if (wide) 3 else 7) } },
+        side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, if (wide) 3 else 6) } },
         sideWidth = 176.dp,
     )
     model.measured?.let { MeasuredDialog(model, it) }
+    model.amount?.let { AmountDialog(model, it) }
+}
+
+/** Asks how far to turn or how much to scale. */
+@Composable
+private fun AmountDialog(model: AppViewModel, amount: Amount) {
+    var text by remember(amount) { mutableStateOf(TextFieldValue(amount.label, TextRange(0, amount.label.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(amount) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = model::closeAmount,
+        title = { Text(if (amount.isAngle) tr("Rotate") else tr("Scale")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        model.amountError = null
+                    },
+                    modifier = Modifier.focusRequester(focus),
+                    label = { Text(if (amount.isAngle) tr("Angle in degrees") else tr("Factor")) },
+                    singleLine = true,
+                    // Not only digits: 360/5 is fine too.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { model.setAmount(text.text) }),
+                )
+                val error = model.amountError
+                Text(
+                    error
+                        ?: if (amount.isAngle) tr("Positive angles turn counter-clockwise.")
+                        else tr("0.5 makes it half as big, and negative numbers put it on the other side of the centre."),
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { model.setAmount(text.text) }) { Text(tr("Done")) } },
+        dismissButton = { TextButton(onClick = model::closeAmount) { Text(tr("Cancel")) } },
+    )
 }
 
 /** Gives the numbers of a measurement names for the calculator. */
@@ -203,6 +258,7 @@ private class Palette(
     val shape: Color,
     val area: Color,
     val angle: Color,
+    val path: Color,
     val movable: Color,
     val fixed: Color,
     val chosen: Color,
@@ -217,6 +273,7 @@ private fun GeometryCanvas(model: AppViewModel) {
         shape = curveColor(0),
         area = curveColor(4),
         angle = curveColor(2),
+        path = curveColor(3),
         movable = Color(0xFFD8402F),
         fixed = scheme.onSurfaceVariant,
         chosen = curveColor(4),
@@ -289,6 +346,15 @@ private fun DrawScope.drawObject(o: Drawn, map: Mapping, p: Palette, measurer: T
             drawText(measurer.measure(o.name, label), topLeft = c + Offset(8.dp.toPx(), -24.dp.toPx()))
         }
         DrawnKind.Text -> Unit
+        DrawnKind.Path -> {
+            val path = Path()
+            for (piece in o.pieces) for (i in piece.indices step 2) {
+                val x = map.px(piece[i])
+                val y = map.py(piece[i + 1])
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, if (o.chosen) p.chosen else p.path, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
         DrawnKind.Angle -> angle(at(0), at(1), at(2), o.text.substringAfterLast(' ') == "90°", p.angle)
     }
 }

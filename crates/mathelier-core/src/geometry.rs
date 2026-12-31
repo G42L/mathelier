@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const MAX_OBJECTS: usize = 400;
+/// Each of them calculates a part of the drawing hundreds of times.
+const MAX_PATHS: usize = 12;
+const MAX_SAMPLES: usize = 2_000;
 
 type Id = u64;
 
@@ -44,6 +47,64 @@ impl P {
     }
 }
 
+/// What moves points to their images.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Map {
+    Reflect { line: Id },
+    /// Counter-clockwise, in degrees.
+    Rotate { center: Id, angle: f64 },
+    Translate { from: Id, to: Id },
+    Scale { center: Id, factor: f64 },
+}
+
+impl Map {
+    fn uses(&self) -> Vec<Id> {
+        match self {
+            Map::Reflect { line } => vec![*line],
+            Map::Rotate { center, .. } | Map::Scale { center, .. } => vec![*center],
+            Map::Translate { from, to } => vec![*from, *to],
+        }
+    }
+
+    fn apply(&self, p: P, v: &Values) -> Option<P> {
+        let point = |id: &Id| match v.get(id)? {
+            Value::Point(p) => Some(*p),
+            _ => None,
+        };
+        Some(match self {
+            Map::Reflect { line } => {
+                let Value::Straight { a, b, .. } = v.get(line)? else { return None };
+                let u = b.minus(*a);
+                let square = u.dot(u);
+                if square == 0.0 {
+                    return None;
+                }
+                let foot = a.plus(u, p.minus(*a).dot(u) / square);
+                foot.plus(foot.minus(p), 1.0)
+            }
+            Map::Rotate { center, angle } => {
+                let c = point(center)?;
+                let d = p.minus(c);
+                // Exact for quarter turns, so that squares are squares.
+                let (sin, cos) = match angle.rem_euclid(360.0) {
+                    0.0 => (0.0, 1.0),
+                    90.0 => (1.0, 0.0),
+                    180.0 => (0.0, -1.0),
+                    270.0 => (-1.0, 0.0),
+                    a => a.to_radians().sin_cos(),
+                };
+                c.plus(d.scaled(cos), 1.0).plus(d.turned(), sin)
+            }
+            Map::Translate { from, to } => p.plus(point(to)?.minus(point(from)?), 1.0),
+            Map::Scale { center, factor } => {
+                let c = point(center)?;
+                c.plus(p.minus(c), *factor)
+            }
+        })
+    }
+}
+
 /// How an object is constructed. It only refers to objects before it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -67,6 +128,12 @@ pub enum Shape {
     Size { of: Id },
     /// At `b`, in degrees.
     Angle { a: Id, b: Id, c: Id },
+    /// Of a point. Shapes with points are made from the images of these.
+    Image { of: Id, by: Map },
+    /// Of a line that has no points of its own, such as a perpendicular.
+    ImageLine { of: Id, by: Map },
+    /// Where `point` goes while `driver` slides along its path.
+    Locus { point: Id, driver: Id },
 }
 
 impl Shape {
@@ -85,11 +152,16 @@ impl Shape {
             Shape::Polygon { corners } => corners.clone(),
             Shape::Size { of } => vec![*of],
             Shape::Angle { a, b, c } => vec![*a, *b, *c],
+            Shape::Image { of, by } | Shape::ImageLine { of, by } => [vec![*of], by.uses()].concat(),
+            Shape::Locus { point, driver } => vec![*point, *driver],
         }
     }
 
     fn is_point(&self) -> bool {
-        matches!(self, Shape::Free { .. } | Shape::On { .. } | Shape::Crossing { .. } | Shape::Midpoint { .. })
+        matches!(
+            self,
+            Shape::Free { .. } | Shape::On { .. } | Shape::Crossing { .. } | Shape::Midpoint { .. } | Shape::Image { .. }
+        )
     }
 }
 
@@ -154,6 +226,8 @@ enum Value {
     /// A measurement and the centre of its label. An angle also has its three
     /// points.
     Text { text: String, at: P, angle: Option<[P; 3]> },
+    /// Pieces of a curve, as points close to each other.
+    Path(Vec<Vec<P>>),
 }
 
 type Values = BTreeMap<Id, Value>;
@@ -173,7 +247,21 @@ pub enum Tool {
     Bisector,
     Measure,
     Angle,
+    Reflect,
+    Rotate,
+    Translate,
+    Scale,
+    Locus,
     Delete,
+}
+
+/// The number of a rotation or a scaling, to be changed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Amount {
+    pub id: Id,
+    /// `angle` or `factor`.
+    pub kind: &'static str,
+    pub value: f64,
 }
 
 /// For drawing. Coordinates are those of the plane.
@@ -185,6 +273,8 @@ pub struct Drawn {
     pub text: String,
     pub name: String,
     pub points: Vec<P>,
+    /// Of a path.
+    pub pieces: Vec<Vec<P>>,
     /// Where the text of a measurement goes.
     pub label: Option<P>,
     pub radius: f64,
@@ -208,6 +298,13 @@ fn polygon_size(p: &[P]) -> (f64, f64) {
 fn center(p: &[P]) -> P {
     let n = p.len() as f64;
     p.iter().fold(P::new(0.0, 0.0), |sum, p| sum.plus(*p, 1.0 / n))
+}
+
+/// Whether a path turns noticeably on its way to `p` and `q`.
+fn bends(pieces: &[Vec<P>], p: P, q: P) -> bool {
+    let Some(before) = pieces.last().and_then(|piece| piece.iter().rev().find(|b| **b != p)) else { return false };
+    let (u, w) = (p.minus(*before), q.minus(p));
+    u.cross(w).abs().atan2(u.dot(w)) > 0.12
 }
 
 /// Angle at `b` in degrees, from 0 to 180.
@@ -327,7 +424,12 @@ impl Geometry {
         }
         self.objects.truncate(MAX_OBJECTS);
         let mut known = std::collections::BTreeSet::new();
+        let mut paths = 0;
         self.objects.retain(|o| {
+            paths += usize::from(matches!(o.shape, Shape::Locus { .. }));
+            if paths > MAX_PATHS && matches!(o.shape, Shape::Locus { .. }) {
+                return false;
+            }
             let corners = !matches!(&o.shape, Shape::Polygon { corners } if corners.len() < 3);
             corners && o.id < u64::MAX / 2 && o.shape.uses().iter().all(|u| known.contains(u)) && known.insert(o.id)
         });
@@ -371,9 +473,112 @@ impl Geometry {
                     *at = at.plus(away, unit).plus(o.shift, unit);
                 }
                 v.insert(o.id, value);
+            } else if let Shape::Locus { point, driver } = o.shape {
+                if let Some(path) = self.locus(point, driver, &v) {
+                    v.insert(o.id, Value::Path(path));
+                }
             }
         }
         v
+    }
+
+    /// The objects that move along when `driver` does and that `point` needs,
+    /// in their order. Nothing if the point stays.
+    fn chain(&self, point: Id, driver: Id) -> Vec<&Object> {
+        let mut needed = vec![point];
+        let mut chain: Vec<&Object> = Vec::new();
+        for o in self.objects.iter().rev() {
+            if needed.contains(&o.id) && o.id != driver {
+                needed.extend(o.shape.uses());
+            }
+        }
+        let mut moving = vec![driver];
+        for o in self.objects.iter().filter(|o| needed.contains(&o.id)) {
+            if o.shape.uses().iter().any(|u| moving.contains(u)) {
+                moving.push(o.id);
+                chain.push(o);
+            }
+        }
+        if chain.last().is_some_and(|o| o.id == point) { chain } else { Vec::new() }
+    }
+
+    fn locus(&self, point: Id, driver: Id, v: &Values) -> Option<Vec<Vec<P>>> {
+        let Some(Shape::On { path, .. }) = self.shape(driver) else { return None };
+        let path = v.get(path)?;
+        let chain = self.chain(point, driver);
+        if chain.is_empty() {
+            return None;
+        }
+        let w = &self.view;
+        let (width, middle) = (w.xmax - w.xmin, P::new((w.xmin + w.xmax) / 2.0, (w.ymin + w.ymax) / 2.0));
+        // From -1 to 1, the driver goes along all of its path.
+        let place: Box<dyn Fn(f64) -> f64> = match path {
+            Value::Straight { segment: true, .. } => Box::new(|s| (s + 1.0) / 2.0),
+            Value::Circle { .. } => Box::new(|s| s * std::f64::consts::PI),
+            Value::Straight { a, b, .. } => {
+                let start = nearest(path, middle)?;
+                let scale = width / b.minus(*a).length();
+                Box::new(move |s| start + scale * s / (1.0 - 0.9999 * s.abs()))
+            }
+            _ => return None,
+        };
+        let mut now = v.clone();
+        let mut left = MAX_SAMPLES;
+        let mut at = |s: f64| -> Option<P> {
+            left = left.saturating_sub(1);
+            let p = along(path, place(s))?;
+            now.insert(driver, Value::Point(p));
+            for o in &chain {
+                match Self::value(o, &now) {
+                    Some(value) => now.insert(o.id, value),
+                    None => now.remove(&o.id),
+                };
+            }
+            match now.get(&point) {
+                // Far outside, nobody sees it.
+                Some(Value::Point(p)) if p.minus(middle).length() < 20.0 * width => Some(*p),
+                _ => None,
+            }
+        };
+        let mut pieces: Vec<Vec<P>> = vec![Vec::new()];
+        let steps = 64;
+        let mut from = (-1.0, at(-1.0));
+        pieces[0].extend(from.1);
+        for i in 1..=steps {
+            let s = -1.0 + 2.0 * i as f64 / steps as f64;
+            let to = (s, at(s));
+            // The halves still to do, the first on top.
+            let mut todo = vec![(from, to, 0)];
+            while let Some((a, b, depth)) = todo.pop() {
+                let s = (a.0 + b.0) / 2.0;
+                let rough = match (a.1, b.1) {
+                    (None, None) => depth < 1,
+                    (Some(p), Some(q)) if depth < 9 => {
+                        let long = q.minus(p).length();
+                        // Between the two, or somewhere else?
+                        depth < 1 && long > width / 200.0 || long > width / 40.0 || depth > 0 && bends(&pieces, p, q)
+                    }
+                    (Some(_), Some(_)) => false,
+                    _ => depth < 12,
+                };
+                if rough && a.0 != b.0 {
+                    let m = (s, at(s));
+                    todo.push((m, b, depth + 1));
+                    todo.push((a, m, depth + 1));
+                    continue;
+                }
+                match (a.1, b.1) {
+                    (Some(p), Some(q)) if q.minus(p).length() < width / 10.0 => {
+                        pieces.last_mut().expect("never empty").push(q);
+                    }
+                    (_, Some(q)) => pieces.push(vec![q]),
+                    (_, None) => pieces.push(Vec::new()),
+                }
+            }
+            from = to;
+        }
+        pieces.retain(|p| p.len() > 1);
+        Some(pieces)
     }
 
     /// Nothing if it can't exist at the moment, such as the crossing of
@@ -454,6 +659,13 @@ impl Geometry {
                 }
                 Value::Text { text: text()?, at: b, angle: Some([a, b, c]) }
             }
+            Shape::Image { of, by } => Value::Point(by.apply(point(of)?, v)?),
+            Shape::ImageLine { of, by } => {
+                let Value::Straight { a, b, segment } = v.get(of)? else { return None };
+                Value::Straight { a: by.apply(*a, v)?, b: by.apply(*b, v)?, segment: *segment }
+            }
+            // Needs more than the values; see `values`.
+            Shape::Locus { .. } => return None,
         })
     }
 
@@ -530,11 +742,92 @@ impl Geometry {
         if self.objects.len() >= MAX_OBJECTS {
             return Err(tr!("At most {0} objects", MAX_OBJECTS));
         }
-        let name = if shape.is_point() { self.free_name() } else { String::new() };
+        let name = match &shape {
+            Shape::Image { of, .. } => self.image_name(*of),
+            shape if shape.is_point() => self.free_name(),
+            _ => String::new(),
+        };
         let id = self.next_id;
         self.next_id += 1;
         self.objects.push(Object { id, name, shape, shift: P::default(), links: Vec::new() });
         Ok(id)
+    }
+
+    /// A′ for the image of A, or A″ if that exists.
+    fn image_name(&self, of: Id) -> String {
+        let first = self.objects.iter().find(|o| o.id == of).map_or("", |o| &o.name);
+        ["′", "″", "‴"]
+            .iter()
+            .map(|primes| format!("{first}{primes}"))
+            .find(|name| !first.is_empty() && first.len() < 12 && self.objects.iter().all(|o| o.name != *name))
+            .unwrap_or_else(|| self.free_name())
+    }
+
+    /// The image of an object, with the points that it is made of.
+    fn image(&mut self, id: Id, by: Map) -> Result<Id, String> {
+        let stays = match (by, self.shape(id)) {
+            (Map::Reflect { line }, Some(Shape::On { path, .. })) => *path == line,
+            (Map::Reflect { line }, _) => {
+                id == line || matches!(self.shape(line), Some(Shape::Segment { a, b } | Shape::Line { a, b }) if *a == id || *b == id)
+            }
+            (Map::Rotate { center, .. } | Map::Scale { center, .. }, _) => id == center,
+            _ => false,
+        };
+        if stays {
+            return Ok(id);
+        }
+        let shape = match self.shape(id).cloned().ok_or("no such object")? {
+            shape if shape.is_point() => Shape::Image { of: id, by },
+            Shape::Segment { a, b } => Shape::Segment { a: self.image(a, by)?, b: self.image(b, by)? },
+            Shape::Line { a, b } => Shape::Line { a: self.image(a, by)?, b: self.image(b, by)? },
+            Shape::Circle { center, through } => {
+                Shape::Circle { center: self.image(center, by)?, through: self.image(through, by)? }
+            }
+            Shape::Polygon { corners } => {
+                Shape::Polygon { corners: corners.into_iter().map(|c| self.image(c, by)).collect::<Result<_, _>>()? }
+            }
+            Shape::Perpendicular { .. } | Shape::Parallel { .. } | Shape::Bisector { .. } | Shape::ImageLine { .. } => {
+                Shape::ImageLine { of: id, by }
+            }
+            _ => return Err(tr!("Tap a point, a line, a circle or a polygon")),
+        };
+        self.add(shape)
+    }
+
+    /// The map that an object is an image by, if it has one.
+    fn map_of(&self, id: Id) -> Option<Map> {
+        match self.shape(id)? {
+            Shape::Image { by, .. } | Shape::ImageLine { by, .. } => Some(*by),
+            shape @ (Shape::Segment { .. } | Shape::Line { .. } | Shape::Circle { .. } | Shape::Polygon { .. }) => {
+                let maps: Vec<Option<Map>> = shape
+                    .uses()
+                    .into_iter()
+                    .map(|p| match self.shape(p) {
+                        Some(Shape::Image { by, .. }) => Some(*by),
+                        _ => None,
+                    })
+                    .collect();
+                // The centre may be a corner that stays.
+                let by = maps.iter().flatten().next().copied()?;
+                let stays = |id: Id| matches!(by, Map::Rotate { center, .. } | Map::Scale { center, .. } if center == id);
+                let same = shape.uses().iter().zip(&maps).all(|(id, m)| *m == Some(by) || stays(*id));
+                same.then_some(by)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn amount_of(&self, id: Id) -> Option<Amount> {
+        match self.map_of(id)? {
+            Map::Rotate { angle, .. } => Some(Amount { id, kind: "angle", value: angle }),
+            Map::Scale { factor, .. } => Some(Amount { id, kind: "factor", value: factor }),
+            _ => None,
+        }
+    }
+
+    /// The angle or factor of the image at a position.
+    pub fn amount(&self, touch: &Touch) -> Option<Amount> {
+        self.amount_of(self.find(&self.values(), touch, |_| true)?)
     }
 
     /// A to Z, then A1 to Z1, and so on.
@@ -571,6 +864,14 @@ impl Geometry {
                 let d = p.minus(*at);
                 P::new((d.x.abs() - half.x).max(0.0), (d.y.abs() - half.y).max(0.0)).length()
             }
+            Value::Path(pieces) => pieces
+                .iter()
+                .flat_map(|piece| piece.windows(2))
+                .map(|ends| {
+                    let side = Value::Straight { a: ends[0], b: ends[1], segment: true };
+                    self.distance(&side, p)
+                })
+                .fold(f64::INFINITY, f64::min),
         }
     }
 
@@ -579,7 +880,7 @@ impl Geometry {
         let rank = |value: &Value| match value {
             Value::Point(_) => 0,
             Value::Text { .. } => 1,
-            Value::Straight { .. } | Value::Circle { .. } => 2,
+            Value::Straight { .. } | Value::Circle { .. } | Value::Path(_) => 2,
             Value::Polygon(_) => 3,
         };
         self.objects
@@ -675,6 +976,8 @@ impl Geometry {
             (Shape::Polygon { corners }, _) => {
                 tr!("Polygon {0}", corners.iter().map(name).collect::<String>())
             }
+            (Shape::ImageLine { .. }, _) => tr!("Image of a line"),
+            (Shape::Locus { point, driver }, _) => tr!("Path of {0} while {1} moves", name(point), name(driver)),
             _ => String::new(),
         }
     }
@@ -703,7 +1006,9 @@ impl Geometry {
                     Value::Polygon(p) => ("polygon", p.clone(), 0.0),
                     Value::Text { angle: None, .. } => ("text", vec![], 0.0),
                     Value::Text { angle: Some(p), .. } => ("angle", p.to_vec(), 0.0),
+                    Value::Path(_) => ("path", vec![], 0.0),
                 };
+                let pieces = if let Value::Path(pieces) = value { pieces.clone() } else { Vec::new() };
                 let label = match value {
                     Value::Text { at, .. } => Some(*at),
                     _ => None,
@@ -714,6 +1019,7 @@ impl Geometry {
                     text: self.text(o, value),
                     name: o.name.clone(),
                     points,
+                    pieces,
                     label,
                     radius,
                     movable: o.shape.is_point() && !self.handles(o.id).is_empty(),
@@ -725,7 +1031,7 @@ impl Geometry {
         all.sort_by_key(|d| match d.kind {
             "polygon" => 0,
             "angle" => 1,
-            "line" | "circle" => 2,
+            "line" | "circle" | "path" => 2,
             "point" => 4,
             _ => 3,
         });
@@ -744,11 +1050,14 @@ pub struct Workshop {
     redo: Vec<Vec<Object>>,
     /// How it was when something was grabbed that hasn't moved yet.
     grabbed: Option<Vec<Object>>,
+    /// The last angle and factor, for the next rotation or scaling.
+    angle: f64,
+    factor: f64,
 }
 
 impl Default for Workshop {
     fn default() -> Self {
-        Self { tool: Tool::Move, chosen: Vec::new(), undo: Vec::new(), redo: Vec::new(), grabbed: None }
+        Self { tool: Tool::Move, chosen: Vec::new(), undo: Vec::new(), redo: Vec::new(), grabbed: None, angle: 90.0, factor: 2.0 }
     }
 }
 
@@ -784,6 +1093,13 @@ impl Workshop {
             (Tool::Angle, 0) => word("Tap a point on the first side"),
             (Tool::Angle, 1) => word("Tap the corner of the angle"),
             (Tool::Angle, _) => word("Tap a point on the second side"),
+            (Tool::Reflect | Tool::Rotate | Tool::Translate | Tool::Scale, 0) => word("Tap a point, a line, a circle or a polygon"),
+            (Tool::Reflect, _) => word("Now tap the mirror line"),
+            (Tool::Rotate | Tool::Scale, _) => word("Now tap the centre"),
+            (Tool::Translate, 1) => word("Now tap where the arrow starts"),
+            (Tool::Translate, _) => word("Now tap where the arrow ends"),
+            (Tool::Locus, 0) => word("Tap the point that draws"),
+            (Tool::Locus, _) => word("Now tap the point that moves: one on a line or circle"),
             (Tool::Delete, _) => word("Tap what to delete"),
         };
         tr!(hint)
@@ -843,7 +1159,39 @@ impl Workshop {
         }
     }
 
-    pub fn tap(&mut self, g: &mut Geometry, touch: Touch) -> Result<(), String> {
+    /// Changes the angle or factor of an image, and of all others by the same
+    /// rotation or scaling.
+    pub fn set_amount(&mut self, g: &mut Geometry, id: Id, value: f64) -> Result<(), String> {
+        let old = g.map_of(id).ok_or("no such image")?;
+        let new = match old {
+            Map::Rotate { center, .. } => Map::Rotate { center, angle: value },
+            Map::Scale { center, .. } => Map::Scale { center, factor: value },
+            _ => return Err("nothing to set".into()),
+        };
+        let fine = value.is_finite() && value.abs() <= 1e6 && (value != 0.0 || matches!(new, Map::Rotate { .. }));
+        if !fine {
+            return Err(tr!("This number can't be used here"));
+        }
+        match new {
+            Map::Rotate { .. } => self.angle = value,
+            _ => self.factor = value,
+        }
+        let before = g.objects.clone();
+        for o in &mut g.objects {
+            if let Shape::Image { by, .. } | Shape::ImageLine { by, .. } = &mut o.shape {
+                if *by == old {
+                    *by = new;
+                }
+            }
+        }
+        if g.objects != before {
+            self.remember(before);
+        }
+        Ok(())
+    }
+
+    /// Answers with the angle or factor of a new image, which the app asks for.
+    pub fn tap(&mut self, g: &mut Geometry, touch: Touch) -> Result<Option<Amount>, String> {
         let before = g.objects.clone();
         let chosen = self.chosen.clone();
         let result = self.apply(g, &touch);
@@ -856,7 +1204,77 @@ impl Workshop {
         result
     }
 
-    fn apply(&mut self, g: &mut Geometry, touch: &Touch) -> Result<(), String> {
+    fn transform(&mut self, g: &mut Geometry, touch: &Touch) -> Result<Option<Amount>, String> {
+        let v = g.values();
+        let Some(of) = self.chosen.first().copied() else {
+            let found = g.find(&v, touch, |v| !matches!(v, Value::Text { .. } | Value::Path(_)));
+            self.chosen.push(match found {
+                Some(id) => id,
+                None => g.point_at(touch)?,
+            });
+            return Ok(None);
+        };
+        let by = match self.tool {
+            Tool::Reflect => {
+                let line = g.find(&v, touch, |v| matches!(v, Value::Straight { .. }));
+                let line = line.ok_or_else(|| tr!("There is no line here"))?;
+                if line == of {
+                    return Err(tr!("Choose another line"));
+                }
+                Map::Reflect { line }
+            }
+            Tool::Translate => {
+                self.chosen.push(g.point_at(touch)?);
+                let [_, from, to] = self.chosen[..] else { return Ok(None) };
+                if from == to {
+                    return Err(tr!("Choose another point"));
+                }
+                Map::Translate { from, to }
+            }
+            tool => {
+                let center = g.point_at(touch)?;
+                if center == of {
+                    return Err(tr!("Choose another point"));
+                }
+                if tool == Tool::Rotate {
+                    Map::Rotate { center, angle: self.angle }
+                } else {
+                    Map::Scale { center, factor: self.factor }
+                }
+            }
+        };
+        self.chosen.clear();
+        let image = g.image(of, by)?;
+        Ok(g.amount_of(image))
+    }
+
+    fn trace(&mut self, g: &mut Geometry, touch: &Touch) -> Result<(), String> {
+        let v = g.values();
+        let id = g.find(&v, touch, |v| matches!(v, Value::Point(_))).ok_or_else(|| tr!("There is no point here"))?;
+        self.chosen.push(id);
+        let [point, driver] = self.chosen[..] else { return Ok(()) };
+        if !matches!(g.shape(driver), Some(Shape::On { .. })) {
+            return Err(tr!("Only a point on a line, a segment or a circle can move along it"));
+        }
+        if g.chain(point, driver).is_empty() {
+            return Err(tr!("The first point doesn't depend on this one"));
+        }
+        if g.objects.iter().filter(|o| matches!(o.shape, Shape::Locus { .. })).count() >= MAX_PATHS {
+            return Err(tr!("At most {0} paths", MAX_PATHS));
+        }
+        self.chosen.clear();
+        g.add(Shape::Locus { point, driver }).map(|_| ())
+    }
+
+    fn apply(&mut self, g: &mut Geometry, touch: &Touch) -> Result<Option<Amount>, String> {
+        match self.tool {
+            Tool::Reflect | Tool::Rotate | Tool::Translate | Tool::Scale => self.transform(g, touch),
+            Tool::Locus => self.trace(g, touch).map(|_| None),
+            _ => self.construct(g, touch).map(|_| None),
+        }
+    }
+
+    fn construct(&mut self, g: &mut Geometry, touch: &Touch) -> Result<(), String> {
         let v = g.values();
         let straight = |v: &Value| matches!(v, Value::Straight { .. });
         let segment = |v: &Value| matches!(v, Value::Straight { segment: true, .. });
@@ -1034,6 +1452,120 @@ mod tests {
     fn close(p: Option<P>, x: f64, y: f64) {
         let p = p.expect("the point exists");
         assert!((p.x - x).abs() < 1e-9 && (p.y - y).abs() < 1e-9, "{p:?} instead of {x}, {y}");
+    }
+
+    #[test]
+    fn transformations() {
+        let mut b = Board::new();
+        b.tap(Tool::Polygon, &[(1.0, 1.0), (4.0, 1.0), (1.0, 3.0), (1.0, 1.0)]); // A B C
+        b.tap(Tool::Line, &[(0.0, -5.0), (0.0, 5.0)]); // D E
+        b.tap(Tool::Reflect, &[(2.0, 1.5), (0.0, 2.0)]);
+        close(b.point("A′"), -1.0, 1.0);
+        close(b.point("B′"), -4.0, 1.0);
+        assert_eq!(b.count("polygon"), 2);
+        // The image follows, and can't be dragged itself.
+        b.w.choose(Tool::Move);
+        b.drag((4.0, 1.0), (6.0, 2.0));
+        close(b.point("B′"), -6.0, 2.0);
+        assert!(!b.drag((-1.0, 1.0), (-2.0, 2.0)));
+
+        // A turn around a corner, which stays.
+        b.w.choose(Tool::Rotate);
+        b.w.tap(&mut b.g, Board::touch(2.0, 1.5)).unwrap();
+        let amount = b.w.tap(&mut b.g, Board::touch(1.0, 1.0)).unwrap().unwrap();
+        assert_eq!((amount.kind, amount.value), ("angle", 90.0));
+        close(b.point("B″"), 0.0, 6.0);
+        b.w.set_amount(&mut b.g, amount.id, 180.0).unwrap();
+        close(b.point("B″"), -4.0, 0.0);
+        assert!(b.w.set_amount(&mut b.g, amount.id, f64::NAN).is_err());
+        b.w.undo(&mut b.g);
+        close(b.point("B″"), 0.0, 6.0);
+
+        // The last factor is offered again.
+        let mut b = Board::new();
+        b.tap(Tool::Circle, &[(1.0, 0.0), (2.0, 0.0)]).tap(Tool::Point, &[(-3.0, 0.0)]);
+        b.w.choose(Tool::Scale);
+        b.w.tap(&mut b.g, Board::touch(1.0, 1.0)).unwrap();
+        let amount = b.w.tap(&mut b.g, Board::touch(-3.0, 0.0)).unwrap().unwrap();
+        assert_eq!((amount.kind, amount.value), ("factor", 2.0));
+        let circle = |b: &Board| b.w.drawn(&b.g).into_iter().filter(|d| d.kind == "circle").map(|d| (d.points[0], d.radius)).last().unwrap();
+        assert_eq!(circle(&b), (P::new(5.0, 0.0), 2.0));
+        b.w.set_amount(&mut b.g, amount.id, -0.5).unwrap();
+        assert_eq!(circle(&b), (P::new(-5.0, 0.0), 0.5));
+        assert!(b.w.set_amount(&mut b.g, amount.id, 0.0).is_err(), "everything in one point");
+        let image = Board::touch(-5.0, 0.5);
+        assert_eq!(b.g.amount(&image).unwrap().value, -0.5);
+        assert!(b.g.amount(&Board::touch(1.0, 1.0)).is_none(), "the original");
+
+        let mut b = Board::new();
+        b.tap(Tool::Segment, &[(0.0, 0.0), (2.0, 0.0)]).tap(Tool::Bisector, &[(0.5, 0.0)]);
+        b.tap(Tool::Translate, &[(1.0, 4.0), (0.0, 0.0), (2.0, 0.0)]);
+        b.tap(Tool::Translate, &[(1.5, 0.0), (0.0, 0.0), (-3.0, -3.0)]);
+        close(b.point("A′"), -3.0, -3.0);
+        close(b.point("B′"), -1.0, -3.0);
+        assert_eq!(b.count("line"), 4);
+        b.tap(Tool::Point, &[(3.0, 7.0)]); // on the moved bisector
+        close(b.point("D"), 3.0, 7.0);
+        // Points on the mirror stay where they are.
+        let before = b.g.objects.len();
+        b.tap(Tool::Reflect, &[(0.0, 0.0), (1.5, 0.0)]);
+        assert_eq!(b.g.objects.len(), before);
+        // Saved and opened again.
+        let saved = serde_json::to_string(&b.g).unwrap();
+        let mut again: Geometry = serde_json::from_str(&saved).unwrap();
+        again.repair();
+        assert_eq!(again, b.g);
+    }
+
+    #[test]
+    fn paths() {
+        // The middle between a point on a circle and a fixed point draws a
+        // circle of half the size.
+        let mut b = Board::new();
+        b.tap(Tool::Circle, &[(0.0, 0.0), (4.0, 0.0)]).tap(Tool::Point, &[(0.0, 4.0), (8.0, 0.0)]); // C on it, D
+        b.tap(Tool::Midpoint, &[(0.0, 4.0), (8.0, 0.0)]); // E
+        b.tap(Tool::Locus, &[(4.0, 2.0), (0.0, 4.0)]);
+        let path = |b: &Board| b.w.drawn(&b.g).into_iter().filter(|d| d.kind == "path").last().unwrap().pieces;
+        let pieces = path(&b);
+        assert_eq!(pieces.len(), 1);
+        assert!(pieces[0].iter().all(|p| (p.minus(P::new(4.0, 0.0)).length() - 2.0).abs() < 1e-9));
+        assert!(pieces[0].windows(2).all(|w| w[1].minus(w[0]).length() < 0.6), "smooth");
+        assert!((60..600).contains(&pieces[0].len()), "{}", pieces[0].len());
+
+        // A parabola: as far from the line y = −2 as from the point (0, 2).
+        let mut b = Board::new();
+        b.tap(Tool::Line, &[(-6.0, -2.0), (6.0, -2.0)]).tap(Tool::Point, &[(0.0, 2.0), (3.0, -2.0)]); // C, D on the line
+        b.tap(Tool::Bisector, &[(0.0, 2.0), (3.0, -2.0)]).tap(Tool::Perpendicular, &[(5.0, -2.0), (3.0, -2.0)]);
+        b.tap(Tool::Point, &[(3.0, 9.0 / 8.0)]); // E at the crossing
+        b.tap(Tool::Locus, &[(3.0, 9.0 / 8.0), (3.0, -2.0)]);
+        let pieces = path(&b);
+        let all: Vec<P> = pieces.concat();
+        assert!(all.iter().all(|p| (p.y - p.x * p.x / 8.0).abs() < 1e-6 * (1.0 + p.y)));
+        assert!(all.iter().any(|p| p.x < -8.0) && all.iter().any(|p| p.x > 8.0));
+        // It moves with the point.
+        b.w.choose(Tool::Move);
+        b.drag((0.0, 2.0), (0.0, 4.0));
+        assert!(path(&b).concat().iter().all(|p| (p.y - (p.x * p.x / 12.0 + 1.0)).abs() < 1e-6 * (1.0 + p.y)));
+
+        b.w.choose(Tool::Locus);
+        for (first, second) in [((3.0, -2.0), (0.0, 4.0)), ((0.0, 4.0), (3.0, -2.0)), ((9.0, 9.0), (3.0, -2.0))] {
+            let tapped = b.w.tap(&mut b.g, Board::touch(first.0, first.1)).and_then(|_| b.w.tap(&mut b.g, Board::touch(second.0, second.1)));
+            assert!(tapped.is_err(), "{first:?} {second:?}");
+            b.w.choose(Tool::Locus);
+        }
+        // Deleting the driver takes the path along.
+        b.tap(Tool::Delete, &[(3.0, -2.0)]);
+        assert_eq!(b.count("path"), 0);
+
+        // A gap where the point doesn't exist: a line through a circle.
+        let mut b = Board::new();
+        b.tap(Tool::Circle, &[(0.0, 0.0), (0.0, 3.0)]).tap(Tool::Line, &[(-9.0, 0.0), (9.0, 0.0)]);
+        b.tap(Tool::Point, &[(1.0, 0.0)]).tap(Tool::Perpendicular, &[(5.0, 0.0), (1.0, 0.0)]);
+        let y = 8f64.sqrt();
+        b.tap(Tool::Point, &[(1.0, y)]).tap(Tool::Locus, &[(1.0, y), (1.0, 0.0)]);
+        let pieces = path(&b);
+        assert_eq!(pieces.len(), 1, "{:?}", pieces.iter().map(Vec::len).collect::<Vec<_>>());
+        assert!(pieces[0].first().unwrap().y < 0.2 && pieces[0].last().unwrap().y < 0.2, "down to the edge");
     }
 
     #[test]

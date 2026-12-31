@@ -41,10 +41,11 @@ DRAW GRAPHS
 • Sequences as dots, as a table or as a cobweb diagram
 • Differential equations with their field of slopes
 • Surfaces in 3D that you turn with a finger
-• Sliders, tracing, zeros, extrema and intersections
+• Sliders that can move by themselves, tracing, zeros, extrema and intersections
 
 BUILD GEOMETRY
 • Points, lines, circles, polygons, perpendiculars, parallels and more
+• Reflections, rotations, translations, scaling, and the path of a moving point
 • Drag a point and everything built on it follows
 • Live lengths, areas and angles, which you can use in the calculator
 
@@ -115,10 +116,11 @@ TRACER
 • Suites en points, en tableau ou en toile d'araignée
 • Équations différentielles avec leur champ de pentes
 • Surfaces en 3D à tourner du doigt
-• Curseurs, lecture de points, zéros, extremums et intersections
+• Curseurs animés, lecture de points, zéros, extremums et intersections
 
 CONSTRUIRE
 • Points, droites, cercles, polygones, perpendiculaires, parallèles, etc.
+• Symétries, rotations, translations, homothéties et lieux géométriques
 • Déplacez un point et toute la construction suit
 • Longueurs, aires et angles en direct, utilisables dans la calculatrice
 

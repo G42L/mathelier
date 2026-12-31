@@ -63,3 +63,27 @@ fn geometry_in_the_calculator() {
     call(json!({ "op": "geometry_follow" }));
     assert_eq!(value("r", &mut call), "1.5");
 }
+
+/// The angle of a rotation may be an expression with the document's variables.
+#[test]
+fn angles_of_rotations() {
+    let mut s = Session::default();
+    let mut call = |r: Value| -> Value { serde_json::from_str(&s.call(&r.to_string())).unwrap() };
+    let touch = |x: f64, y: f64| json!({ "x": x, "y": y, "reach": 0.4, "grid": 0.0 });
+    call(json!({ "op": "set_variable", "name": "n", "value": 5.0 }));
+    call(json!({ "op": "geometry_tool", "tool": "point" }));
+    call(json!({ "op": "geometry_tap", "touch": touch(2.0, 0.0) }));
+    call(json!({ "op": "geometry_tool", "tool": "rotate" }));
+    call(json!({ "op": "geometry_tap", "touch": touch(2.0, 0.0) }));
+    let amount = call(json!({ "op": "geometry_tap", "touch": touch(0.0, 0.0) }))["ok"].clone();
+    assert_eq!((amount["kind"].as_str(), amount["value"].as_f64()), (Some("angle"), Some(90.0)));
+    for bad in ["", "z", "1/0", "2+"] {
+        let answer = call(json!({ "op": "geometry_set_amount", "id": amount["id"], "text": bad }));
+        assert!(answer["error"].is_string(), "{bad}");
+    }
+    let set = call(json!({ "op": "geometry_set_amount", "id": amount["id"], "text": "360/n" }));
+    assert!(set["error"].is_null(), "{set}");
+    let at = touch(2.0 * 72f64.to_radians().cos(), 2.0 * 72f64.to_radians().sin());
+    let found = call(json!({ "op": "geometry_amount", "touch": at }))["ok"].clone();
+    assert_eq!(found["value"], 72.0);
+}

@@ -51,6 +51,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
 
 /**
  * The installed app on real Android, with Giac in its isolated process. The
@@ -481,6 +482,33 @@ class DeviceTest {
     }
 
     private fun tool(name: String) = compose.onNodeWithContentDescription(name).performClick()
+
+    /** Asks for the angle, and an image can be turned further later. */
+    @Test
+    fun rotationByTouch() {
+        onMain {
+            model.clearGeometry()
+            model.openScreen(Screen.Geometry)
+        }
+        compose.waitForIdle()
+        tool("Segment")
+        tapPlane(model, 0.0 to 0.0, 6.0 to 0.0)
+        tool("Rotate")
+        tapPlane(model, 3.0 to 0.0, 0.0 to 0.0)
+        compose.onNodeWithText("Angle in degrees").assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("180/2")
+        compose.onNodeWithText("Done").performClick()
+        fun end() = onMain { model.geometry.objects.first { it.name == "B′" }.points[0] }
+        end().let { (x, y) -> assertTrue("$x $y", abs(x) < 0.3 && abs(y - 6) < 0.3) }
+        tool("Move")
+        tapPlane(model, 0.0 to 3.0)
+        compose.onNode(hasSetTextAction()).performTextReplacement("0/0")
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Angle in degrees").assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("-90")
+        compose.onNodeWithText("Done").performClick()
+        end().let { (x, y) -> assertTrue("$x $y", abs(x) < 0.3 && abs(y + 6) < 0.3) }
+    }
 
     @Test
     fun geometryByTouch() {

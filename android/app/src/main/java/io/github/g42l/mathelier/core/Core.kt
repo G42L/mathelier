@@ -513,6 +513,12 @@ class Core {
                     text = it.getString("text"),
                     name = it.getString("name"),
                     points = points.map { p -> p.getDouble("x") to p.getDouble("y") },
+                    pieces = it.getJSONArray("pieces").let { all ->
+                        List(all.length()) { i ->
+                            val piece = all.getJSONArray(i)
+                            DoubleArray(2 * piece.length()) { k -> piece.getJSONObject(k / 2).getDouble(if (k % 2 == 0) "x" else "y") }
+                        }
+                    },
                     label = it.optJSONObject("label")?.let { p -> p.getDouble("x") to p.getDouble("y") },
                     radius = it.getDouble("radius"),
                     movable = it.getBoolean("movable"),
@@ -528,8 +534,18 @@ class Core {
 
     fun geometryTool(tool: GeometryTool) = run { call("geometry_tool", "tool" to tool.key) }
 
+    /** Answers with the angle or factor of a new image, to be changed. */
     @Throws(CoreException::class)
-    fun geometryTap(touch: Touch) = run { call("geometry_tap", "touch" to json(touch)) }
+    fun geometryTap(touch: Touch): Amount? = amount(call("geometry_tap", "touch" to json(touch)))
+
+    /** The angle or factor of the image here, or null. */
+    fun geometryAmount(touch: Touch): Amount? = amount(call("geometry_amount", "touch" to json(touch)))
+
+    @Throws(CoreException::class)
+    fun geometrySetAmount(id: Long, text: String) = run { call("geometry_set_amount", "id" to id, "text" to text) }
+
+    private fun amount(o: Any?): Amount? =
+        (o as? JSONObject)?.let { Amount(it.getLong("id"), it.getString("kind") == "angle", it.getDouble("value")) }
 
     /** What a drag from here moves, or null. */
     fun geometryGrab(touch: Touch): Long? = (call("geometry_grab", "touch" to json(touch)) as? Number)?.toLong()
