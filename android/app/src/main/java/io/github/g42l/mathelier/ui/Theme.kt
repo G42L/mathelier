@@ -48,7 +48,7 @@ private val Dark = darkColorScheme(
     outlineVariant = Color(0xFF343D48),
 )
 
-private val LightCurves = listOf(0xFF1F5FAE, 0xFFC8372D, 0xFF1E8449, 0xFF8E44AD, 0xFFA8650A, 0xFF117A8B).map(::Color)
+internal val LightCurves = listOf(0xFF1F5FAE, 0xFFC8372D, 0xFF1E8449, 0xFF8E44AD, 0xFFA8650A, 0xFF117A8B).map(::Color)
 private val DarkCurves = listOf(0xFF7DB3F5, 0xFFFF8A7E, 0xFF6FD394, 0xFFD29BEA, 0xFFF2B22E, 0xFF63CFE0).map(::Color)
 
 enum class Look(private val english: String) {

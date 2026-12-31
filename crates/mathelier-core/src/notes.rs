@@ -2,7 +2,8 @@
 //! definition is made when it is written, and made again when something that
 //! it depends on changes.
 
-use crate::document::{parse_statement, Document, Entry, Outcome, Statement};
+use crate::document::{heightened, parse_statement, Document, Entry, FeatureSet, Graph, Outcome, Statement};
+use crate::geometry::{Drawn, Geometry, Workshop};
 use crate::parse::names;
 use crate::shown::Format;
 use cas_core::{CasError, Evaluation};
@@ -13,6 +14,10 @@ use std::collections::BTreeSet;
 pub(crate) const MAX_NOTES: usize = 300;
 const MAX_TEXT: usize = 20_000;
 const MAX_UNDO: usize = 50;
+const MAX_PICTURES: usize = 30;
+/// Heights of a picture for a width of 1.
+const FLATTEST: f64 = 0.3;
+const HIGHEST: f64 = 1.6;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Note {
@@ -27,6 +32,19 @@ pub enum Content {
     /// The entry has another number whenever its formula changes, so that no
     /// late result of the old formula ends up here.
     Formula(Entry),
+    Graph(Graph),
+    Drawing {
+        /// Another one whenever the drawing changes.
+        key: u64,
+        geometry: Geometry,
+        ratio: f64,
+    },
+}
+
+impl Content {
+    fn is_picture(&self) -> bool {
+        matches!(self, Content::Graph(_) | Content::Drawing { .. })
+    }
 }
 
 /// What to add.
@@ -35,6 +53,14 @@ pub enum Content {
 pub enum NewNote {
     Text,
     Formula,
+}
+
+/// Where a picture comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Picture {
+    Graph,
+    Drawing,
 }
 
 /// What a formula defines, if anything.
@@ -53,24 +79,48 @@ fn limited(text: &str) -> String {
     text.chars().take(MAX_TEXT).collect()
 }
 
+fn shape(ratio: f64) -> f64 {
+    if ratio.is_finite() { ratio.clamp(FLATTEST, HIGHEST) } else { 0.8 }
+}
+
+pub(crate) fn graphs_mut(notes: &mut [Note]) -> impl Iterator<Item = &mut Graph> {
+    notes.iter_mut().filter_map(|n| match &mut n.content {
+        Content::Graph(g) => Some(g),
+        _ => None,
+    })
+}
+
 /// Makes the most of what a file contains.
 pub(crate) fn repair(notes: &mut Vec<Note>) {
     let mut known = BTreeSet::new();
     notes.retain(|n| known.insert(n.id));
     notes.truncate(MAX_NOTES);
     for n in notes {
-        if let Content::Text { text, .. } = &mut n.content {
-            if text.len() > MAX_TEXT {
-                *text = limited(text);
+        match &mut n.content {
+            Content::Text { text, .. } if text.len() > MAX_TEXT => *text = limited(text),
+            Content::Graph(g) => {
+                g.repair();
+                g.ratio = shape(g.ratio);
             }
+            Content::Drawing { geometry, ratio, .. } => {
+                geometry.repair();
+                *ratio = shape(*ratio);
+            }
+            _ => {}
         }
     }
 }
 
 pub(crate) fn ids(notes: &[Note]) -> impl Iterator<Item = u64> + '_ {
-    notes.iter().flat_map(|n| match &n.content {
-        Content::Formula(e) => [n.id, e.id],
-        _ => [n.id, n.id],
+    notes.iter().flat_map(|n| {
+        let mut all = vec![n.id];
+        match &n.content {
+            Content::Text { .. } => {}
+            Content::Formula(e) => all.push(e.id),
+            Content::Graph(g) => all.extend(g.plots.iter().map(|p| p.id).chain(g.scatters.iter().map(|s| s.id))),
+            Content::Drawing { key, .. } => all.push(*key),
+        }
+        all
     })
 }
 
@@ -85,6 +135,35 @@ impl Document {
             Content::Formula(e) if e.id == entry => Some(e),
             _ => None,
         })
+    }
+
+    pub(crate) fn graphs(&self) -> impl Iterator<Item = &Graph> {
+        self.notes.iter().filter_map(|n| match &n.content {
+            Content::Graph(g) => Some(g),
+            _ => None,
+        })
+    }
+
+    /// What there is to see in a drawing of the notes.
+    pub(crate) fn noted_drawing(&self, id: u64) -> Result<Vec<Drawn>, String> {
+        match self.notes.iter().find(|n| n.id == id).map(|n| &n.content) {
+            Some(Content::Drawing { geometry, .. }) => Ok(geometry.drawn(&[])),
+            _ => Err("no such drawing".into()),
+        }
+    }
+
+    /// Shows a picture where it can be changed.
+    pub(crate) fn open_noted(&mut self, id: u64, ratio: f64, workshop: &mut Workshop) -> Result<(), String> {
+        let content = self.notes.iter().find(|n| n.id == id).map(|n| n.content.clone());
+        match content {
+            Some(Content::Graph(g)) => self.open_graph(&g, ratio),
+            Some(Content::Drawing { geometry, ratio: own, .. }) => {
+                let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { own };
+                workshop.open(&mut self.geometry, &geometry, heightened(geometry.view, ratio / own));
+                Ok(())
+            }
+            _ => Err("no such picture".into()),
+        }
     }
 
     /// Whether each note is calculated again when something changes. Not
@@ -149,7 +228,11 @@ impl Document {
     }
 
     /// The page for the app. `entry` makes what the calculator shows as well.
-    pub(crate) fn notes_json(&mut self, format: Format, entry: impl Fn(&Self, &Entry) -> Value) -> Value {
+    pub(crate) fn notes_json(
+        &mut self,
+        format: Format, entry: impl Fn(&Self, &Entry) -> Value,
+        graph: impl Fn(&Self, &Graph) -> Value,
+    ) -> Value {
         let follows = self.follows();
         self.refuse_notes(&follows);
         self.notes
@@ -157,6 +240,10 @@ impl Document {
             .zip(follows)
             .map(|(n, follows)| match &n.content {
                 Content::Text { text, title } => json!({ "id": n.id, "text": text, "title": title }),
+                Content::Graph(g) => json!({ "id": n.id, "graph": graph(self, g) }),
+                Content::Drawing { key, geometry, ratio } => json!({
+                    "id": n.id, "drawing": { "key": key, "view": geometry.view, "ratio": ratio },
+                }),
                 Content::Formula(e) => {
                     let mut value = entry(self, e);
                     let stale = self.prepare(&e.input).is_ok_and(|r| e.outcome == Outcome::Pending || follows && r.setup != e.setup());
@@ -220,19 +307,85 @@ impl Notebook {
         d.notes.iter().position(|n| n.id == id).ok_or("no such note".into())
     }
 
-    /// Below `after`, or at the end.
-    pub fn add(&mut self, d: &mut Document, kind: NewNote, text: &str, after: Option<u64>) -> Result<u64, String> {
+    fn insert(&mut self, d: &mut Document, content: Content, after: Option<u64>) -> Result<u64, String> {
         let at = after.map_or(Ok(d.notes.len()), |id| Self::at(d, id).map(|i| i + 1))?;
         if d.notes.len() >= MAX_NOTES {
             return Err(tr!("The page is full"));
         }
+        if content.is_picture() && d.notes.iter().filter(|n| n.content.is_picture()).count() >= MAX_PICTURES {
+            return Err(tr!("At most {0} pictures", MAX_PICTURES));
+        }
         self.remember(d);
         let id = d.id();
+        d.notes.insert(at, Note { id, content });
+        Ok(id)
+    }
+
+    /// A copy of what Graphs or Geometry shows. `ratio` is the shape of Graphs.
+    fn picture(d: &mut Document, kind: Picture, ratio: f64, features: Option<FeatureSet>) -> Result<Content, String> {
+        Ok(match kind {
+            Picture::Graph => Content::Graph(d.copy_graph(ratio, features)?),
+            Picture::Drawing => {
+                let (geometry, ratio) = d.geometry.copy()?;
+                Content::Drawing { key: d.id(), geometry, ratio: shape(ratio) }
+            }
+        })
+    }
+
+    pub fn add_picture(
+        &mut self,
+        d: &mut Document,
+        kind: Picture,
+        after: Option<u64>,
+        ratio: f64,
+        features: Option<FeatureSet>,
+    ) -> Result<u64, String> {
+        let content = Self::picture(d, kind, ratio, features)?;
+        self.insert(d, content, after)
+    }
+
+    /// Takes the picture again, after a change in Graphs or Geometry.
+    pub fn take_again(&mut self, d: &mut Document, id: u64, ratio: f64, features: Option<FeatureSet>) -> Result<(), String> {
+        let at = Self::at(d, id)?;
+        let kind = match &d.notes[at].content {
+            Content::Graph(_) => Picture::Graph,
+            Content::Drawing { .. } => Picture::Drawing,
+            _ => return Err("not a picture".into()),
+        };
+        let content = Self::picture(d, kind, ratio, features)?;
+        self.remember(d);
+        d.notes[at].content = content;
+        Ok(())
+    }
+
+    /// Shows more above and below, or less.
+    pub fn reshape(&mut self, d: &mut Document, id: u64, higher: bool) -> Result<(), String> {
+        let at = Self::at(d, id)?;
+        let step = if higher { 1.25 } else { 0.8 };
+        let mut content = d.notes[at].content.clone();
+        let (view, ratio) = match &mut content {
+            Content::Graph(g) => (&mut g.view, &mut g.ratio),
+            Content::Drawing { geometry, ratio, .. } => (&mut geometry.view, ratio),
+            _ => return Err("not a picture".into()),
+        };
+        let new = shape(*ratio * step);
+        *view = heightened(*view, new / *ratio);
+        *ratio = new;
+        if let Content::Drawing { key, .. } = &mut content {
+            *key = d.id();
+        }
+        self.remember(d);
+        d.notes[at].content = content;
+        Ok(())
+    }
+
+    /// Below `after`, or at the end.
+    pub fn add(&mut self, d: &mut Document, kind: NewNote, text: &str, after: Option<u64>) -> Result<u64, String> {
         let content = match kind {
             NewNote::Text => Content::Text { text: limited(text), title: false },
             NewNote::Formula => d.note_entry(text),
         };
-        d.notes.insert(at, Note { id, content });
+        let id = self.insert(d, content, after)?;
         if kind == NewNote::Text {
             // What is typed now belongs to adding it.
             self.typing = Some(id);
@@ -261,6 +414,7 @@ impl Notebook {
                 self.remember(d);
                 d.notes[at].content = d.note_entry(new);
             }
+            Content::Graph(_) | Content::Drawing { .. } => return Err("not a text".into()),
         }
         Ok(())
     }

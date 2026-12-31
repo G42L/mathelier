@@ -258,14 +258,35 @@ class Core {
 
     // Notes
 
+    /** Drawings on the page only change together with their key. */
+    private val drawings = HashMap<Long, List<Drawn>>()
+
+    @Synchronized
     fun notes(): Notes {
         val o = call("notes") as JSONObject
+        val keys = HashSet<Long>()
         val items = o.getJSONArray("notes").objects().map { n ->
             val formula = n.optJSONObject("entry")?.let {
                 NoteFormula(entry(it), n.getBoolean("plain"), n.getBoolean("equal"), n.getBoolean("definition"), n.text("changed"))
             }
-            Note(n.getLong("id"), n.optString("text"), n.optBoolean("title"), formula)
+            val graph = n.optJSONObject("graph")?.let { g ->
+                NoteGraph(
+                    GraphView.from(g.getJSONObject("view")), g.getDouble("ratio"), g.getJSONArray("plots").objects().map(::plot),
+                    g.getJSONArray("scatters").objects().map(::scatter), g.getJSONArray("features").objects().map(::feature),
+                    variables(g.getJSONArray("variables")),
+                )
+            }
+            val drawing = n.optJSONObject("drawing")?.let { d ->
+                val key = d.getLong("key")
+                keys += key
+                val objects = drawings.getOrPut(key) {
+                    (call("note_drawing", "id" to n.getLong("id")) as JSONArray).objects().map(::drawn)
+                }
+                NoteDrawing(GraphView.from(d.getJSONObject("view")), d.getDouble("ratio"), objects)
+            }
+            Note(n.getLong("id"), n.optString("text"), n.optBoolean("title"), formula, graph, drawing)
         }
+        drawings.keys.retainAll(keys)
         return Notes(items, o.getBoolean("can_undo"), o.getBoolean("can_redo"))
     }
 
@@ -273,6 +294,24 @@ class Core {
     @Throws(CoreException::class)
     fun addNote(formula: Boolean, text: String, after: Long?): Long =
         (call("add_note", "kind" to if (formula) "formula" else "text", "text" to text, "after" to (after ?: JSONObject.NULL)) as Number).toLong()
+    /**
+     * A copy of what Geometry shows, or else Graphs. [ratio] is the height of
+     * that on the screen for a width of 1, or 0 if it was never there, and
+     * [features] what it marks.
+     */
+    @Throws(CoreException::class)
+    fun addPicture(drawing: Boolean, after: Long?, ratio: Double, features: String?): Long =
+        (call(
+            "add_picture", "kind" to if (drawing) "drawing" else "graph", "after" to (after ?: JSONObject.NULL),
+            "ratio" to ratio, "features" to (features ?: JSONObject.NULL),
+        ) as Number).toLong()
+    @Throws(CoreException::class)
+    fun takePicture(id: Long, ratio: Double, features: String?) =
+        run { call("take_picture", "id" to id, "ratio" to ratio, "features" to (features ?: JSONObject.NULL)) }
+    fun reshapePicture(id: Long, higher: Boolean) = run { call("reshape_picture", "id" to id, "higher" to higher) }
+    /** Shows it in Graphs or Geometry. */
+    @Throws(CoreException::class)
+    fun openPicture(id: Long, ratio: Double) = run { call("open_picture", "id" to id, "ratio" to ratio) }
     fun setNote(id: Long, text: String) = run { call("set_note", "id" to id, "text" to text) }
     fun setNoteTitle(id: Long, title: Boolean) = run { call("set_note_title", "id" to id, "title" to title) }
     fun moveNote(id: Long, up: Boolean) = run { call("move_note", "id" to id, "up" to up) }
@@ -383,9 +422,10 @@ class Core {
     }
 
     fun features(kind: String): List<Feature> =
-        (call("features", "kind" to kind) as JSONArray).objects().map {
-            Feature(it.getLong("plot"), it.getString("kind"), it.getDouble("x"), it.getDouble("y"), it.getString("label"))
-        }
+        (call("features", "kind" to kind) as JSONArray).objects().map(::feature)
+
+    private fun feature(o: JSONObject) =
+        Feature(o.getLong("plot"), o.getString("kind"), o.getDouble("x"), o.getDouble("y"), o.getString("label"))
 
     /** Null at a corner or a gap, and for other kinds of curves. */
     fun tangent(plot: Long, x: Double): Tangent? = try {
@@ -461,14 +501,15 @@ class Core {
                 .map { Definition(it.getString("name"), it.getString("text")) },
             sliders = variables(o.getJSONArray("sliders")),
             surfaceSliders = variables(o.getJSONArray("sliders3")),
-            scatters = o.getJSONArray("scatters").objects().map {
-                Scatter(it.getLong("id"), it.getString("title"), it.getInt("color"), it.getBoolean("visible"), points(it))
-            },
+            scatters = o.getJSONArray("scatters").objects().map(::scatter),
             degrees = o.getBoolean("degrees"),
             numbers = o.getString("numbers").let { key -> Numbers.entries.first { it.key == key } },
             wide = o.getBoolean("wide"),
         )
     }
+
+    private fun scatter(o: JSONObject) =
+        Scatter(o.getLong("id"), o.getString("title"), o.getInt("color"), o.getBoolean("visible"), points(o))
 
     private fun variables(a: JSONArray) =
         a.objects().map { Variable(it.getString("name"), it.getDouble("value"), it.getString("label")) }
@@ -534,30 +575,32 @@ class Core {
     fun geometry(): Geometry {
         val o = call("geometry") as JSONObject
         return Geometry(
-            objects = o.getJSONArray("objects").objects().map {
-                val points = it.getJSONArray("points").objects()
-                Drawn(
-                    id = it.getLong("id"),
-                    kind = DrawnKind.valueOf(it.getString("kind").replaceFirstChar(Char::uppercase)),
-                    text = it.getString("text"),
-                    name = it.getString("name"),
-                    points = points.map { p -> p.getDouble("x") to p.getDouble("y") },
-                    pieces = it.getJSONArray("pieces").let { all ->
-                        List(all.length()) { i ->
-                            val piece = all.getJSONArray(i)
-                            DoubleArray(2 * piece.length()) { k -> piece.getJSONObject(k / 2).getDouble(if (k % 2 == 0) "x" else "y") }
-                        }
-                    },
-                    label = it.optJSONObject("label")?.let { p -> p.getDouble("x") to p.getDouble("y") },
-                    radius = it.getDouble("radius"),
-                    movable = it.getBoolean("movable"),
-                    chosen = it.getBoolean("chosen"),
-                )
-            },
+            objects = o.getJSONArray("objects").objects().map(::drawn),
             hint = o.getString("hint"),
             view = GraphView.from(o.getJSONObject("view")),
             canUndo = o.getBoolean("can_undo"),
             canRedo = o.getBoolean("can_redo"),
+        )
+    }
+
+    private fun drawn(it: JSONObject): Drawn {
+        val points = it.getJSONArray("points").objects()
+        return Drawn(
+            id = it.getLong("id"),
+            kind = DrawnKind.valueOf(it.getString("kind").replaceFirstChar(Char::uppercase)),
+            text = it.getString("text"),
+            name = it.getString("name"),
+            points = points.map { p -> p.getDouble("x") to p.getDouble("y") },
+            pieces = it.getJSONArray("pieces").let { all ->
+                List(all.length()) { i ->
+                    val piece = all.getJSONArray(i)
+                    DoubleArray(2 * piece.length()) { k -> piece.getJSONObject(k / 2).getDouble(if (k % 2 == 0) "x" else "y") }
+                }
+            },
+            label = it.optJSONObject("label")?.let { p -> p.getDouble("x") to p.getDouble("y") },
+            radius = it.getDouble("radius"),
+            movable = it.getBoolean("movable"),
+            chosen = it.getBoolean("chosen"),
         )
     }
 

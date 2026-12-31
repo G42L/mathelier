@@ -488,6 +488,43 @@ fn variables_first(text: &str) -> String {
         .collect()
 }
 
+impl Plot {
+    fn repair(&mut self) {
+        self.starts.retain(|(x, y)| x.abs() < 1e12 && y.abs() < 1e12);
+        self.starts.truncate(MAX_STARTS);
+        self.begin = self.begin.clamp(-1_000_000, 1_000_000);
+    }
+}
+
+/// A graph in the notes: a copy with its own part of the plane.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Graph {
+    pub plots: Vec<Plot>,
+    pub scatters: Vec<Scatter>,
+    pub view: View,
+    /// The height for a width of 1.
+    pub ratio: f64,
+    pub features: Option<FeatureSet>,
+}
+
+impl Graph {
+    pub(crate) fn repair(&mut self) {
+        self.plots.truncate(MAX_PLOTS);
+        self.plots.iter_mut().for_each(Plot::repair);
+        self.scatters.truncate(MAX_PLOTS);
+        if !self.view.is_valid() {
+            self.view = DEFAULT_VIEW;
+        }
+    }
+}
+
+/// `width` stays and the height follows the shape, with the same middle.
+pub(crate) fn heightened(view: View, factor: f64) -> View {
+    let (middle, half) = ((view.ymin + view.ymax) / 2.0, (view.ymax - view.ymin) / 2.0 * factor);
+    let new = View { ymin: middle - half, ymax: middle + half, ..view };
+    if new.is_valid() { new } else { view }
+}
+
 impl Document {
     /// Makes the most of unusual values that a file may contain.
     fn repair(&mut self) {
@@ -499,11 +536,7 @@ impl Document {
         self.sheet.repair();
         self.definitions.retain(|n, d| is_name(n) && !is_reserved(n) && d.params.iter().all(|p| is_name(p)));
         self.plots.truncate(MAX_PLOTS);
-        for p in &mut self.plots {
-            p.starts.retain(|(x, y)| x.abs() < 1e12 && y.abs() < 1e12);
-            p.starts.truncate(MAX_STARTS);
-            p.begin = p.begin.clamp(-1_000_000, 1_000_000);
-        }
+        self.plots.iter_mut().for_each(Plot::repair);
         self.scatters.truncate(MAX_PLOTS);
         self.scripts.retain(|s| check_script_name(&s.name).is_ok() && s.source.len() <= MAX_SCRIPT);
         self.scripts.truncate(MAX_SCRIPTS);
@@ -1227,8 +1260,66 @@ impl Document {
         Ok(())
     }
 
+    /// In Graphs or in the notes.
     fn plot(&self, id: u64) -> Result<&Plot, String> {
-        self.plots.iter().find(|p| p.id == id).ok_or("no such graph".into())
+        self.plots.iter().chain(self.graphs().flat_map(|g| &g.plots)).find(|p| p.id == id).ok_or("no such graph".into())
+    }
+
+    fn view_of(&self, id: u64) -> View {
+        self.graphs().find(|g| g.plots.iter().any(|p| p.id == id)).map_or(self.view, |g| g.view)
+    }
+
+    /// A copy of what Graphs shows, whose shape on the screen is `ratio`.
+    pub(crate) fn copy_graph(&mut self, ratio: f64, features: Option<FeatureSet>) -> Result<Graph, String> {
+        let mut plots: Vec<Plot> = self.plots.iter().filter(|p| p.visible && !p.surface).cloned().collect();
+        let mut scatters: Vec<Scatter> = self.scatters.iter().filter(|s| s.visible).cloned().collect();
+        if plots.is_empty() && scatters.is_empty() {
+            return Err(tr!("There is nothing to add yet: draw it in Graphs first"));
+        }
+        plots.iter_mut().for_each(|p| p.id = self.id());
+        scatters.iter_mut().for_each(|s| s.id = self.id());
+        let own = (self.view.ymax - self.view.ymin) / (self.view.xmax - self.view.xmin);
+        let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { own };
+        // Flatter than a phone. Circles stay round: with the same units on both
+        // axes, some of the height is cut off. Otherwise all of it is squeezed.
+        let flat = ratio.clamp(0.4, 0.8);
+        let round = (own / ratio - 1.0).abs() < 0.02;
+        let view = if round { heightened(self.view, flat / ratio) } else { self.view };
+        Ok(Graph { plots, scatters, view, ratio: flat, features })
+    }
+
+    /// Shows a graph from the notes in Graphs, instead of what was visible.
+    pub(crate) fn open_graph(&mut self, graph: &Graph, ratio: f64) -> Result<(), String> {
+        let old = |all: &[Plot], p: &Plot| all.iter().position(|o| !o.surface && o.expr == p.expr && o.fit == p.fit && o.kind == p.kind);
+        let mut plots = self.plots.clone();
+        plots.iter_mut().filter(|p| !p.surface).for_each(|p| p.visible = false);
+        for p in &graph.plots {
+            match old(&plots, p) {
+                Some(i) => plots[i] = Plot { id: plots[i].id, visible: true, ..p.clone() },
+                None => plots.push(Plot { id: self.id(), visible: true, ..p.clone() }),
+            }
+        }
+        // Hidden ones make room.
+        while plots.len() > MAX_PLOTS {
+            let Some(i) = plots.iter().position(|p| !p.visible && !p.surface) else {
+                return Err(tr!("At most {0} graphs", MAX_PLOTS));
+            };
+            plots.remove(i);
+        }
+        self.plots = plots;
+        self.scatters.iter_mut().for_each(|s| s.visible = false);
+        for s in &graph.scatters {
+            match self.scatters.iter_mut().find(|o| (o.x, o.y) == (s.x, s.y)) {
+                Some(o) => o.visible = true,
+                None => {
+                    let id = self.id();
+                    self.scatters.push(Scatter { id, visible: true, ..s.clone() });
+                }
+            }
+        }
+        let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { graph.ratio };
+        self.view = heightened(graph.view, ratio / graph.ratio);
+        Ok(())
     }
 
     pub fn show_plot(&mut self, id: u64, visible: bool) -> Result<(), String> {
@@ -1266,7 +1357,8 @@ impl Document {
         setup: Vec<String>,
         result: Result<Evaluation, CasError>,
     ) -> Result<(), String> {
-        let plot = self.plots.iter_mut().find(|p| p.id == id).ok_or("no such graph")?;
+        let noted = notes::graphs_mut(&mut self.notes).flat_map(|g| &mut g.plots);
+        let plot = self.plots.iter_mut().chain(noted).find(|p| p.id == id).ok_or("no such graph")?;
         let result = result.map(|v| v.exact).map_err(|e| message(&e));
         plot.reduced = Some(Reduced { setup, result });
         Ok(())
@@ -1432,11 +1524,12 @@ impl Document {
     /// lines, dashed lines, stripes of three numbers, and single short lines of
     /// four numbers for a field of slopes or a cobweb, and dots.
     pub fn curve(&self, id: u64, width: f64, height: f64) -> Vec<f32> {
+        let view = self.view_of(id);
         match self.plot(id).map(|p| self.plot_state(p)) {
-            Ok(PlotState::Ready(f)) => sample(&f, self.view, width, height),
-            Ok(PlotState::Path(p)) => p.sample(self.view, width, height),
+            Ok(PlotState::Ready(f)) => sample(&f, view, width, height),
+            Ok(PlotState::Path(p)) => p.sample(view, width, height),
             Ok(PlotState::Relation(r)) => {
-                let drawing = r.draw(self.view, width, height);
+                let drawing = r.draw(view, width, height);
                 let mut all = drawing.solid;
                 for part in [drawing.dashed, drawing.stripes] {
                     all.extend([f32::INFINITY; 2]);
@@ -1446,13 +1539,13 @@ impl Document {
             }
             Ok(PlotState::Slope(s)) => {
                 let starts = &self.plot(id).expect("found above").starts;
-                let mut all = s.draw(self.view, width, height, starts);
+                let mut all = s.draw(view, width, height, starts);
                 all.extend([f32::INFINITY; 6]);
-                all.extend(s.field(self.view, width, height));
+                all.extend(s.field(view, width, height));
                 all
             }
             Ok(PlotState::Sequence(s)) => {
-                let [mut all, diagonal, web, dots] = s.draw(self.view, width, height);
+                let [mut all, diagonal, web, dots] = s.draw(view, width, height);
                 all.extend([f32::INFINITY; 2]);
                 all.extend(diagonal);
                 all.extend([f32::INFINITY; 4]);
@@ -1558,8 +1651,12 @@ impl Document {
 
     /// Numeric variables that the visible curves or surfaces depend on.
     pub fn sliders(&self, surface: bool) -> Vec<(String, f64)> {
+        self.variables_of(&self.plots, surface)
+    }
+
+    pub(crate) fn variables_of(&self, plots: &[Plot], surface: bool) -> Vec<(String, f64)> {
         let mut found: BTreeSet<&str> = BTreeSet::new();
-        for p in self.plots.iter().filter(|p| p.visible && p.surface == surface) {
+        for p in plots.iter().filter(|p| p.visible && p.surface == surface) {
             let mut used = self.dependencies(&p.expr);
             if let Some((from, to)) = self.range_text(p) {
                 used.remove(PARAMETER);
@@ -1701,8 +1798,11 @@ impl Document {
     }
 
     pub fn features(&self, kind: FeatureSet) -> Vec<(u64, Feature)> {
-        let ready: Vec<(u64, Function)> = self
-            .plots
+        self.features_of(&self.plots, self.view, kind)
+    }
+
+    pub(crate) fn features_of(&self, plots: &[Plot], view: View, kind: FeatureSet) -> Vec<(u64, Feature)> {
+        let ready: Vec<(u64, Function)> = plots
             .iter()
             .filter(|p| p.visible)
             .filter_map(|p| match self.plot_state(p) {
@@ -1713,11 +1813,11 @@ impl Document {
         let mut all = Vec::new();
         for (i, (id, f)) in ready.iter().enumerate() {
             let found = match kind {
-                FeatureSet::Zeros => analysis::zeros(f, self.view),
-                FeatureSet::Extrema => analysis::extrema(f, self.view),
+                FeatureSet::Zeros => analysis::zeros(f, view),
+                FeatureSet::Extrema => analysis::extrema(f, view),
                 FeatureSet::Intersections => ready[i + 1..]
                     .iter()
-                    .flat_map(|(_, g)| analysis::intersections(f, g, self.view))
+                    .flat_map(|(_, g)| analysis::intersections(f, g, view))
                     .collect(),
             };
             all.extend(found.into_iter().map(|p| (*id, p)));
@@ -1734,7 +1834,7 @@ fn as_number(value: &Value) -> Option<f64> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureSet {
     Zeros,

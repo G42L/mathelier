@@ -1798,6 +1798,64 @@ class AppTest {
     }
 
     @Test
+    fun picturesInNotes() {
+        val model = start()
+        press("Notes", "Add the graph")
+        compose.onNodeWithText("There is nothing to add yet: draw it in Graphs first").assertExists()
+        press("Graphs")
+        compose.runOnUiThread {
+            model.setVariable("a", 1.0)
+            listOf("a*x^2-4", "diff(x^2+x,x)").forEach { assertTrue(model.addPlot(it)) }
+            model.toggleFeatures(FeatureKind.Intersections)
+        }
+        compose.waitForIdle()
+        press("Geometry")
+        tool("Polygon")
+        tapPlane(model, -5.0 to -2.0, 5.0 to -2.0, 1.0 to 4.0, -5.0 to -2.0)
+        tool("Angle")
+        tapPlane(model, 5.0 to -2.0, -5.0 to -2.0, 1.0 to 4.0)
+
+        press("Notes")
+        model.write("Two parabolas and a triangle", title = true)
+        press("Add the graph")
+        val graph = { model.notes.items[1].graph!! }
+        // The derivative comes from Giac.
+        waitFor { graph().plots.none { it.needsCas } }
+        assertEquals(0.8, graph().ratio, 1e-9)
+        assertEquals(2, graph().features.size)
+        screenshot("notes-graph-chosen")
+        press("Lower")
+        assertTrue(graph().ratio < 0.7)
+        press("Done")
+        model.write("Where they meet, the slopes are different.")
+        press("Add the drawing", "Done")
+        compose.onAllNodesWithContentDescription("Drawing: ", substring = true).onLast().performScrollTo().assertIsDisplayed()
+        screenshot("notes-pictures")
+
+        // The graph follows, and Graphs itself can show something else.
+        val before = graph().features
+        compose.runOnUiThread {
+            model.document.plots.forEach { model.deletePlot(it.id) }
+            model.setVariable("a", 0.5)
+        }
+        compose.waitForIdle()
+        assertEquals(2, graph().plots.size)
+        assertTrue(graph().features != before)
+        compose.onNodeWithContentDescription("Graph of a*x^2-4", substring = true).performScrollTo().performClick()
+        press("Open in Graphs")
+        assertEquals(Screen.Graphs, model.tab)
+        assertEquals(2, model.document.plots.count { it.visible })
+        val equal = model.view.width / model.graphSize.width - model.view.height / model.graphSize.height
+        assertEquals("circles are round", 0.0, equal, 1e-3)
+
+        press("Notes")
+        val sheet = Sheet(compose.activity).apply { notesSheet(model) }
+        sheet.write(File("build/screenshots", "sheet-pictures.png"), false, androidx.compose.ui.graphics.Color.White)
+        press("Undo", "Undo")
+        assertEquals(3, model.notes.items.size)
+    }
+
+    @Test
     fun writingInNotes() {
         val model = start()
         press("Notes")

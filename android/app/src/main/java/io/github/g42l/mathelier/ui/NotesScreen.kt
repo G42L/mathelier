@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -95,7 +96,10 @@ private fun RowScope.Page(model: AppViewModel) {
     val busy = model.selectedNote != null || model.insertBelow != null
     BackHandler(enabled = busy && !model.keypadOpen, onBack = model::leaveNote)
     Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            IconAction(MathelierIcons.Plot, tr("Add the graph"), onClick = { model.addPicture(drawing = false) })
+            IconAction(MathelierIcons.Polygon, tr("Add the drawing"), onClick = { model.addPicture(drawing = true) })
+            Spacer(Modifier.weight(1f))
             IconAction(MathelierIcons.Undo, tr("Undo"), onClick = model::undoNotes, enabled = notes.canUndo)
             IconAction(MathelierIcons.Redo, tr("Redo"), onClick = model::redoNotes, enabled = notes.canRedo)
             if (notes.items.isNotEmpty()) ShareButton { asPdf ->
@@ -127,6 +131,7 @@ private fun RowScope.Page(model: AppViewModel) {
                 ) {
                     when {
                         note.formula != null -> FormulaNote(model, note, note.formula)
+                        note.isPicture -> Picture(model, note, chosen)
                         chosen -> Writing(model, note)
                         else -> TextNote(model, note)
                     }
@@ -160,7 +165,7 @@ private fun RowScope.Page(model: AppViewModel) {
 @Composable
 private fun Help() {
     Text(
-        tr("Write down how you solve a problem: text with the T, formulas in the field below. Results follow when a variable changes."),
+        tr("Write down how you solve a problem: text with the T, formulas in the field below. Results follow when a variable changes. The icons above add a copy of your graph or your drawing."),
         Modifier.padding(horizontal = 8.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -274,19 +279,37 @@ private fun FormulaNote(model: AppViewModel, note: Note, formula: NoteFormula) {
     }
 }
 
+@Composable
+private fun Picture(model: AppViewModel, note: Note, chosen: Boolean) {
+    Box(Modifier.fillMaxWidth().clickable(onClickLabel = tr("Edit")) { model.selectNote(note.id) }.padding(8.dp)) {
+        note.graph?.let { GraphPicture(model, it) }
+        note.drawing?.let { DrawingPicture(it) }
+        if (!chosen) return@Box
+        Row(Modifier.align(Alignment.TopEnd).padding(4.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))) {
+            IconAction(MathelierIcons.FitHeight, tr("Higher"), onClick = { model.reshapePicture(note.id, higher = true) })
+            IconAction(MathelierIcons.Flatter, tr("Lower"), onClick = { model.reshapePicture(note.id, higher = false) })
+            IconAction(
+                MathelierIcons.Edit, if (note.graph != null) tr("Open in Graphs") else tr("Open in Geometry"),
+                onClick = { model.openPicture(note) },
+            )
+            IconAction(MathelierIcons.Again, tr("Take it again as it is now"), onClick = { model.takePicture(note) })
+        }
+    }
+}
+
 /** What can be done with the chosen note. */
 @Composable
 private fun NoteTools(model: AppViewModel, note: Note) {
     val items = model.notes.items
     // An empty text goes away as soon as something else is chosen.
-    val written = note.formula != null || note.text.isNotBlank()
+    val written = note.formula != null || note.isPicture || note.text.isNotBlank()
     Row(
         Modifier
             .padding(horizontal = 8.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
             .horizontalScroll(rememberScrollState()),
     ) {
-        if (note.formula == null) {
+        if (note.formula == null && !note.isPicture) {
             IconAction(
                 MathelierIcons.Heading, tr("Title"), onClick = { model.makeTitle(note.id, !note.title) },
                 tint = if (note.title) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
@@ -307,6 +330,20 @@ internal fun Sheet.notesSheet(model: AppViewModel) {
     model.notes.items.forEachIndexed { i, note ->
         val formula = note.formula
         if (i > 0) space(if (note.title) 20 else 10)
+        note.graph?.let { graph ->
+            val paths = model.shapes(graph, drawingSize(graph.ratio))
+            drawing(graph.ratio) { drawGraph(graph, paths, Ink.Print, it) }
+            for (plot in graph.plots) {
+                space(5)
+                formula(model.formula(plot.shown), 13f, ink, indent = 18, dot = Ink.Print.curve(plot.color))
+            }
+            for (line in remarks(graph)) {
+                space(4)
+                text(line, 11.sp, indent = 18)
+            }
+        }
+        note.drawing?.let { drawing(it.ratio) { measurer -> drawDrawing(it, Ink.Print, measurer) } }
+        if (note.isPicture) return@forEachIndexed
         if (formula == null) {
             // A page can end after each line, and after a while within one.
             for (line in withDots(note.text).lines().flatMap(::inParts)) {

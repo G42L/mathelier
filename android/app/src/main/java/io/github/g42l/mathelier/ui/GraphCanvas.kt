@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.CurveKind
 import io.github.g42l.mathelier.core.Enclosed
 import io.github.g42l.mathelier.core.GraphView
+import io.github.g42l.mathelier.core.Plot
+import io.github.g42l.mathelier.core.Scatter
 import io.github.g42l.mathelier.core.tr
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -109,36 +111,9 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
         Canvas(Modifier.fillMaxSize().then(wheel).graphGestures(model, keypadFolder(model))) {
             val map = Mapping(view, this.size.width, this.size.height)
             drawAxes(map, measurer, labelStyle, grid, axis)
-            for (plot in plots) {
-                val field = paths.getValue(plot.id).field
-                if (field.isEmpty()) continue
-                val paint = android.graphics.Paint().apply {
-                    color = colors.getValue(plot.id).copy(alpha = 0.55f).toArgb()
-                    strokeWidth = 1.5.dp.toPx()
-                    isAntiAlias = true
-                }
-                drawContext.canvas.nativeCanvas.drawLines(field, paint)
-            }
-            for (plot in plots) region(paths.getValue(plot.id).stripes, colors.getValue(plot.id))
+            drawRegions(plots, paths, colors)
             model.area?.let { shade(map, it, colors[model.areaChoice?.plot] ?: axis) }
-            for (plot in plots) {
-                val color = colors.getValue(plot.id)
-                val shape = paths.getValue(plot.id)
-                val width = 2.5.dp.toPx()
-                drawPath(shape.solid, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
-                drawPath(shape.dashed, color, style = Stroke(width, pathEffect = dashes))
-            }
-            for (plot in plots) dots(paths.getValue(plot.id).dots, colors.getValue(plot.id))
-            for (s in scatters) {
-                for ((x, y) in s.points) {
-                    // A ring in the paper's colour keeps close points apart.
-                    marker(map, x, y, paper, pointColors.getValue(s.id), 4.dp.toPx(), 1.dp.toPx())
-                }
-            }
-            for (plot in plots) {
-                for (s in plot.starts) marker(map, s.x, s.y, paper, colors.getValue(plot.id), 6.dp.toPx())
-            }
+            drawCurves(map, plots, paths, colors, paper, scatters, pointColors)
             for (f in model.features) marker(map, f.x, f.y, ink, paper, 5.dp.toPx())
             model.tangent?.let { line ->
                 val at = model.trace ?: return@let
@@ -172,6 +147,51 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
                 fontFamily = FontFamily.Monospace,
             )
         }
+    }
+}
+
+/** What is below everything else: fields of slopes and regions. */
+internal fun DrawScope.drawRegions(plots: List<Plot>, paths: Map<Long, CurveShape>, colors: Map<Long, Color>) {
+    for (plot in plots) {
+        val field = paths.getValue(plot.id).field
+        if (field.isEmpty()) continue
+        val paint = android.graphics.Paint().apply {
+            color = colors.getValue(plot.id).copy(alpha = 0.55f).toArgb()
+            strokeWidth = 1.5.dp.toPx()
+            isAntiAlias = true
+        }
+        drawContext.canvas.nativeCanvas.drawLines(field, paint)
+    }
+    for (plot in plots) region(paths.getValue(plot.id).stripes, colors.getValue(plot.id))
+}
+
+/** Curves and points. */
+internal fun DrawScope.drawCurves(
+    map: Mapping,
+    plots: List<Plot>,
+    paths: Map<Long, CurveShape>,
+    colors: Map<Long, Color>,
+    paper: Color,
+    scatters: List<Scatter>,
+    pointColors: Map<Long, Color>,
+) {
+    for (plot in plots) {
+        val color = colors.getValue(plot.id)
+        val shape = paths.getValue(plot.id)
+        val width = 2.5.dp.toPx()
+        drawPath(shape.solid, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
+        drawPath(shape.dashed, color, style = Stroke(width, pathEffect = dashes))
+    }
+    for (plot in plots) dots(paths.getValue(plot.id).dots, colors.getValue(plot.id))
+    for (s in scatters) {
+        for ((x, y) in s.points) {
+            // A ring in the paper's colour keeps close points apart.
+            marker(map, x, y, paper, pointColors.getValue(s.id), 4.dp.toPx(), 1.dp.toPx())
+        }
+    }
+    for (plot in plots) {
+        for (s in plot.starts) marker(map, s.x, s.y, paper, colors.getValue(plot.id), 6.dp.toPx())
     }
 }
 
@@ -217,7 +237,7 @@ private fun DrawScope.shade(map: Mapping, area: Enclosed, color: Color) {
     drawPath(path, color.copy(alpha = 0.28f))
 }
 
-private class CurveShape(
+internal class CurveShape(
     val solid: Path,
     val dashed: Path,
     /** Lines that fill a region, for `drawLines`. */
@@ -232,7 +252,7 @@ private class CurveShape(
 private const val STRIPE = 4f
 
 /** Pairs of infinities separate lines, dashed lines, stripes, the field and dots. */
-private fun toShape(points: FloatArray): CurveShape {
+internal fun toShape(points: FloatArray): CurveShape {
     val gaps = points.indices.filter { points[it].isInfinite() }.filterIndexed { i, _ -> i % 2 == 0 }
     fun start(part: Int) = if (part == 0) 0 else gaps.getOrNull(part - 1)?.plus(2) ?: points.size
     fun end(part: Int) = gaps.getOrNull(part) ?: points.size
@@ -430,7 +450,7 @@ private fun pick(model: AppViewModel, map: Mapping, at: Offset, reach: Float): P
     return index?.let { field.id to it }
 }
 
-private fun DrawScope.marker(
+internal fun DrawScope.marker(
     map: Mapping,
     x: Double,
     y: Double,

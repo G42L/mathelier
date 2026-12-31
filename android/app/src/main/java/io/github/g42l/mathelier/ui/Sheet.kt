@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextMeasurer
@@ -139,6 +142,21 @@ internal class Sheet(context: Context) {
             }
         }
     }
+
+    /** What [draw] fills a space with, whose height is [ratio] for a width of 1. */
+    fun drawing(ratio: Double, draw: DrawScope.(TextMeasurer) -> Unit) {
+        val size = drawingSize(ratio)
+        val (width, height) = size.width.toFloat() to size.height.toFloat()
+        pieces += Piece(height) { top ->
+            inset(left, top, this.size.width - left - width, this.size.height - top - height) {
+                clipRect { draw(measurer) }
+                drawRect(Color(0xFFDDD7C6), style = Stroke(FINE))
+            }
+        }
+    }
+
+    /** In fine pixels. About as large as on a phone, so that text on it has a usual size. */
+    fun drawingSize(ratio: Double) = IntSize((400 * FINE).toInt(), (400 * FINE * ratio).toInt())
 
     fun picture(image: ImageBitmap) {
         val tallest = (HEIGHT - 2 * MARGIN) * FINE * 0.72f

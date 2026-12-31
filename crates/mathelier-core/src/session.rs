@@ -12,8 +12,9 @@ use crate::shown::Format;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::steps::Worked;
 use crate::stats::{box_plot, histogram, summary, Model};
-use crate::notes::{NewNote, Notebook};
-use crate::document::{CasRequest, Entry, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::analysis::Feature;
+use crate::notes::{NewNote, Notebook, Picture};
+use crate::document::{CasRequest, Entry, Graph, Plot, Scatter, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::curves::Kind;
 use crate::plot::View;
 use crate::sequence::Rule;
@@ -109,6 +110,15 @@ enum Request {
     Notes,
     /// Below another one, or at the end.
     AddNote { kind: NewNote, text: String, after: Option<u64> },
+    /// A copy of what Graphs or Geometry shows. `ratio` is the height of the
+    /// graph on the screen for a width of 1, and `features` what it marks.
+    AddPicture { kind: Picture, after: Option<u64>, ratio: f64, features: Option<FeatureSet> },
+    /// The same for a picture that is there already.
+    TakePicture { id: u64, ratio: f64, features: Option<FeatureSet> },
+    ReshapePicture { id: u64, higher: bool },
+    /// Shows it in Graphs or Geometry, where it can be changed.
+    OpenPicture { id: u64, ratio: f64 },
+    NoteDrawing { id: u64 },
     SetNote { id: u64, text: String },
     SetNoteTitle { id: u64, title: bool },
     MoveNote { id: u64, up: bool },
@@ -591,11 +601,27 @@ impl Session {
             Request::Notes => {
                 let format = self.format;
                 json!({
-                    "notes": d.notes_json(format, |d, e| entry_json(d, e, format)),
+                    "notes": d.notes_json(format, |d, e| entry_json(d, e, format), graph_json),
                     "can_undo": self.notebook.can_undo(), "can_redo": self.notebook.can_redo(),
                 })
             }
             Request::AddNote { kind, text, after } => json!(self.notebook.add(d, kind, &text, after)?),
+            Request::AddPicture { kind, after, ratio, features } => {
+                json!(self.notebook.add_picture(d, kind, after, ratio, features)?)
+            }
+            Request::TakePicture { id, ratio, features } => {
+                self.notebook.take_again(d, id, ratio, features)?;
+                done
+            }
+            Request::ReshapePicture { id, higher } => {
+                self.notebook.reshape(d, id, higher)?;
+                done
+            }
+            Request::OpenPicture { id, ratio } => {
+                d.open_noted(id, ratio, &mut self.workshop)?;
+                done
+            }
+            Request::NoteDrawing { id } => json!(d.noted_drawing(id)?),
             Request::SetNote { id, text } => {
                 self.notebook.set(d, id, &text)?;
                 done
@@ -756,12 +782,7 @@ impl Session {
             Request::Features { kind } => d
                 .features(kind)
                 .into_iter()
-                .map(|(plot, f)| {
-                    json!({
-                        "plot": plot, "kind": f.kind, "x": f.x, "y": f.y,
-                        "label": format!("({}, {})", format_number(f.x, 6), format_number(f.y, 6)),
-                    })
-                })
+                .map(|(plot, f)| feature_json(plot, &f))
                 .collect(),
         })
     }
@@ -788,6 +809,63 @@ fn entry_json(d: &Document, e: &Entry, format: Format) -> Value {
     })
 }
 
+fn plot_json(d: &Document, p: &Plot) -> Value {
+    let (state, error, undefined) = match d.plot_state(p) {
+        PlotState::Ready(_) | PlotState::Surface(_) | PlotState::Path(_) | PlotState::Relation(_)
+        | PlotState::Slope(_) | PlotState::Sequence(_) => ("ready", None, Vec::new()),
+        PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
+        PlotState::Undefined(names) => {
+            ("undefined", Some(tr!("{0} has no value", names.join(", "))), names)
+        }
+        PlotState::Error(m) => ("error", Some(m), Vec::new()),
+    };
+    json!({
+        "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "surface": p.surface,
+        "shown": p.fit.and_then(|f| d.regression(f).ok()).map(|f| f.short), "color": p.color, "visible": p.visible,
+        "starts": p.starts.iter().map(|(x, y)| json!({
+            "x": x, "y": y, "label": format!("({}, {})", format_number(*x, 4), format_number(*y, 4)),
+        })).collect::<Vec<_>>(),
+        "kind": p.kind, "range": d.range_text(p).map(|(from, to)| [from, to]),
+        "sequence": (p.kind == Kind::Sequence).then(|| json!({
+            "begin": p.begin, "first": d.first_terms(p), "web": p.web, "formula": d.formula_request(p),
+            "can_web": Rule::read(&p.expr).is_ok_and(|r| r.has_web()),
+        })),
+        "state": state, "error": error, "undefined": undefined,
+    })
+}
+
+fn scatter_json(d: &Document, s: &Scatter) -> Value {
+    json!({
+        "id": s.id, "color": s.color, "visible": s.visible, "points": d.pairs(s.x, s.y),
+        "title": tr!("{0} against {1}", d.column_title(s.y), d.column_title(s.x)),
+    })
+}
+
+fn variables_json(all: Vec<(String, f64)>) -> Value {
+    all.into_iter()
+        .map(|(name, value)| json!({ "name": name, "value": value, "label": format_number(value, 4) }))
+        .collect()
+}
+
+fn feature_json(plot: u64, f: &Feature) -> Value {
+    json!({
+        "plot": plot, "kind": f.kind, "x": f.x, "y": f.y,
+        "label": format!("({}, {})", format_number(f.x, 6), format_number(f.y, 6)),
+    })
+}
+
+/// A graph of the notes.
+fn graph_json(d: &Document, g: &Graph) -> Value {
+    let features = g.features.map(|kind| d.features_of(&g.plots, g.view, kind)).unwrap_or_default();
+    json!({
+        "view": g.view, "ratio": g.ratio,
+        "plots": g.plots.iter().map(|p| plot_json(d, p)).collect::<Value>(),
+        "scatters": g.scatters.iter().map(|s| scatter_json(d, s)).collect::<Value>(),
+        "features": features.iter().map(|(plot, f)| feature_json(*plot, f)).collect::<Value>(),
+        "variables": variables_json(d.variables_of(&g.plots, false)),
+    })
+}
+
 fn snapshot(d: &Document, format: Format) -> Value {
     let history: Value = d
         .history
@@ -797,30 +875,7 @@ fn snapshot(d: &Document, format: Format) -> Value {
     let plots: Value = d
         .plots
         .iter()
-        .map(|p| {
-            let (state, error, undefined) = match d.plot_state(p) {
-                PlotState::Ready(_) | PlotState::Surface(_) | PlotState::Path(_) | PlotState::Relation(_)
-                | PlotState::Slope(_) | PlotState::Sequence(_) => ("ready", None, Vec::new()),
-                PlotState::NeedsCas => ("needs_cas", None, Vec::new()),
-                PlotState::Undefined(names) => {
-                    ("undefined", Some(tr!("{0} has no value", names.join(", "))), names)
-                }
-                PlotState::Error(m) => ("error", Some(m), Vec::new()),
-            };
-            json!({
-                "id": p.id, "expr": d.plot_expr(p).unwrap_or_else(|_| "?".into()), "fit": p.fit.is_some(), "surface": p.surface,
-                "shown": p.fit.and_then(|f| d.regression(f).ok()).map(|f| f.short), "color": p.color, "visible": p.visible,
-                "starts": p.starts.iter().map(|(x, y)| json!({
-                    "x": x, "y": y, "label": format!("({}, {})", format_number(*x, 4), format_number(*y, 4)),
-                })).collect::<Vec<_>>(),
-                "kind": p.kind, "range": d.range_text(p).map(|(from, to)| [from, to]),
-                "sequence": (p.kind == Kind::Sequence).then(|| json!({
-                    "begin": p.begin, "first": d.first_terms(p), "web": p.web, "formula": d.formula_request(p),
-                    "can_web": Rule::read(&p.expr).is_ok_and(|r| r.has_web()),
-                })),
-                "state": state, "error": error, "undefined": undefined,
-            })
-        })
+        .map(|p| plot_json(d, p))
         .collect();
     let definitions: Value = d
         .definitions
@@ -830,26 +885,15 @@ fn snapshot(d: &Document, format: Format) -> Value {
             json!({ "name": name, "text": format!("{left}:={}", def.body) })
         })
         .collect();
-    let sliders = |surface| -> Value {
-        d.sliders(surface)
-            .into_iter()
-            .map(|(name, value)| json!({ "name": name, "value": value, "label": format_number(value, 4) }))
-            .collect()
-    };
     let scatters: Value = d
         .scatters
         .iter()
-        .map(|s| {
-            json!({
-                "id": s.id, "color": s.color, "visible": s.visible, "points": d.pairs(s.x, s.y),
-                "title": tr!("{0} against {1}", d.column_title(s.y), d.column_title(s.x)),
-            })
-        })
+        .map(|s| scatter_json(d, s))
         .collect();
     json!({
         "scatters": scatters, "degrees": d.degrees(), "numbers": d.numbers, "wide": d.has_wide_curves(),
         "history": history, "plots": plots, "definitions": definitions,
-        "sliders": sliders(false), "sliders3": sliders(true), "view": d.view, "view3": d.view3,
+        "sliders": variables_json(d.sliders(false)), "sliders3": variables_json(d.sliders(true)), "view": d.view, "view3": d.view3,
     })
 }
 

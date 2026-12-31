@@ -209,3 +209,147 @@ fn writing_moving_and_undoing() {
     assert!(p.call(late).is_err());
     assert_eq!(p.results().last().unwrap(), "4");
 }
+
+fn number(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("{v}"))
+}
+
+#[test]
+fn graphs_on_the_page() {
+    let mut p = Page::default();
+    let ratio = 1.3;
+    let add = |after: Option<u64>| json!({ "op": "add_picture", "kind": "graph", "after": after, "ratio": ratio, "features": "intersections" });
+    assert!(p.call(add(None)).unwrap_err().contains("draw it in Graphs first"));
+    p.do_(json!({ "op": "set_variable", "name": "a", "value": 1.0 }));
+    p.do_(json!({ "op": "set_view", "view": { "xmin": -10.0, "xmax": 10.0, "ymin": -13.0, "ymax": 13.0 } }));
+    p.do_(json!({ "op": "add_plot", "expr": "x^2-4a" }));
+    p.do_(json!({ "op": "add_plot", "expr": "diff(a*x^3/3,x)" }));
+    p.do_(json!({ "op": "add_plot", "expr": "2x-1" }));
+    let hidden = p.call(json!({ "op": "add_plot", "expr": "sin(x)" })).unwrap();
+    p.do_(json!({ "op": "show_plot", "id": hidden, "visible": false }));
+    p.do_(json!({ "op": "add_plot", "expr": "x*y", "surface": true }));
+    let id = p.call(add(None)).unwrap().as_u64().unwrap();
+    let graph = |p: &mut Page| p.notes()[0]["graph"].clone();
+    let g = graph(&mut p);
+    let exprs: Vec<&str> = g["plots"].as_array().unwrap().iter().map(|p| p["expr"].as_str().unwrap()).collect();
+    assert_eq!(exprs, ["x^2-4a", "diff(a*x^3/3,x)", "2x-1"]);
+    // Cut to a flatter shape, with circles still round.
+    assert_eq!((number(&g["ratio"]), number(&g["view"]["ymax"]), number(&g["view"]["xmax"])), (0.8, 8.0, 10.0));
+    assert_eq!(g["variables"][0]["label"], "1");
+
+    // The CAS brings a derivative into a form that can be drawn.
+    let plot = g["plots"][1]["id"].as_u64().unwrap();
+    assert_eq!(g["plots"][1]["state"], "needs_cas");
+    assert!(p.s.document.curve(plot, 300.0, 240.0).is_empty());
+    let r = p.call(json!({ "op": "prepare_plot", "id": plot })).unwrap();
+    let setup: Vec<String> = serde_json::from_value(r["setup"].clone()).unwrap();
+    let result = GiacEngine.evaluate(&setup, r["input"].as_str().unwrap(), Duration::from_secs(10));
+    p.do_(json!({ "op": "reduce_plot", "id": plot, "setup": setup, "result": result }));
+    assert_eq!(graph(&mut p)["plots"][1]["state"], "ready");
+    assert!(!p.s.document.curve(plot, 300.0, 240.0).is_empty());
+
+    // Its own part of the plane, whatever Graphs shows now.
+    let line = g["plots"][2]["id"].as_u64().unwrap();
+    let before = p.s.document.curve(line, 300.0, 240.0);
+    p.do_(json!({ "op": "set_view", "view": { "xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0 } }));
+    let plots = p.call(json!({ "op": "snapshot" })).unwrap()["plots"].clone();
+    for plot in plots.as_array().unwrap() {
+        p.do_(json!({ "op": "delete_plot", "id": plot["id"] }));
+    }
+    assert_eq!(p.s.document.curve(line, 300.0, 240.0), before);
+    // It follows the variables, and so do the marked points.
+    let features = |p: &mut Page| -> Vec<String> {
+        graph(p)["features"].as_array().unwrap().iter().map(|f| f["label"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(features(&mut p)[..2], ["(-1, -3)", "(3, 5)"]);
+    p.do_(json!({ "op": "set_variable", "name": "a", "value": 0.25 }));
+    assert_eq!(features(&mut p)[..4], ["(-1.1547, 0.333333)", "(1.1547, 0.333333)", "(0, -1)", "(2, 3)"]);
+
+    p.do_(json!({ "op": "reshape_picture", "id": id, "higher": true }));
+    let g = graph(&mut p);
+    assert_eq!((number(&g["ratio"]), number(&g["view"]["ymax"])), (1.0, 10.0));
+    for _ in 0..20 {
+        p.do_(json!({ "op": "reshape_picture", "id": id, "higher": false }));
+    }
+    assert_eq!(number(&graph(&mut p)["ratio"]), 0.3);
+    for _ in 0..20 {
+        p.do_(json!({ "op": "notes_undo" }));
+    }
+    assert_eq!(number(&graph(&mut p)["ratio"]), 1.0);
+
+    // Back to Graphs, with the shape that it has there.
+    p.do_(json!({ "op": "add_plot", "expr": "cos(x)" }));
+    p.do_(json!({ "op": "open_picture", "id": id, "ratio": 1.5 }));
+    let s = p.call(json!({ "op": "snapshot" })).unwrap();
+    assert_eq!((number(&s["view"]["ymax"]), number(&s["view"]["xmax"])), (15.0, 10.0));
+    let visible: Vec<&str> =
+        s["plots"].as_array().unwrap().iter().filter(|p| p["visible"] == true).map(|p| p["expr"].as_str().unwrap()).collect();
+    assert_eq!(visible, ["x^2-4a", "diff(a*x^3/3,x)", "2x-1"]);
+    let last = s["plots"].as_array().unwrap().last().unwrap()["id"].clone();
+    p.do_(json!({ "op": "delete_plot", "id": last }));
+    p.do_(json!({ "op": "take_picture", "id": id, "ratio": 1.5, "features": null }));
+    let g = graph(&mut p);
+    assert_eq!((g["plots"].as_array().unwrap().len(), g["features"].as_array().unwrap().len()), (2, 0));
+    p.do_(json!({ "op": "notes_undo" }));
+    assert_eq!(graph(&mut p)["plots"].as_array().unwrap().len(), 3);
+
+    let saved = p.call(json!({ "op": "save" })).unwrap();
+    let mut again = Page::default();
+    again.do_(json!({ "op": "load", "document": saved }));
+    assert_eq!(graph(&mut again), graph(&mut p));
+    let mut ids: Vec<u64> = again.notes()[0]["graph"]["plots"].as_array().unwrap().iter().map(|p| p["id"].as_u64().unwrap()).collect();
+    ids.push(again.formula("1"));
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 4, "no number twice");
+    // A stretched view stays whole.
+    again.do_(json!({ "op": "set_view", "view": { "xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 500.0 } }));
+    again.do_(add(None));
+    assert_eq!(number(&again.notes()[2]["graph"]["view"]["ymax"]), 500.0);
+    assert!(again.call(json!({ "op": "set_note", "id": id, "text": "x" })).is_err());
+    for _ in 0..28 {
+        again.do_(add(None));
+    }
+    assert!(again.call(add(None)).is_err());
+}
+
+#[test]
+fn drawings_on_the_page() {
+    let mut p = Page::default();
+    let add = json!({ "op": "add_picture", "kind": "drawing", "after": null, "ratio": 1.0, "features": null });
+    assert!(p.call(add.clone()).unwrap_err().contains("draw it in Geometry first"));
+    p.do_(json!({ "op": "geometry_view", "view": { "xmin": -10.0, "xmax": 10.0, "ymin": -15.0, "ymax": 15.0 }, "width": 700.0 }));
+    let touch = |x: f64, y: f64| json!({ "x": x, "y": y, "reach": 0.5, "grid": 0.0 });
+    let tap = |p: &mut Page, tool: &str, at: &[(f64, f64)]| {
+        p.do_(json!({ "op": "geometry_tool", "tool": tool }));
+        for (x, y) in at {
+            p.do_(json!({ "op": "geometry_tap", "touch": touch(*x, *y) }));
+        }
+    };
+    tap(&mut p, "circle", &[(0.0, 3.0), (3.0, 3.0)]);
+    let id = p.call(add.clone()).unwrap().as_u64().unwrap();
+    let d = p.notes()[0]["drawing"].clone();
+    // Around the circle: 6 high, and some space.
+    assert_eq!((number(&d["ratio"]), number(&d["view"]["ymin"]), number(&d["view"]["ymax"])), (0.5, -2.0, 8.0));
+    let objects = |p: &mut Page| p.call(json!({ "op": "note_drawing", "id": id })).unwrap().as_array().unwrap().len();
+    assert_eq!(objects(&mut p), 3);
+    tap(&mut p, "point", &[(6.0, 6.0)]);
+    assert_eq!(objects(&mut p), 3, "a copy");
+    let key = |p: &mut Page| p.notes()[0]["drawing"]["key"].clone();
+    let old = key(&mut p);
+    p.do_(json!({ "op": "take_picture", "id": id, "ratio": 1.0, "features": null }));
+    assert_eq!(objects(&mut p), 4);
+    assert_ne!(key(&mut p), old);
+    p.do_(json!({ "op": "notes_undo" }));
+    assert_eq!((objects(&mut p), key(&mut p)), (3, old));
+
+    // Opened again, and everything can be brought back.
+    p.do_(json!({ "op": "open_picture", "id": id, "ratio": 1.5 }));
+    let g = p.call(json!({ "op": "geometry" })).unwrap();
+    assert_eq!((g["objects"].as_array().unwrap().len(), number(&g["view"]["ymax"])), (3, 18.0));
+    p.do_(json!({ "op": "geometry_undo" }));
+    assert_eq!(p.call(json!({ "op": "geometry" })).unwrap()["objects"].as_array().unwrap().len(), 4);
+    let saved = p.call(json!({ "op": "save" })).unwrap();
+    p.do_(json!({ "op": "load", "document": saved }));
+    assert_eq!(objects(&mut p), 3);
+}

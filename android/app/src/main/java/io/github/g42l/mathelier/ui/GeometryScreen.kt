@@ -254,7 +254,7 @@ private fun ToolGrid(model: AppViewModel, columns: Int) {
     }
 }
 
-private class Palette(
+internal class Palette(
     val shape: Color,
     val area: Color,
     val angle: Color,
@@ -265,20 +265,22 @@ private class Palette(
     val paper: Color,
 )
 
+internal fun palette(ink: Ink) = Palette(
+    shape = ink.curves[0],
+    area = ink.curves[4],
+    angle = ink.curves[2],
+    path = ink.curves[3],
+    movable = Color(0xFFD8402F),
+    fixed = ink.soft,
+    chosen = ink.curves[4],
+    paper = ink.paper,
+)
+
 @Composable
 private fun GeometryCanvas(model: AppViewModel) {
     val geometry = model.geometry
     val scheme = MaterialTheme.colorScheme
-    val palette = Palette(
-        shape = curveColor(0),
-        area = curveColor(4),
-        angle = curveColor(2),
-        path = curveColor(3),
-        movable = Color(0xFFD8402F),
-        fixed = scheme.onSurfaceVariant,
-        chosen = curveColor(4),
-        paper = scheme.surface,
-    )
+    val palette = palette(ink())
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val small = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurfaceVariant)
@@ -312,14 +314,18 @@ private fun GeometryCanvas(model: AppViewModel) {
     ) {
         val map = Mapping(geometry.view, size.width, size.height)
         drawAxes(map, measurer, small, scheme.outlineVariant, scheme.outline)
-        // Points are in front, so a label never hides one.
-        val (points, others) = geometry.objects.partition { it.kind == DrawnKind.Point }
-        for (o in others) drawObject(o, map, palette, measurer, label)
-        for (o in others) o.label?.let { (x, y) ->
-            note(o.text, Offset(map.px(x), map.py(y)), palette, measurer, label)
-        }
-        for (o in points) drawObject(o, map, palette, measurer, label)
+        drawObjects(geometry.objects, map, palette, measurer, label)
     }
+}
+
+internal fun DrawScope.drawObjects(all: List<Drawn>, map: Mapping, palette: Palette, measurer: TextMeasurer, label: TextStyle) {
+    // Points are in front, so a label never hides one.
+    val (points, others) = all.partition { it.kind == DrawnKind.Point }
+    for (o in others) drawObject(o, map, palette, measurer, label)
+    for (o in others) o.label?.let { (x, y) ->
+        note(o.text, Offset(map.px(x), map.py(y)), palette, measurer, label)
+    }
+    for (o in points) drawObject(o, map, palette, measurer, label)
 }
 
 private fun DrawScope.drawObject(o: Drawn, map: Mapping, p: Palette, measurer: TextMeasurer, label: TextStyle) {

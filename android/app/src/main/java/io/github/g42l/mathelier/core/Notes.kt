@@ -1,7 +1,31 @@
 package io.github.g42l.mathelier.core
 
-/** A piece of the page with notes: either [formula] or a text. */
-data class Note(val id: Long, val text: String, val title: Boolean, val formula: NoteFormula?)
+/** A piece of the page with notes: a text unless it is one of the others. */
+data class Note(
+    val id: Long,
+    val text: String = "",
+    val title: Boolean = false,
+    val formula: NoteFormula? = null,
+    val graph: NoteGraph? = null,
+    val drawing: NoteDrawing? = null,
+) {
+    val isPicture get() = graph != null || drawing != null
+}
+
+/** A copy of what Graphs showed, which follows the variables. */
+data class NoteGraph(
+    val view: GraphView,
+    /** The height for a width of 1. */
+    val ratio: Double,
+    val plots: List<Plot>,
+    val scatters: List<Scatter>,
+    val features: List<Feature>,
+    /** Those that the graphs use. */
+    val variables: List<Variable>,
+)
+
+/** A copy of what Geometry showed. */
+data class NoteDrawing(val view: GraphView, val ratio: Double, val objects: List<Drawn>)
 
 data class NoteFormula(
     val entry: Entry,

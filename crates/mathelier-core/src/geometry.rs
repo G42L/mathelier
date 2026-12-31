@@ -982,7 +982,39 @@ impl Geometry {
         }
     }
 
-    fn drawn(&self, chosen: &[Id]) -> Vec<Drawn> {
+    /// A copy for the notes, with what is drawn in the middle, and its height
+    /// for a width of 1. Its numbers belong to no variables.
+    pub(crate) fn copy(&self) -> Result<(Self, f64), String> {
+        if self.objects.is_empty() {
+            return Err(tr!("There is nothing to add yet: draw it in Geometry first"));
+        }
+        let mut copy = self.clone();
+        copy.objects.iter_mut().for_each(|o| o.links.clear());
+        copy.width = usual_width();
+        let (width, height) = (self.view.xmax - self.view.xmin, self.view.ymax - self.view.ymin);
+        let mut range = (f64::INFINITY, f64::NEG_INFINITY);
+        for d in copy.drawn(&[]) {
+            let radius = if d.kind == "circle" { d.radius } else { 0.0 };
+            // Lines go on for ever, but not the points on them.
+            let points = if d.kind == "line" { &[][..] } else { &d.points[..] };
+            for p in points.iter().chain(&d.label) {
+                range = (range.0.min(p.y - radius), range.1.max(p.y + radius));
+            }
+        }
+        let (low, high) = (range.0.max(self.view.ymin), range.1.min(self.view.ymax));
+        if low < high || range.0 == range.1 {
+            let needed = ((high - low).max(0.0) + 0.2 * width).clamp(0.4 * width, height.max(0.4 * width));
+            let middle = (low + high) / 2.0;
+            let new = View { ymin: middle - needed / 2.0, ymax: middle + needed / 2.0, ..self.view };
+            if new.is_valid() {
+                copy.view = new;
+            }
+        }
+        let ratio = (copy.view.ymax - copy.view.ymin) / width;
+        Ok((copy, ratio))
+    }
+
+    pub(crate) fn drawn(&self, chosen: &[Id]) -> Vec<Drawn> {
         let v = self.values();
         let w = &self.view;
         let middle = P::new((w.xmin + w.xmax) / 2.0, (w.ymin + w.ymax) / 2.0);
@@ -1145,6 +1177,17 @@ impl Workshop {
 
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
+    }
+
+    /// Shows another drawing. What was there can be brought back.
+    pub(crate) fn open(&mut self, g: &mut Geometry, other: &Geometry, view: View) {
+        self.chosen.clear();
+        let before = std::mem::replace(&mut g.objects, other.objects.clone());
+        if g.objects != before {
+            self.remember(before);
+        }
+        g.next_id = g.next_id.max(other.next_id);
+        g.view = view;
     }
 
     pub fn clear(&mut self, g: &mut Geometry) {

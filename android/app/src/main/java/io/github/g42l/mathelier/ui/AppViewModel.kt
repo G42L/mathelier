@@ -54,6 +54,7 @@ import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Notation
+import io.github.g42l.mathelier.core.Note
 import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.PaymentLine
@@ -802,7 +803,7 @@ class AppViewModel @JvmOverloads constructor(
 
     private fun note(id: Long?) = notes.items.find { it.id == id }
 
-    /** With the phone's keyboard rather than with the keypad. */
+    /** Changing something that isn't a formula, so the keypad is of no use. */
     val isWriting: Boolean get() = note(selectedNote)?.let { it.formula == null } == true
 
     private fun notesChanged() {
@@ -839,6 +840,60 @@ class AppViewModel @JvmOverloads constructor(
             inputError = e.message
         }
         notesChanged()
+    }
+
+    /** What Graphs marks, for a picture of it. */
+    private fun marked() = featureKind?.key.takeIf { !solid }
+
+    private fun shape(size: IntSize) = if (size.width > 0) size.height.toDouble() / size.width else 0.0
+
+    /** A copy of what Graphs or Geometry shows now, below the note in question or at the end. */
+    fun addPicture(drawing: Boolean) {
+        val below = selectedNote ?: insertBelow
+        leaveNote()
+        try {
+            selectedNote = core.addPicture(drawing, below?.takeIf { note(it) != null }, shape(graphSize), marked())
+            keypadOpen = false
+        } catch (e: CoreException) {
+            inputError = e.message
+        }
+        notesChanged()
+    }
+
+    fun takePicture(note: Note) {
+        inputError = null
+        try {
+            core.takePicture(note.id, shape(graphSize), marked())
+        } catch (e: CoreException) {
+            inputError = e.message
+        }
+        notesChanged()
+    }
+
+    fun reshapePicture(id: Long, higher: Boolean) {
+        core.reshapePicture(id, higher)
+        notesChanged()
+    }
+
+    /** Shows it where it can be changed. */
+    fun openPicture(note: Note) {
+        val drawing = note.drawing != null
+        try {
+            core.openPicture(note.id, shape(if (drawing) geometrySize else graphSize))
+        } catch (e: CoreException) {
+            inputError = e.message
+            return
+        }
+        openScreen(if (drawing) Screen.Geometry else Screen.Graphs)
+        if (drawing) {
+            geometryError = null
+            geometryChanged()
+        } else {
+            solid = false
+            clearTrace()
+            view = core.view()
+            changed()
+        }
     }
 
     /** The next formula that is entered goes below this note. */
@@ -1343,6 +1398,10 @@ class AppViewModel @JvmOverloads constructor(
         if (notes.items.isNotEmpty()) notes = core.notes()
     }
 
+    /** A graph on the page that needs the CAS, when somebody sees it. */
+    private fun stalePicture(): Plot? =
+        if (tab != Screen.Notes) null else notes.items.firstNotNullOfOrNull { n -> n.graph?.plots?.firstOrNull { it.needsCas } }
+
     /** Definitions in notes count everywhere, results only where they are seen. */
     private fun staleNote(definition: Boolean): Entry? =
         if (!definition && tab != Screen.Notes) null
@@ -1378,7 +1437,7 @@ class AppViewModel @JvmOverloads constructor(
                     val opened = generation
                     val definition = staleNote(definition = true)
                     val entry = definition ?: document.history.firstOrNull { it.stale }
-                    val plot = document.plots.firstOrNull { it.needsCas && it.visible }
+                    val plot = document.plots.firstOrNull { it.needsCas && it.visible } ?: stalePicture()
                     when {
                         entry != null -> {
                             val request = core.prepareEntry(entry.id)
@@ -1405,6 +1464,7 @@ class AppViewModel @JvmOverloads constructor(
                     }
                     if (definition != null) refresh()
                     document = core.snapshot()
+                    if (entry == null) notes = core.notes()
                     refreshFeatures()
                     saveSoon()
                 }
@@ -1415,7 +1475,7 @@ class AppViewModel @JvmOverloads constructor(
             } finally {
                 settling = false
             }
-            if (document.history.any { it.stale } || staleNote(true) != null || staleNote(false) != null) settle()
+            if (document.history.any { it.stale } || staleNote(true) != null || staleNote(false) != null || stalePicture() != null) settle()
         }
     }
 
