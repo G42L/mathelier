@@ -38,7 +38,7 @@ Please try these without reading any help first, and note where you got stuck.
 - **Geometry:** a triangle with its circles, then drag its corners. Measure
   a side, tap the number with the tool Move and use it in the calculator.
   Reflect or rotate the triangle and drag the original.
-- **Notes:** write down one of your exercises, with text and formulas. Change a
+- **Notes:** write down one of your exercises, with text, formulas and a graph. Change a
   variable, then share the page as a PDF.
 - **Documents:** make one for each subject, in the settings. Is your work from
   earlier versions still there?

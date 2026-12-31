@@ -210,6 +210,33 @@ class DeviceTest {
                 assertTrue(colors(page) > 20)
             }
         }
+
+        // Notes with a graph and a drawing, long enough for a second page.
+        onMain { model.openScreen(Screen.Geometry) }
+        compose.waitForIdle()
+        tool("Circle")
+        tapPlane(model, 0.0 to 0.0, 4.0 to 0.0)
+        onMain {
+            model.openScreen(Screen.Notes)
+            model.addPicture(drawing = false)
+            model.addPicture(drawing = true)
+            repeat(12) { model.addText().also { model.writeNote(model.selectedNote!!, "A line of text\n\n\n") } }
+            model.leaveNote()
+        }
+        compose.waitForIdle()
+        shared("Mathelier.pdf", "As a PDF").let { file ->
+            android.graphics.pdf.PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                assertEquals(2, pdf.pageCount)
+                val page = android.graphics.Bitmap.createBitmap(595, 842, android.graphics.Bitmap.Config.ARGB_8888)
+                pdf.openPage(0).use { it.render(page, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                val pixels = IntArray(595 * 842).also { page.getPixels(it, 0, 595, 0, 0, 595, 842) }
+                fun near(color: Int) = pixels.count { p ->
+                    p ushr 24 > 200 && listOf(16, 8, 0).all { abs((p shr it and 255) - (color shr it and 255)) < 24 }
+                }
+                assertTrue("the curve and the circle: ${near(0x1F5FAE)}", near(0x1F5FAE) > 500)
+                assertTrue("points: ${near(0xD8402F)}", near(0xD8402F) in 50..2_000)
+            }
+        }
     }
 
     /** Dialogs with text fields only work on a device. */

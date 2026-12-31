@@ -1816,7 +1816,7 @@ class AppTest {
         tapPlane(model, 5.0 to -2.0, -5.0 to -2.0, 1.0 to 4.0)
 
         press("Notes")
-        model.write("Two parabolas and a triangle", title = true)
+        model.write("Where do they meet?", title = true)
         press("Add the graph")
         val graph = { model.notes.items[1].graph!! }
         // The derivative comes from Giac.
@@ -1827,7 +1827,7 @@ class AppTest {
         press("Lower")
         assertTrue(graph().ratio < 0.7)
         press("Done")
-        model.write("Where they meet, the slopes are different.")
+        model.write("The line crosses the parabola twice. Now a triangle:")
         press("Add the drawing", "Done")
         compose.onAllNodesWithContentDescription("Drawing: ", substring = true).onLast().performScrollTo().assertIsDisplayed()
         screenshot("notes-pictures")
@@ -1852,7 +1852,7 @@ class AppTest {
         val sheet = Sheet(compose.activity).apply { notesSheet(model) }
         sheet.write(File("build/screenshots", "sheet-pictures.png"), false, androidx.compose.ui.graphics.Color.White)
         press("Undo", "Undo")
-        assertEquals(3, model.notes.items.size)
+        assertEquals("the title and the graph", 2, model.notes.items.size)
     }
 
     @Test

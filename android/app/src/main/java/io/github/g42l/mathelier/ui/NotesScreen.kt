@@ -306,6 +306,7 @@ private fun NoteTools(model: AppViewModel, note: Note) {
     Row(
         Modifier
             .padding(horizontal = 8.dp)
+            .padding(top = 4.dp, bottom = 8.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
             .horizontalScroll(rememberScrollState()),
     ) {

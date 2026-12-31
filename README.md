@@ -111,13 +111,13 @@ These are real screens, drawn by the app's own tests.
   </tr>
   <tr>
     <th>Notes</th>
-    <th>Correcting a formula</th>
+    <th>Graphs and drawings in notes</th>
     <th>A shared page</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/images/notes.png" width="250" alt="Text and formulas with their results on a page"></td>
-    <td align="center"><img src="docs/images/notes-editing.png" width="250" alt="A formula of the page above the keypad"></td>
-    <td align="center"><img src="docs/images/sheet-notes.png" width="250" alt="The same page on white paper"></td>
+    <td align="center"><img src="docs/images/notes-pictures.png" width="250" alt="A graph and a triangle between the texts of a page"></td>
+    <td align="center"><img src="docs/images/sheet-pictures.png" width="250" alt="A page with a graph and a triangle on white paper"></td>
   </tr>
   <tr>
     <th>Loans and savings</th>
@@ -224,8 +224,9 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Share** a graph, or a calculation with its steps, as a picture or a PDF.
 - **Notes:** a page of text and formulas in every document, to write down how a
   problem is solved. Results follow the variables, also those from a slider or a
-  drawing, and what a note defines works in graphs and calculations. Share the
-  page as a picture or a PDF.
+  drawing, and what a note defines works in graphs and calculations. Add a copy
+  of your graph or your drawing: the graph follows the variables as well, and
+  both can be opened again to change them. Share the page as a picture or a PDF.
 - **Table** with cell formulas (`=mean(A1:A9)`) and column formulas (`A^2`).
   Paste from a spreadsheet, or copy the table back out. A named column is a
   list in the calculator: `mean(weight)`.
@@ -434,7 +435,9 @@ After changing dependencies, run `scripts/licences.py`.
 - In degrees, a few functions that mix angles with other numbers, such as
   `polar_coordinates`, are refused.
 - Notes: at most 300 texts and formulas on a page. A definition that uses a
-  variable defined further down is calculated once and doesn't follow it.
+  variable defined further down is calculated once and doesn't follow it. A page
+  has at most 30 pictures. Surfaces in 3D, shaded areas and tangents can't be
+  added to it.
 - Geometry: at most 400 objects and 12 paths. Its measurements are decimal
   numbers. Paths belong to points only, not to lines or circles.
 - Python: scripts can't use files, the network, threads or packages such as
