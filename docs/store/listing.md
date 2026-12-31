@@ -31,7 +31,8 @@ CALCULATE
 • Derivatives, integrals, limits and sums
 • Matrices of up to 20 by 20: determinants, inverses, row reduction, eigenvalues
 • Units and physical constants
-• Your own variables and functions
+• Your own variables and functions, also piecewise
+• Several documents, one for each subject
 • Copy formulas and results, or share the steps as a picture or PDF
 
 DRAW GRAPHS
@@ -44,7 +45,7 @@ DRAW GRAPHS
 BUILD GEOMETRY
 • Points, lines, circles, polygons, perpendiculars, parallels and more
 • Drag a point and everything built on it follows
-• Live lengths, areas and angles
+• Live lengths, areas and angles, which you can use in the calculator
 
 WORK WITH DATA
 • A table with formulas, like a small spreadsheet
@@ -54,7 +55,7 @@ WORK WITH DATA
 
 WRITE PYTHON
 • An editor with a console and drawings
-• Scripts share values with the calculator
+• Scripts share values and functions with the calculator
 
 RESULTS YOU CAN TRUST
 • Hundreds of answers are compared with other maths software before every version

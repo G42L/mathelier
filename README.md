@@ -109,6 +109,9 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   matrices, typed on a maths keypad and shown the same way in results. Touch a
   formula to move the cursor. Tap a result to use it, hold it to copy it.
   Hold the entry field to paste.
+- **Systems and piecewise functions** have keys of their own on the page `f(x)`.
+  Add equations or cases while typing. An empty last condition means "otherwise",
+  and conditions can be written as `0≤x<1`.
 - **Matrices** of up to 20 by 20: pick a size, then add or remove rows and columns
   while typing. Determinants, inverses, reduced row echelon form, eigenvalues and
   more have keys. Sizes that don't fit together give a clear message.
@@ -162,7 +165,8 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Geometry:** points, segments, lines, circles and polygons, midpoints,
   perpendiculars, parallels, perpendicular bisectors and crossings. Drag a point
   and everything built on it follows, with live lengths, areas and angles. Drag a
-  label if it is in the way.
+  label if it is in the way. Tap a measurement to give it a name, and the
+  calculator, graphs and scripts can use it: it follows the drawing.
 - **Sliders** for the variables a graph uses.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
@@ -195,6 +199,7 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   | | |
   |---|---|
   | `get("a")` | a variable, or a column of the table by name or letter, as a list |
+  | `get("f")` | a function of the calculator: `f = get("f")`, then `f(2)` |
   | `put("a", 5)` | stores a number or a list of numbers in the calculator |
   | `plot(y)`, `plot(x, y)`, `scatter(x, y)` | a line through points, or points |
   | `graph(f, -5, 5)` | the curve of a function |
@@ -203,8 +208,10 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - Hold an icon to see its name.
 - **Radians or degrees**, with one tap on `rad` above the keypad. Variables keep
   their values; formulas, graphs and the table follow the unit.
-- Everything is saved automatically. In the settings, save a copy as a file, open
-  one, or start afresh. You can go back once.
+- **Several documents**, each with its own calculations, graphs, drawing, table
+  and scripts. Name, copy, delete and switch between them in the settings, or
+  exchange them as files. Everything is saved automatically, and a deleted
+  document can be brought back until you delete another one.
 
 In formulas, neighbouring letters form one name, so write
 `a·x` rather than `ax`. `sin⁻¹(x)` means arcsine, and a number before a bracket
@@ -361,14 +368,13 @@ After changing dependencies, run `scripts/licences.py`.
   than exactly.
 - Quartiles leave out the middle value, as TI calculators do; some programs use
   other methods. As in Giac, `stddev` divides by n and `stddevp` by n-1.
-- One document at a time.
 - In degrees, a few functions that mix angles with other numbers, such as
   `polar_coordinates`, are refused.
-- Geometry: at most 400 objects. Its measurements are decimal numbers and can't be
-  used in the calculator yet.
+- Geometry: at most 400 objects. Its measurements are decimal numbers.
 - Python: scripts can't use files, the network, threads or packages such as
-  NumPy. RustPython is about 3 to 4 times slower than standard Python. Functions
-  defined in the calculator can't be called from a script yet.
+  NumPy. RustPython is about 3 to 4 times slower than standard Python. The
+  calculator's functions take real numbers there, and those that need Giac, such
+  as `f(x):=desolve(...)`, can't be called.
 - A jump in a surface, such as in `floor(x)`, is drawn as a steep wall.
 - Features narrower than about a pixel can be missed.
 - On Android, Giac has no permissions and no access to the app's files. The

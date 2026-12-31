@@ -710,16 +710,5 @@
  "Convert one temperature at a time, such as 20_degC -> _degF": "Reken één temperatuur tegelijk om, zoals 20_degC -> _degF",
  "The units don't go together": "De eenheden passen niet bij elkaar",
  "The unit of the result isn't clear": "De eenheid van het resultaat is niet duidelijk",
- "{0} doesn't fit here: {1} is left over": "{0} past hier niet: {1} blijft over",
- "Went back.": "Vorig document hersteld.",
- "It replaces what is open now. You can go back to that once, here in the settings.": "Dit vervangt wat nu open is. Je kunt er één keer naar terug, hier in de instellingen.",
- "Everything in the app is one document. It is saved automatically.": "Alles in de app is één document. Het wordt automatisch opgeslagen.",
- "Save a copy": "Een kopie opslaan",
- "Open a file?": "Een bestand openen?",
- "Choose a file": "Een bestand kiezen",
- "Start a new document?": "Een nieuw document beginnen?",
- "Go back to the previous document": "Terug naar het vorige document",
- "r = {0}\narea = {1}": "r = {0}\noppervlakte = {1}",
- "area = {0}\nperimeter = {1}": "oppervlakte = {0}\nomtrek = {1}",
- "Drag points and shapes, or the background": "Sleep punten, vormen of de achtergrond"
+ "{0} doesn't fit here: {1} is left over": "{0} past hier niet: {1} blijft over"
 }

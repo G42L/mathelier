@@ -210,6 +210,43 @@ class DeviceTest {
     }
 
     /** Dialogs with text fields only work on a device. */
+    /** Dialogs with text fields, which the tests without a device can't show. */
+    @Test
+    fun namesForDocumentsAndMeasurements() {
+        onMain { model.openScreen(Screen.Calculator) }
+        compose.onNodeWithContentDescription("Settings").performClick()
+        val first = onMain { model.openDocument.name }
+        compose.onNodeWithText(first).performClick()
+        compose.onNodeWithText("New document").performClick()
+        val second = onMain { model.openDocument.name }
+        assertTrue("$first, $second", first != second)
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText(second).performClick()
+        compose.onNodeWithContentDescription("Rename $second").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Triangles")
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithContentDescription("Rename Triangles").assertExists()
+        compose.onNodeWithText("Triangles").performClick()
+
+        onMain { model.openScreen(Screen.Geometry) }
+        compose.waitForIdle()
+        tool("Segment")
+        tapPlane(model, 0.0 to 0.0, 4.0 to 0.0)
+        tool("Measure")
+        tapPlane(model, 2.0 to 0.0)
+        tool("Move")
+        val label = onMain { model.geometry.objects.firstNotNullOf { it.label } }
+        tapPlane(model, label)
+        compose.onNode(hasSetTextAction()).performTextReplacement("side")
+        compose.onNodeWithText("Done").performClick()
+        assertTrue(onMain { model.document.definitions.any { it.text == "side:=4" } })
+
+        // Back to the first one, which has nothing of this.
+        onMain { model.openDocument(model.documents.first { it.name == first }.id) }
+        assertTrue(onMain { model.document.definitions.none { it.name == "side" } })
+        onMain { model.deleteDocument(model.documents.first { it.name == "Triangles" }.id) }
+    }
+
     @Test
     fun tableOfFunctions() {
         onMain {

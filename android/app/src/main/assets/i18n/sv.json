@@ -710,16 +710,5 @@
  "Convert one temperature at a time, such as 20_degC -> _degF": "Omvandla en temperatur i taget, till exempel 20_degC -> _degF",
  "The units don't go together": "Enheterna går inte ihop",
  "The unit of the result isn't clear": "Resultatets enhet är inte entydig",
- "{0} doesn't fit here: {1} is left over": "{0} passar inte här: {1} blir över",
- "Went back.": "Tillbaka i förra dokumentet.",
- "It replaces what is open now. You can go back to that once, here in the settings.": "Det ersätter det som är öppet nu. Du kan gå tillbaka till det en gång, här i inställningarna.",
- "Everything in the app is one document. It is saved automatically.": "Allt i appen är ett enda dokument. Det sparas automatiskt.",
- "Save a copy": "Spara en kopia",
- "Open a file?": "Öppna en fil?",
- "Choose a file": "Välj en fil",
- "Start a new document?": "Börja på ett nytt dokument?",
- "Go back to the previous document": "Gå tillbaka till förra dokumentet",
- "r = {0}\narea = {1}": "r = {0}\narea = {1}",
- "area = {0}\nperimeter = {1}": "area = {0}\nomkrets = {1}",
- "Drag points and shapes, or the background": "Dra i punkter, former eller bakgrunden"
+ "{0} doesn't fit here: {1} is left over": "{0} passar inte här: {1} blir över"
 }

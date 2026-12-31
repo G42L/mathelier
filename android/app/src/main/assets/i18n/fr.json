@@ -710,16 +710,5 @@
  "Convert one temperature at a time, such as 20_degC -> _degF": "Convertissez une température à la fois, comme 20_degC -> _degF",
  "The units don't go together": "Les unités ne vont pas ensemble",
  "The unit of the result isn't clear": "L'unité du résultat n'est pas claire",
- "{0} doesn't fit here: {1} is left over": "{0} ne convient pas ici : il reste {1}",
- "Went back.": "Document précédent rétabli.",
- "It replaces what is open now. You can go back to that once, here in the settings.": "Cela remplace ce qui est ouvert. Vous pourrez y revenir une fois, ici dans les réglages.",
- "Everything in the app is one document. It is saved automatically.": "Tout le contenu de l'application forme un seul document. Il est enregistré automatiquement.",
- "Save a copy": "Enregistrer une copie",
- "Open a file?": "Ouvrir un fichier ?",
- "Choose a file": "Choisir un fichier",
- "Start a new document?": "Commencer un nouveau document ?",
- "Go back to the previous document": "Revenir au document précédent",
- "r = {0}\narea = {1}": "r = {0}\naire = {1}",
- "area = {0}\nperimeter = {1}": "aire = {0}\npérimètre = {1}",
- "Drag points and shapes, or the background": "Faites glisser des points, des formes ou le fond"
+ "{0} doesn't fit here: {1} is left over": "{0} ne convient pas ici : il reste {1}"
 }
