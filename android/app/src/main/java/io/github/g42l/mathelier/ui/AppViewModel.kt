@@ -1442,9 +1442,13 @@ class AppViewModel @JvmOverloads constructor(
         fileMessage = null
         if (id == openDocument.id) {
             val at = files.all.indexOfFirst { it.id == id }
-            val next = files.all.getOrNull(at + 1) ?: files.all.getOrNull(at - 1)
-            if (next != null) openDocument(next.id) else newDocument()
-            // Without space or with a damaged file, everything stays.
+            // The next one, or the one before. A damaged one doesn't open.
+            for (next in files.all.drop(at + 1) + files.all.take(at).reversed()) {
+                openDocument(next.id)
+                if (id != openDocument.id) break
+            }
+            if (id == openDocument.id) newDocument()
+            // Without space for a new one, everything stays.
             if (id == openDocument.id) return
             fileMessage = null
         }

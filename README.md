@@ -166,7 +166,8 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   perpendiculars, parallels, perpendicular bisectors and crossings. Drag a point
   and everything built on it follows, with live lengths, areas and angles. Drag a
   label if it is in the way. Tap a measurement to give it a name, and the
-  calculator, graphs and scripts can use it: it follows the drawing.
+  calculator, graphs and scripts can use it: it follows the drawing,
+  and so do results marked *Live*.
 - **Sliders** for the variables a graph uses.
 - **Zeros, minimums, maximums and intersections** of what's on screen, plus
   *Solve exactly* to hand an equation to Giac.
@@ -363,6 +364,8 @@ After changing dependencies, run `scripts/licences.py`.
 
 - `tsimplify` may answer with complex numbers, or with a form that is only
   equal for some values. `simplify` doesn't.
+- The derivative of a piecewise function also gets a value where two cases meet,
+  even if the curve has a corner or a jump there.
 - Results longer than about 3,000 characters are shown as plain text.
 - The table holds 26 columns of 500 rows, calculated as decimal numbers rather
   than exactly.

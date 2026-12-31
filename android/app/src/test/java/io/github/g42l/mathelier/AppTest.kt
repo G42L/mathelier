@@ -1707,7 +1707,11 @@ class AppTest {
         assertEquals(listOf("now"), model.document.definitions.map { it.name })
         compose.runOnUiThread { model.openDocument(model.documents[1].id) }
         assertEquals(listOf("before"), model.document.definitions.map { it.name })
-        assertEquals(now, File(folder, "document.json").readText())
+        val kept = Core().run {
+            load(File(folder, "document.json").readText())
+            snapshot().definitions.also { close() }
+        }
+        assertEquals(listOf("now:=1"), kept.map { it.text })
     }
 
     @Test
@@ -1764,15 +1768,22 @@ class AppTest {
         assertTrue(model.fileMessage!!.failed)
         assertEquals("a:=3", a())
 
-        // Only one is left, and there is always one.
-        compose.runOnUiThread { repeat(3) { model.deleteDocument(model.documents.last().id) } }
+        // The damaged one isn't in the way, and there is always a document.
+        compose.runOnUiThread {
+            repeat(2) { model.deleteDocument(model.documents.last().id) }
+            assertEquals(listOf("Physics", "Document 4"), model.documents.map { it.name })
+            assertTrue(model.document.definitions.isEmpty())
+            repeat(2) { model.deleteDocument(model.documents.first().id) }
+        }
         assertEquals(1, model.documents.size)
     }
 
     @Test
     fun systemsAndCases() {
         val model = start()
-        press("Page f(x)", "System of equations", "Page 123", "x", "Plus", "Page abc", "y", "Page 123", "Equals", "3")
+        press("Page f(x)")
+        screenshot("functions")
+        press("System of equations", "Page 123", "x", "Plus", "Page abc", "y", "Page 123", "Equals", "3")
         press("Down", "x", "Minus", "Page abc", "y", "Page 123", "Equals", "1")
         compose.onNodeWithText("Rows: 2").assertExists()
         compose.onNodeWithContentDescription("Add a column").assertDoesNotExist()
@@ -1820,13 +1831,14 @@ class AppTest {
         compose.onNodeWithContentDescription("Calculator").performClick()
         model.enter("2r")
         assertEquals("6", model.lastValue())
+        compose.runOnUiThread { model.setLive(model.document.history.last().id, true) }
         compose.onNodeWithContentDescription("Geometry").performClick()
         compose.runOnUiThread {
             val id = model.grabGeometry(touch(3.0, 0.0))!!
             model.dragGeometry(id, touch(5.0, 0.0), 2.0, 0.0)
         }
         compose.onNodeWithContentDescription("Calculator").performClick()
-        // Results follow the drawing, too.
+        // Live results follow the drawing, too.
         waitFor { model.lastValue() == "10" }
     }
 

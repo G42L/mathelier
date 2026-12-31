@@ -104,7 +104,8 @@ CALCULER
 • Dérivées, intégrales, limites et sommes
 • Matrices jusqu'à 20 sur 20 : déterminants, inverses, réduction de Gauss-Jordan, valeurs propres
 • Unités et constantes physiques
-• Vos propres variables et fonctions
+• Vos propres variables et fonctions, aussi par morceaux
+• Plusieurs documents, un par matière
 • Copier formules et résultats, ou partager les étapes en image ou en PDF
 
 TRACER
@@ -117,7 +118,7 @@ TRACER
 CONSTRUIRE
 • Points, droites, cercles, polygones, perpendiculaires, parallèles, etc.
 • Déplacez un point et toute la construction suit
-• Longueurs, aires et angles en direct
+• Longueurs, aires et angles en direct, utilisables dans la calculatrice
 
 ANALYSER DES DONNÉES
 • Un tableau avec des formules, comme un petit tableur
@@ -127,7 +128,7 @@ ANALYSER DES DONNÉES
 
 PROGRAMMER EN PYTHON
 • Un éditeur avec une console et des dessins
-• Les scripts partagent leurs valeurs avec la calculatrice
+• Les scripts partagent valeurs et fonctions avec la calculatrice
 
 DES RÉSULTATS FIABLES
 • Des centaines de réponses sont comparées à d'autres logiciels de maths avant chaque version
