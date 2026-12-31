@@ -483,6 +483,37 @@ class DeviceTest {
 
     private fun tool(name: String) = compose.onNodeWithContentDescription(name).performClick()
 
+    @Test
+    fun aSliderPlays() {
+        onMain {
+            model.openScreen(Screen.Graphs)
+            model.document.plots.forEach { model.deletePlot(it.id) }
+            model.setVariable("a", 2.0)
+            model.addPlot("a*sin(x)")
+        }
+        fun value() = onMain { model.document.sliders.single { it.name == "a" }.value }
+        compose.onNodeWithContentDescription("Play a").performScrollTo()
+        // The animation never ends, so nothing waits for it.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Play a").performClick()
+            val seen = List(20) {
+                compose.mainClock.advanceTimeBy(100)
+                compose.waitForIdle()
+                value()
+            }
+            assertTrue("$seen", seen.distinct().size > 10)
+            compose.onNodeWithContentDescription("Stop a").performClick()
+            compose.mainClock.advanceTimeBy(100)
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        val last = value()
+        compose.waitForIdle()
+        assertEquals(last, value(), 0.0)
+    }
+
     /** Asks for the angle, and an image can be turned further later. */
     @Test
     fun rotationByTouch() {

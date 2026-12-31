@@ -1684,21 +1684,26 @@ class AppTest {
         val first = value()
         compose.onNodeWithContentDescription("Play a").performScrollTo()
         compose.mainClock.autoAdvance = false
+        // Frames don't come by themselves now, nor does anything else.
+        fun wait(milliseconds: Long) = repeat((milliseconds / 50).toInt()) {
+            compose.mainClock.advanceTimeBy(50)
+            compose.waitForIdle()
+        }
         compose.onNodeWithContentDescription("Play a").performClick()
-        compose.mainClock.advanceTimeBy(100)
+        wait(100)
         compose.onNodeWithContentDescription("Stop a").assertExists()
         val seen = mutableListOf(first)
         repeat(12) {
-            compose.mainClock.advanceTimeBy(500)
+            wait(500)
             seen += value()
         }
         assertTrue("$seen", seen.distinct().size > 6)
         assertTrue("both ways: $seen", seen.zipWithNext().any { (a, b) -> b > a } && seen.zipWithNext().any { (a, b) -> b < a })
         assertTrue("$seen", seen.all { it in -10.0..10.0 })
         compose.onNodeWithContentDescription("Stop a").performClick()
-        compose.mainClock.advanceTimeBy(100)
+        wait(100)
         val last = value()
-        compose.mainClock.advanceTimeBy(2000)
+        wait(2000)
         assertEquals(last, value(), 0.0)
         compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("Play a").assertExists()
