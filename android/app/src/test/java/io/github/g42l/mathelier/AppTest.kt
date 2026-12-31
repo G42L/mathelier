@@ -59,7 +59,9 @@ import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Language
+import io.github.g42l.mathelier.core.Notation
 import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.core.Shown
 import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.core.Unknown
 import io.github.g42l.mathelier.python.EventQueue
@@ -1803,6 +1805,54 @@ class AppTest {
         model.enter("diff(f(x),x)")
         compose.runOnUiThread { model.addPlot("f(x)") }
         screenshot("piecewise-history")
+    }
+
+    @Test
+    fun complexNumbers() {
+        val model = start()
+        model.enter("solve(x^2+1=0,x)")
+        assertEquals("[]", model.lastValue())
+        press("Real numbers")
+        model.enter("solve(x^2-2x+5=0,x)")
+        assertEquals("[1+2*i,1-2*i]", model.lastValue())
+        compose.onNodeWithContentDescription("Show the steps").performClick()
+        waitFor { model.steps != null }
+        screenshot("steps-complex")
+        compose.onNodeWithContentDescription("Back").performClick()
+        press("Complex numbers as a+bi")
+        model.enter("(1+i)^3")
+        assertEquals("2*√2*exp(3*pi/4*i)", model.lastValue())
+        press("Page i", "e to the power of i times an angle", "Pi", "Fraction", "Page 123", "3")
+        assertEquals("e^(i*(pi/3))", model.editor(Field.Calculator).text)
+        press("Page i")
+        screenshot("complex")
+    }
+
+    @Test
+    fun numberFormat() {
+        val model = start()
+        model.enter("sqrt(2)*1000")
+        model.enter("299792458")
+        compose.runOnUiThread { model.changeFormat(2, Notation.Normal) }
+        val first = { model.document.history.first() }
+        assertEquals(Shown("1000*√2", "1414.21"), first().shown)
+        assertEquals(Outcome.Value("1000*√2", "1414.21356237"), first().outcome)
+        compose.runOnUiThread {
+            model.changeFormat(3, Notation.Scientific)
+            model.changeDecimalFirst(true)
+        }
+        assertEquals("1.414e3", first().shown!!.approx)
+        assertEquals("2.998e8", model.document.history.last().shown!!.approx)
+        screenshot("scientific")
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithContentDescription("Decimals").performScrollTo()
+        compose.onNodeWithContentDescription("Engineering notation, in powers of a thousand").performScrollTo().performClick()
+        screenshot("settings-numbers")
+        assertEquals("1.414e3", first().shown!!.approx)
+        // Remembered for the next start.
+        val again = AppViewModel(ApplicationProvider.getApplicationContext<Application>(), DirectCas())
+        assertEquals(Notation.Engineering to 3, again.notation to again.decimals)
+        assertTrue(again.decimalFirst)
     }
 
     @Test

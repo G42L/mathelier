@@ -8,6 +8,7 @@ use crate::geometry::{Tool, Touch, Workshop, P};
 use crate::inference::{self, Count, Findings, Sample};
 use crate::math::to_json;
 use crate::pretty::pretty;
+use crate::shown::Format;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::steps::Worked;
 use crate::stats::{box_plot, histogram, summary, Model};
@@ -53,6 +54,8 @@ enum Request {
     SetVariable { name: String, value: f64 },
     SetDegrees { degrees: bool },
     SetNumbers { numbers: Numbers },
+    /// How results are shown.
+    SetFormat { format: Format },
     DeleteDefinition { name: String },
     AddPlot { expr: String, #[serde(default)] surface: bool },
     SetView3 { view: View3 },
@@ -220,6 +223,7 @@ pub struct Session {
     editors: [Editor; 3],
     table_undo: Vec<Sheet>,
     workshop: Workshop,
+    format: Format,
     /// Entries as they were sent last, as hashes.
     sent: HashMap<u64, u64>,
 }
@@ -522,7 +526,7 @@ impl Session {
             }
             Request::Snapshot { changes } => {
                 d.refuse_live();
-                let mut all = snapshot(d);
+                let mut all = snapshot(d, self.format);
                 if changes {
                     let Value::Array(entries) = all["history"].take() else { unreachable!() };
                     all["ids"] = d.history.iter().map(|e| e.id).collect();
@@ -539,6 +543,10 @@ impl Session {
                 all
             }
             Request::Save => json!(d.save()),
+            Request::SetFormat { format } => {
+                self.format = format;
+                done
+            }
             Request::SetNumbers { numbers } => {
                 d.numbers = numbers;
                 done
@@ -562,7 +570,10 @@ impl Session {
                 json!(CasRequest { setup: Worked::setup(entry.setup()), input: worked.request() })
             }
             Request::Steps { id, result } => {
-                let (_, worked) = d.steps_of(id)?;
+                let (_, mut worked) = d.steps_of(id)?;
+                for answer in &mut worked.answers {
+                    answer.approx = answer.approx.as_deref().map(|a| self.format.apply(a));
+                }
                 match result {
                     Ok(v) if worked.passes(&v.exact) => json!(worked),
                     _ => return Err(tr!("These steps couldn't be checked, so they aren't shown")),
@@ -693,7 +704,7 @@ impl Session {
     }
 }
 
-fn snapshot(d: &Document) -> Value {
+fn snapshot(d: &Document, format: Format) -> Value {
     let history: Value = d
         .history
         .iter()
@@ -703,7 +714,15 @@ fn snapshot(d: &Document) -> Value {
                 tr!("Careful: the function has a pole at {0}, so this integral has no value", format!("{x} = {at}"))
             });
             let warning = warning.or(remarks.doubt.map(|v| tr!("Careful: calculating it another way gives {0}", v)));
+            let shown = match &e.outcome {
+                Outcome::Value { exact, approx } => {
+                    let (exact, approx) = format.result(exact, approx.as_deref());
+                    json!({ "exact": exact, "approx": approx })
+                }
+                _ => Value::Null,
+            };
             json!({
+                "shown": shown,
                 "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
                 "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
                 "steps": remarks.steps, "warning": warning,

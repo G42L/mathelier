@@ -45,12 +45,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Entry
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.Outcome
+import io.github.g42l.mathelier.core.Shown
 import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathText
 
@@ -227,7 +229,7 @@ private fun HistoryItem(entry: Entry, newest: Boolean, model: AppViewModel) {
             ) {
                 when (val outcome = entry.outcome) {
                     is Outcome.Value -> {
-                        Result(outcome, model)
+                        Result(outcome, entry.shown ?: Shown(outcome.exact, outcome.approx), model)
                         entry.warning?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
@@ -263,7 +265,8 @@ private fun HistoryItem(entry: Entry, newest: Boolean, model: AppViewModel) {
 /** Tap to use the result in the next formula; hold to copy it as text. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Result(value: Outcome.Value, model: AppViewModel) {
+private fun Result(value: Outcome.Value, shown: Shown, model: AppViewModel) {
+    // What is copied or used again has all digits.
     @Composable
     fun use(text: String) = Modifier.combinedClickable(
         onClickLabel = tr("Use this result"),
@@ -271,22 +274,23 @@ private fun Result(value: Outcome.Value, model: AppViewModel) {
         onLongClick = { model.copy(text) },
         onClick = { model.insertResult(text) },
     )
-    MathText(
-        model.formula(value.exact),
-        value.exact,
-        Modifier
-            .horizontalScroll(rememberScrollState())
-            .then(use(value.exact)),
-        fontSize = 24.sp,
-    )
-    value.approx?.let {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).then(use(it)),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("≈")
-            MathText(model.formula(it), it, fontSize = 18.sp)
-        }
+
+    @Composable
+    fun Line(sign: String?, text: String, full: String, large: Boolean) = Row(
+        Modifier.horizontalScroll(rememberScrollState()).then(use(full)),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        sign?.let { Text(it, fontSize = if (large) 20.sp else TextUnit.Unspecified) }
+        MathText(model.formula(text), text, fontSize = if (large) 24.sp else 18.sp)
+    }
+
+    val approx = shown.approx
+    if (approx != null && model.decimalFirst) {
+        Line("≈", approx, value.approx ?: value.exact, large = true)
+        Line("=", shown.exact, value.exact, large = false)
+    } else {
+        Line(null, shown.exact, value.exact, large = true)
+        approx?.let { Line("≈", it, value.approx ?: value.exact, large = false) }
     }
 }

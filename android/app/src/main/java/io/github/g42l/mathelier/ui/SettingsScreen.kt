@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.R
 import io.github.g42l.mathelier.core.Language
+import io.github.g42l.mathelier.core.Notation
 import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.tr
 import kotlinx.coroutines.Dispatchers
@@ -96,8 +98,20 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         Note(tr("For the calculator, graphs and table. Variables keep their values. Python always uses radians, and geometry shows degrees."))
 
         Heading(tr("Numbers"))
-        Toggle(Numbers.entries, model.document.numbers, { it.label }, model::changeNumbers)
+        Toggle(Numbers.entries, model.document.numbers, { it.label }, model::changeNumbers, { it.spoken })
         Note(tr("With complex numbers, solve and factor also find complex answers. They are shown as a+bi or as r·e^(iθ)."))
+
+        Heading(tr("Results"))
+        Note(tr("Decimals"))
+        DecimalsMenu(model)
+        Spacer(Modifier.height(8.dp))
+        Toggle(Notation.entries, model.notation, { it.example }, { model.changeFormat(model.decimals, it) }, { it.spoken })
+        Spacer(Modifier.height(8.dp))
+        Toggle(
+            listOf(false, true), model.decimalFirst, { if (it) "1.414" else "√2" }, model::changeDecimalFirst,
+            { if (it) tr("Decimal form first") else tr("Exact form first") },
+        )
+        Note(tr("This is only how results of the calculator look. The app calculates and copies with all digits."))
 
         Heading(tr("Language"))
         LanguageMenu(model)
@@ -152,11 +166,12 @@ internal fun Note(text: String) = Text(
 /** One of a few, all in sight. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) {
+private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit, spoken: ((T) -> String)? = null) {
+    fun named(choice: T) = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken(choice) }
     if (LocalDensity.current.fontScale > 1.5f) {
         // Words this large need a line of their own.
         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (choice in choices) FilterChip(choice == chosen, { onChoose(choice) }, { Text(label(choice)) })
+            for (choice in choices) FilterChip(choice == chosen, { onChoose(choice) }, { Text(label(choice)) }, named(choice))
         }
         return
     }
@@ -165,6 +180,7 @@ private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoo
             SegmentedButton(
                 selected = choice == chosen,
                 onClick = { onChoose(choice) },
+                modifier = named(choice),
                 shape = SegmentedButtonDefaults.itemShape(i, choices.size),
                 // The colour says it, and long words need the room.
                 icon = {},
@@ -173,30 +189,39 @@ private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LanguageMenu(model: AppViewModel) {
-    var open by rememberSaveable { mutableStateOf(false) }
     val like = "${tr("Like the phone")} (${model.phoneLanguage().title})"
+    Menu(tr("Language"), listOf(null) + Language.entries, model.chosenLanguage, { it?.title ?: like }, model::changeLanguage)
+}
+
+@Composable
+private fun DecimalsMenu(model: AppViewModel) {
+    val all = tr("As many as there are")
+    Menu(tr("Decimals"), listOf(null) + (0..MAX_DECIMALS), model.decimals, { it?.toString() ?: all }) { model.changeFormat(it, model.notation) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Menu(name: String, choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
     ExposedDropdownMenuBox(open, { open = it }, Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth()) {
         OutlinedTextField(
-            value = model.chosenLanguage?.title ?: like,
+            value = label(chosen),
             onValueChange = {},
             readOnly = true,
             maxLines = 2,
             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-                .semantics { contentDescription = tr("Language") },
+                .semantics { contentDescription = name },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
         )
         ExposedDropdownMenu(open, { open = false }) {
-            for (language in listOf(null) + Language.entries) {
+            for (choice in choices) {
                 DropdownMenuItem(
-                    text = {
-                        Text(language?.title ?: like, fontWeight = if (language == model.chosenLanguage) FontWeight.Bold else null)
-                    },
+                    text = { Text(label(choice), fontWeight = if (choice == chosen) FontWeight.Bold else null) },
                     onClick = {
                         open = false
-                        model.changeLanguage(language)
+                        onChoose(choice)
                     },
                 )
             }

@@ -56,10 +56,22 @@ sealed interface Outcome {
     data class Error(val message: String) : Outcome
 }
 
+data class Shown(val exact: String, val approx: String?)
+
+enum class Notation(val key: String, val example: String, private val english: String) {
+    Normal("normal", "12345.6", word("Without powers of ten")),
+    Scientific("scientific", "1.23·10⁴", word("Scientific notation")),
+    Engineering("engineering", "12.3·10³", word("Engineering notation, in powers of a thousand"));
+
+    val spoken get() = tr(english)
+}
+
 data class Entry(
     val id: Long,
     val input: String,
     val outcome: Outcome,
+    /** The result with the chosen number of decimals, only to be looked at. */
+    val shown: Shown?,
     /** Follows the definitions it uses. */
     val live: Boolean,
     /** Uses definitions, so it can be made live. */
@@ -205,6 +217,10 @@ class Core {
     /** Replaces everything. If the text isn't a document, nothing changes. */
     @Throws(CoreException::class)
     fun load(document: String) = run { call("load", "document" to document) }
+    /** [decimals] is null for as many as there are. */
+    fun setFormat(decimals: Int?, notation: Notation) = run {
+        call("set_format", "format" to JSONObject().put("decimals", decimals ?: JSONObject.NULL).put("notation", notation.key))
+    }
     fun setNumbers(numbers: Numbers) = run { call("set_numbers", "numbers" to numbers.key) }
     fun setDegrees(degrees: Boolean) = run { call("set_degrees", "degrees" to degrees) }
 
@@ -439,6 +455,7 @@ class Core {
                 "defined" -> Outcome.Defined(outcome.text("call"))
                 else -> Outcome.Error(outcome.getString("message"))
             },
+            shown = o.optJSONObject("shown")?.let { Shown(it.getString("exact"), it.text("approx")) },
             live = o.getBoolean("live"),
             linked = o.getBoolean("linked"),
             stale = o.getBoolean("stale"),

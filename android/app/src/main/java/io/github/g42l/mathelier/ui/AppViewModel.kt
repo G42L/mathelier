@@ -51,6 +51,7 @@ import io.github.g42l.mathelier.core.Measured
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.Near
+import io.github.g42l.mathelier.core.Notation
 import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.PaymentLine
@@ -108,6 +109,9 @@ data class AreaChoice(val plot: Long, val other: Long?, val from: String, val to
 
 data class TracePoint(val plot: Long, val x: Double, val y: Double?, val label: String)
 
+/** Results have 12 digits. */
+const val MAX_DECIMALS = 10
+
 /** Rows in the table of a sequence. */
 private const val TERMS = 200
 
@@ -161,6 +165,15 @@ class AppViewModel @JvmOverloads constructor(
     var accent by mutableStateOf(Color(settings.getInt(ACCENT, Gold.toArgb())))
         private set
     var look by mutableStateOf(Look.entries.find { it.name == settings.getString(LOOK, null) } ?: Look.System)
+        private set
+
+    /** How many decimals results have, or null for as many as there are. */
+    var decimals by mutableStateOf(settings.getInt(DECIMALS, -1).takeIf { it in 0..MAX_DECIMALS })
+        private set
+    var notation by mutableStateOf(Notation.entries.find { it.name == settings.getString(NOTATION, null) } ?: Notation.Normal)
+        private set
+    /** Whether the decimal form of a result is the large one. */
+    var decimalFirst by mutableStateOf(settings.getBoolean(DECIMAL_FIRST, false))
         private set
 
     data class FileMessage(val text: String, val failed: Boolean = false)
@@ -259,6 +272,7 @@ class AppViewModel @JvmOverloads constructor(
 
     init {
         loadWords()
+        core.setFormat(decimals, notation)
         restore()
         loadScripts(settings.getString(SCRIPT, null))
         settle()
@@ -1333,6 +1347,20 @@ class AppViewModel @JvmOverloads constructor(
         core.setWords(Words.load(language, getApplication<Application>().assets))
     }
 
+    fun changeFormat(newDecimals: Int?, newNotation: Notation) {
+        decimals = newDecimals
+        notation = newNotation
+        settings.edit().putInt(DECIMALS, newDecimals ?: -1).putString(NOTATION, newNotation.name).apply()
+        core.setFormat(decimals, notation)
+        steps = null
+        document = core.snapshot()
+    }
+
+    fun changeDecimalFirst(new: Boolean) {
+        decimalFirst = new
+        settings.edit().putBoolean(DECIMAL_FIRST, new).apply()
+    }
+
     fun changeLook(new: Look) {
         look = new
         settings.edit().putString(LOOK, new.name).apply()
@@ -1529,6 +1557,9 @@ class AppViewModel @JvmOverloads constructor(
         private const val GRAPH_SIZE = "graph_size"
         private const val GEOMETRY_SIZE = "geometry_size"
         const val LOOK = "look"
+        private const val DECIMALS = "decimals"
+        private const val NOTATION = "notation"
+        private const val DECIMAL_FIRST = "decimal_first"
         const val ACCENT = "accent"
         private const val LANGUAGE = "language"
         const val MAX_FILE = 20_000_000
