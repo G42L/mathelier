@@ -2,6 +2,7 @@
 //! then links the GMP/MPFR archives that ship in GeoGebra's Giac repository.
 
 use std::{
+    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -34,7 +35,7 @@ const DEFINES: &[(&str, Option<&str>)] = &[
     ("HAVE_SYSCONF", None),
 ];
 
-/// Corrections to Giac: file, the text before which to insert, and what.
+/// Corrections to Giac: file, text to replace, and what comes instead.
 const FIXES: &[(&str, &str, &str)] = &[
     // Looks for the smallest and largest value of an expression and overlooks
     // the poles of a tangent, so that abs(tan(x+6)) became -tan(x+6).
@@ -54,7 +55,8 @@ const FIXES: &[(&str, &str, &str)] = &[
 	  return undef;
       }
     }
-"#,
+    if (range[0]==minus_inf || range[1]==plus_inf){
+      // periodic function?"#,
     ),
     // For z<0 it is the integral of the real power, whose sign depends on the
     // power: integrate(x*exp(x^3),x,-1,1) was -1.13 instead of 0.43.
@@ -69,7 +71,95 @@ const FIXES: &[(&str, &str, &str)] = &[
 	  break;
 	}
       }
-"#,
+      return regularize?std::exp(-lngamma(s))*zs:zs;"#,
+    ),
+    // The derivative of a piecewise function had a value where two cases meet,
+    // also at a corner or a jump.
+    (
+        "derive.cc",
+        "  static gen derive_SYMB(const gen &g_orig,const identificateur & i,GIAC_CONTEXT){",
+        concat!(include_str!("fixes/piecewise.cc"), "  static gen derive_SYMB(const gen &g_orig,const identificateur & i,GIAC_CONTEXT){"),
+    ),
+    (
+        "derive.cc",
+        "      if (vs>=3 && (s.sommet==at_ifte || s.sommet==at_when) ){",
+        r#"      if ((s.sommet==at_piecewise && vs>=2) || (vs==3 && (s.sommet==at_ifte || s.sommet==at_when))){
+	gen joined;
+	if (derive_piecewise(v,i,joined,contextptr))
+	  return joined;
+      }
+      if (vs>=3 && (s.sommet==at_ifte || s.sommet==at_when) ){"#,
+    ),
+    (
+        "derive.cc",
+        "#include \"giacintl.h\"\n",
+        "#include \"giacintl.h\"\n#include \"solve.h\"\n#include \"series.h\"\n",
+    ),
+    // The antiderivative of a piecewise function jumped where two cases meet.
+    (
+        "intg.cc",
+        "    return symbolic(at_piecewise,gen(piecev,_SEQ__VECT));\n    // FIXME: make the antiderivative continuous",
+        r#"    gen joined;
+    if (!addremains && gen_x.type==_IDNT && join_piecewise(piecev,*gen_x._IDNTptr,joined,contextptr))
+      return joined;
+    return symbolic(at_piecewise,gen(piecev,_SEQ__VECT));"#,
+    ),
+    (
+        "intg.cc",
+        "  static gen integrate_piecewise(",
+        "  bool join_piecewise(const vecteur & v,const identificateur & x,gen & res,GIAC_CONTEXT);\n  bool plain_cases(const vecteur & v,const identificateur & x,vecteur & res,GIAC_CONTEXT);\n  static gen integrate_piecewise(",
+    ),
+    // Definite integrals only knew conditions such as `x<a`, and used numbers
+    // for the others.
+    (
+        "intg.cc",
+        "	vecteur & piecev = *piecef._VECTptr;\n	// check conditions: they must be linear wrt x",
+        "	vecteur piecev = *piecef._VECTptr,plain;\n	if (x.type==_IDNT && plain_cases(piecev,*x._IDNTptr,plain,contextptr)){\n	  piecev=plain;\n	  // also for the check with numbers, which may hit a point without a value\n	  v0orig=quotesubst(v[0],piece,symbolic(at_piecewise,gen(plain,_SEQ__VECT)),contextptr);\n	}\n	// check conditions: they must be linear wrt x",
+    ),
+    // A number for the log, which nobody sees. It took time, and failed where a
+    // function has no value.
+    (
+        "intg.cc",
+        "      if (x.type==_IDNT && a.type!=_DOUBLE_ && b.type!=_DOUBLE_ && !holds_integral_call(v[0])){",
+        "      if (0 && x.type==_IDNT && a.type!=_DOUBLE_ && b.type!=_DOUBLE_ && !holds_integral_call(v[0])){",
+    ),
+    // Conditions such as `0<x and x<4` weren't evaluated, so that solutions
+    // got lost.
+    (
+        "solve.cc",
+        "	  if (is_one(subst(failtest[j],x,g,false,contextptr)))",
+        "	  if (is_one(eval(subst(failtest[j],x,g,false,contextptr),1,contextptr)))",
+    ),
+    (
+        "solve.cc",
+        "	if (j==fails && is_one(subst(successtest,x,g,false,contextptr)))",
+        "	if (j==fails && is_one(eval(subst(successtest,x,g,false,contextptr),1,contextptr)))",
+    ),
+    // This check of the solutions didn't evaluate conditions with roots, so
+    // that `solve(piecewise(x<0,x^2,x)=2,x)` lost -sqrt(2).
+    (
+        "solve.cc",
+        "      gen tmp=subst(e,x,sol[i],false,contextptr);\n      if (real && has_i(tmp))",
+        "      gen tmp=subst(e,x,sol[i],false,contextptr);\n      if (!lop(tmp,at_piecewise).empty())\n	tmp=eval(tmp,1,contextptr);\n      if (real && has_i(tmp))",
+    ),
+    // Equations are allowed as conditions.
+    (
+        "solve.cc",
+        "    if (has_op(e,*at_equal) || has_op(e,*at_equal2)){\n      v=vecteur(1,gensizeerr(gettext(\"Bad equal in\")",
+        "    vecteur pieces(lop(e,at_piecewise));\n    gen outside=pieces.empty()?e:subst(e,pieces,vecteur(pieces.size(),0),false,contextptr);\n    if (has_op(outside,*at_equal) || has_op(outside,*at_equal2)){\n      v=vecteur(1,gensizeerr(gettext(\"Bad equal in\")",
+    ),
+    // The value of a case for one point, such as `x=0`, doesn't matter for a
+    // limit, which failed.
+    (
+        "series.cc",
+        "  static gen in_limit(const gen & e0,",
+        "  gen without_points(const gen & e,GIAC_CONTEXT);\n  static gen in_limit(const gen & e0,",
+    ),
+    // Where a function isn't defined, it has no solutions.
+    (
+        "solve.cc",
+        "      int fails=int(failtest.size());\n      vecteur sol=solve(equation-value,",
+        "      if (is_undef(equation))\n	continue;\n      int fails=int(failtest.size());\n      vecteur sol=solve(equation-value,",
     ),
 ];
 
@@ -77,17 +167,21 @@ const FIXES: &[(&str, &str, &str)] = &[
 fn with_fixes(cpp: &Path) -> PathBuf {
     let folder = PathBuf::from(env::var("OUT_DIR").unwrap()).join("fixed");
     fs::create_dir_all(&folder).unwrap();
-    for (file, before, addition) in FIXES {
-        let copy = folder.join(file);
-        let text = fs::read_to_string(cpp.join(file)).unwrap();
+    let mut fixed = BTreeMap::new();
+    for (file, before, after) in FIXES {
+        let text = fixed.entry(file).or_insert_with(|| fs::read_to_string(cpp.join(file)).unwrap());
         assert_eq!(text.matches(before).count(), 1, "Giac's {file} changed; check the fix in build.rs");
-        fs::write(copy, text.replace(before, &format!("{addition}{before}"))).unwrap();
+        *text = text.replace(before, after);
+    }
+    for (file, text) in fixed {
+        fs::write(folder.join(file), text).unwrap();
     }
     folder
 }
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=fixes");
     println!("cargo:rerun-if-env-changed=GIAC_DIR");
 
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());

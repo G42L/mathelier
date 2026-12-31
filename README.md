@@ -374,8 +374,9 @@ After changing dependencies, run `scripts/licences.py`.
 
 - `tsimplify` may answer with complex numbers, or with a form that is only
   equal for some values. `simplify` doesn't.
-- The derivative of a piecewise function also gets a value where two cases meet,
-  even if the curve has a corner or a jump there.
+- A piecewise function that is redefined at a single point, such as with the
+  condition `x=1`, can still get a derivative there. The same goes for conditions
+  with letters, such as `x<a`.
 - Results longer than about 3,000 characters are shown as plain text.
 - The table holds 26 columns of 500 rows, calculated as decimal numbers rather
   than exactly.

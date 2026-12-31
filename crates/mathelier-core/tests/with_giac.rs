@@ -839,3 +839,38 @@ fn tools_for_graphs() {
     let circle = s.document.add_plot("x^2+y^2=4", false).unwrap();
     assert!(s.document.tangent(circle, 0.0).is_err());
 }
+
+/// Giac on its own gives a derivative at corners and jumps, antiderivatives
+/// that jump, and loses solutions; see `giac-sys/build.rs`.
+#[test]
+fn piecewise_functions() {
+    for (f, input, expected) in [
+        ("x<0,x^2,x", "diff(f(x),x)", "piecewise(x<0,2*x,x>0,1)"),
+        ("x<0,x^2,x", "f'(2)", "1"),
+        ("x<0,x^2,x^3", "diff(f(x),x)", "piecewise(x<0,2*x,3*x^2)"),
+        ("x<0,x^2,x^3", "f'(0)", "0"),
+        ("x<0,1,2", "diff(f(x),x)", "piecewise(x<0,0,x>0,0)"),
+        ("x<0,x^2,x<1,x,x^3", "diff(f(x),x)", "piecewise(x<0,2*x,((x>0) and (x<1)),1,x>1,3*x^2)"),
+        ("x^2<4,x,2", "diff(f(x),x)", "piecewise(x<-2,0,((x>-2) and (x<2)),1,x>2,0)"),
+        ("x<0,x^2+x,x^2-x", "solve(diff(f(x),x)=0,x)", "[-1/2,1/2]"),
+        ("x<0,x^2,x", "limit(diff(f(x),x),x,0,1)", "1"),
+        ("x<0,x^2,x", "integrate(diff(f(x),x),x,-1,1)", "0"),
+        ("x<1,1,2", "integrate(f(x),x)", "piecewise(x<1,x,2*x-1)"),
+        ("x<1,x^2,x<3,1,x", "integrate(f(x),x)", "piecewise(x<1,x^3/3,x<3,x-2/3,x^2/2-13/6)"),
+        ("x<0,x^2,x", "solve(f(x)=2,x)", "[-√2,2]"),
+        ("x<=0,2x+1,0<x<4,2x-1,1", "solve(f(x)=0,x)", "[-1/2,1/2]"),
+        ("x=0,5,x^2", "limit(f(x),x,0)", "0"),
+        // Boundaries outside the limits of an integral count, too.
+        ("x>0,1,3", "integrate(f(x),x,1,5)", "4"),
+        ("x<2,3,1", "integrate(f(x),x,3,5)", "2"),
+        ("0<x<4,2x-1,1", "integrate(f(x),x,-1,5)", "14"),
+        ("x^2<4,x,1", "integrate(f(x),x,0,3)", "3"),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, &format!("f(x):=piecewise({f})"));
+        assert_eq!(exact(&mut s, input), expected, "{input} with {f}");
+    }
+    let mut s = Session::default();
+    run(&mut s, "f(x):=piecewise(x<0,x^2,x)");
+    assert!(is_error(&mut s, "f'(0)"), "a corner");
+}
