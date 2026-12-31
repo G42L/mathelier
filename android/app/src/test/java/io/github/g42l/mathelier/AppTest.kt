@@ -34,6 +34,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -89,6 +90,7 @@ import io.github.g42l.mathelier.ui.insert
 import io.github.g42l.mathelier.ui.pythonTokens
 import io.github.g42l.mathelier.ui.resized
 import io.github.g42l.mathelier.ui.schemeFor
+import io.github.g42l.mathelier.ui.notesSheet
 import io.github.g42l.mathelier.ui.stepsSheet
 import io.github.g42l.mathelier.ui.tableStart
 import java.io.File
@@ -97,6 +99,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -515,6 +518,11 @@ class AppTest {
 
         press("Python")
         screenshot("$name-python")
+        press("Notes")
+        model.write("Where do they meet?", title = true)
+        model.note("solve(a*sin(x)=x^2/9-3,x)")
+        model.note("sqrt(a+1/4)")
+        screenshot("$name-notes")
         press("Settings")
         compose.onNodeWithText("Radians").assertIsDisplayed()
         screenshot("$name-settings")
@@ -1708,6 +1716,111 @@ class AppTest {
         compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("Play a").assertExists()
         screenshot("sliders-play")
+    }
+
+    /** What the notes say, from top to bottom. */
+    private fun AppViewModel.noted() = notes.items.map { n ->
+        when (val o = n.formula?.entry?.outcome) {
+            null -> n.text
+            is Outcome.Value -> o.exact
+            is Outcome.Error -> "error"
+            else -> "-"
+        }
+    }
+
+    private fun AppViewModel.note(formula: String) {
+        compose.runOnUiThread {
+            press(Field.Notes, Edit.set(formula))
+            enter(Field.Notes)
+        }
+        waitFor { notes.items.none { it.formula?.entry?.stale == true } }
+    }
+
+    private fun AppViewModel.write(text: String, title: Boolean = false) = compose.runOnUiThread {
+        addText()
+        val id = selectedNote!!
+        writeNote(id, text)
+        if (title) makeTitle(id, true)
+        leaveNote()
+    }
+
+    @Test
+    fun notes() {
+        val model = start()
+        press("Notes")
+        screenshot("notes-empty")
+        model.write("How long does a ball fall?", title = true)
+        model.write("It is dropped from the height h. Without air, only gravity counts:\n- the speed grows evenly\n- the mass doesn't matter")
+        model.note("h:=20")
+        model.note("f(t):=h-5*t^2")
+        model.write("It reaches the ground when the height is 0:")
+        model.note("solve(f(t)=0,t)")
+        model.note("t0:=sqrt(h/5)")
+        model.write("The speed at that moment, in metres per second:")
+        model.note("10*t0")
+        assertEquals(listOf("20", "-", "[-2,2]", "2"), model.noted().filterIndexed { i, _ -> i in listOf(2, 3, 5, 6) })
+        compose.runOnUiThread { model.keypadOpen = false }
+        compose.onNodeWithText("How long does a ball fall?").assertExists()
+        screenshot("notes")
+
+        // Changed on the graph's slider, and everything follows.
+        compose.runOnUiThread { model.setVariable("h", 45.0) }
+        waitFor { model.noted()[5] == "[-3,3]" && model.noted()[6] == "3" }
+        assertEquals("Now h = 45", model.notes.items[2].formula!!.changed)
+        // A definition is made again also while nobody looks at the notes.
+        compose.runOnUiThread {
+            model.openScreen(Screen.Calculator)
+            model.setVariable("h", 80.0)
+        }
+        waitFor { model.document.definitions.any { it.text == "t0:=4" } }
+        press("Notes")
+        waitFor { model.noted()[5] == "[-4,4]" }
+
+        // Tap a formula to correct it.
+        compose.onAllNodesWithContentDescription("h:=20").onLast().performClick()
+        assertTrue(model.keypadOpen)
+        assertEquals("h:=20", model.editor(Field.Notes).text)
+        screenshot("notes-editing")
+        press("Hide keypad", "Move down", "Move up", "Delete the note")
+        assertEquals(8, model.notes.items.size)
+        press("Undo")
+        assertEquals(9, model.notes.items.size)
+
+        // Steps open here, and Back returns.
+        compose.onAllNodesWithContentDescription("Show the steps").onFirst().performScrollTo().performClick()
+        waitFor { model.steps != null }
+        compose.onNodeWithText("Step by step").assertExists()
+        compose.runOnUiThread { model.steps = null }
+
+        val sheet = Sheet(compose.activity).apply { notesSheet(model) }
+        val file = sheet.write(File("build/screenshots", "sheet-notes.png"), false, androidx.compose.ui.graphics.Color.White)
+        assertTrue(file.length() > 5_000)
+    }
+
+    @Test
+    fun writingInNotes() {
+        val model = start()
+        press("Notes")
+        compose.onNodeWithContentDescription("Add text").performClick()
+        compose.onNodeWithContentDescription("Text").performTextInput("First")
+        assertEquals(listOf("First"), model.noted())
+        press("Add text below")
+        // Nothing was written there, so nothing stays.
+        press("Done")
+        assertEquals(listOf("First"), model.noted())
+        compose.onNodeWithText("First").performClick()
+        press("Title")
+        assertTrue(model.notes.items[0].title)
+        press("Add a formula below")
+        model.note("1+1")
+        model.note("2+2")
+        assertEquals(listOf("First", "2", "4"), model.noted())
+        press("Hide keypad", "Undo", "Undo", "Undo")
+        assertFalse(model.notes.items[0].title)
+        press("Undo")
+        assertEquals(emptyList<String>(), model.noted())
+        press("Redo", "Redo", "Redo", "Redo")
+        waitFor { model.noted() == listOf("First", "2", "4") }
     }
 
     private fun AppViewModel.printed() =

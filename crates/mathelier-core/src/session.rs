@@ -12,7 +12,8 @@ use crate::shown::Format;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::steps::Worked;
 use crate::stats::{box_plot, histogram, summary, Model};
-use crate::document::{CasRequest, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::notes::{NewNote, Notebook};
+use crate::document::{CasRequest, Entry, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::curves::Kind;
 use crate::plot::View;
 use crate::sequence::Rule;
@@ -104,6 +105,18 @@ enum Request {
     GeometryClear,
     /// `width` is that of the screen in dp, if it changed.
     GeometryView { view: View, width: Option<f64> },
+    /// The page with notes.
+    Notes,
+    /// Below another one, or at the end.
+    AddNote { kind: NewNote, text: String, after: Option<u64> },
+    SetNote { id: u64, text: String },
+    SetNoteTitle { id: u64, title: bool },
+    MoveNote { id: u64, up: bool },
+    DeleteNote { id: u64 },
+    /// Nobody types in a note any more. If it is empty, it goes away.
+    NoteTyped,
+    NotesUndo,
+    NotesRedo,
     Scripts,
     /// Changes a script, or adds it.
     SetScript { name: String, source: String },
@@ -219,14 +232,16 @@ enum Field {
     Calculator,
     Graph,
     Surface,
+    Notes,
 }
 
 #[derive(Default)]
 pub struct Session {
     pub document: Document,
-    editors: [Editor; 3],
+    editors: [Editor; 4],
     table_undo: Vec<Sheet>,
     workshop: Workshop,
+    notebook: Notebook,
     format: Format,
     /// Entries as they were sent last, as hashes.
     sent: HashMap<u64, u64>,
@@ -570,6 +585,43 @@ impl Session {
                 *d = Document::load(&document)?;
                 self.table_undo.clear();
                 self.workshop = Workshop::default();
+                self.notebook = Notebook::default();
+                done
+            }
+            Request::Notes => {
+                let format = self.format;
+                json!({
+                    "notes": d.notes_json(format, |d, e| entry_json(d, e, format)),
+                    "can_undo": self.notebook.can_undo(), "can_redo": self.notebook.can_redo(),
+                })
+            }
+            Request::AddNote { kind, text, after } => json!(self.notebook.add(d, kind, &text, after)?),
+            Request::SetNote { id, text } => {
+                self.notebook.set(d, id, &text)?;
+                done
+            }
+            Request::SetNoteTitle { id, title } => {
+                self.notebook.set_title(d, id, title)?;
+                done
+            }
+            Request::MoveNote { id, up } => {
+                self.notebook.shift(d, id, up)?;
+                done
+            }
+            Request::DeleteNote { id } => {
+                self.notebook.delete(d, id)?;
+                done
+            }
+            Request::NoteTyped => {
+                self.notebook.done_typing(d);
+                done
+            }
+            Request::NotesUndo => {
+                self.notebook.undo(d);
+                done
+            }
+            Request::NotesRedo => {
+                self.notebook.redo(d);
                 done
             }
             Request::Prepare { input } => json!(d.prepare(&input)?),
@@ -715,30 +767,32 @@ impl Session {
     }
 }
 
+fn entry_json(d: &Document, e: &Entry, format: Format) -> Value {
+    let remarks = d.remarks(e);
+    let warning = remarks.pole.map(|(x, at)| {
+        tr!("Careful: the function has a pole at {0}, so this integral has no value", format!("{x} = {at}"))
+    });
+    let warning = warning.or(remarks.doubt.map(|v| tr!("Careful: calculating it another way gives {0}", v)));
+    let shown = match &e.outcome {
+        Outcome::Value { exact, approx } => {
+            let (exact, approx) = format.result(exact, approx.as_deref());
+            json!({ "exact": exact, "approx": approx })
+        }
+        _ => Value::Null,
+    };
+    json!({
+        "shown": shown,
+        "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
+        "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
+        "steps": remarks.steps, "warning": warning,
+    })
+}
+
 fn snapshot(d: &Document, format: Format) -> Value {
     let history: Value = d
         .history
         .iter()
-        .map(|e| {
-            let remarks = d.remarks(e);
-            let warning = remarks.pole.map(|(x, at)| {
-                tr!("Careful: the function has a pole at {0}, so this integral has no value", format!("{x} = {at}"))
-            });
-            let warning = warning.or(remarks.doubt.map(|v| tr!("Careful: calculating it another way gives {0}", v)));
-            let shown = match &e.outcome {
-                Outcome::Value { exact, approx } => {
-                    let (exact, approx) = format.result(exact, approx.as_deref());
-                    json!({ "exact": exact, "approx": approx })
-                }
-                _ => Value::Null,
-            };
-            json!({
-                "shown": shown,
-                "id": e.id, "input": e.input, "outcome": e.outcome, "live": e.live,
-                "linked": d.is_linked(e), "stale": d.is_stale(e), "degrees": d.in_degrees(e),
-                "steps": remarks.steps, "warning": warning,
-            })
-        })
+        .map(|e| entry_json(d, e, format))
         .collect();
     let plots: Value = d
         .plots

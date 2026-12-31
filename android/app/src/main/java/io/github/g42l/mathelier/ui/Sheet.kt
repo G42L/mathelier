@@ -123,13 +123,15 @@ internal class Sheet(context: Context) {
     }
 
     /** Too long ones become smaller. */
-    fun formula(row: MathRow, size: Float = 15f, color: Color = Color(0xFF1B1F24), indent: Int = 0, dot: Color? = null, more: String? = null) {
+    fun formula(row: MathRow, size: Float = 15f, color: Color = Color(0xFF1B1F24), indent: Int = 0, dot: Color? = null, more: String? = null, mark: String? = null) {
         val block = MathLayout(measurer, density, MathColors(color, Color.Transparent, Color.Transparent)).layout(row, size * FINE)
         val beside = more?.let { measurer.measure(it, TextStyle(color = color, fontSize = 11.5.sp)) }
+        val sign = mark?.let { measurer.measure(it, TextStyle(color = color, fontSize = (size * 0.9f).sp)) }
         val gap = if (beside == null) 0f else 10 * FINE
         val start = left + indent * FINE
         val factor = min(1f, (room - indent * FINE) / (block.width + gap + (beside?.size?.width ?: 0)))
         pieces += Piece(block.height * factor) { top ->
+            sign?.let { drawText(it, topLeft = Offset(left, top + block.ascent * factor - it.firstBaseline)) }
             dot?.let { drawCircle(it, 4 * FINE, Offset(left + 4 * FINE, top + block.height * factor / 2)) }
             scale(factor, factor, pivot = Offset(start, top)) {
                 block.draw(this, start, top + block.ascent)

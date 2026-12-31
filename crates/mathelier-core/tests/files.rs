@@ -48,6 +48,9 @@ fn full() -> Session {
         json!({"op": "geometry_tool", "tool": "locus"}),
         json!({"op": "geometry_tap", "touch": touch(1.0, -2.5)}),
         json!({"op": "geometry_tap", "touch": touch(2.0, -5.0)}),
+        json!({"op": "add_note", "kind": "text", "text": "Notes", "after": null}),
+        json!({"op": "add_note", "kind": "formula", "text": "b:=a+1", "after": null}),
+        json!({"op": "add_note", "kind": "formula", "text": "b^2", "after": null}),
         json!({"op": "set_script", "name": "main", "source": "print(1)"}),
         json!({"op": "set_degrees", "degrees": true}),
     ] {
@@ -62,6 +65,7 @@ fn look(s: &mut Session) -> Vec<Value> {
     for r in [
         json!({"op": "snapshot"}),
         json!({"op": "table"}),
+        json!({"op": "notes"}),
         json!({"op": "copy"}),
         json!({"op": "geometry"}),
         json!({"op": "scripts"}),

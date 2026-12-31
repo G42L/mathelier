@@ -17,6 +17,7 @@ pub mod inference;
 mod integrate;
 mod poles;
 pub mod math;
+pub mod notes;
 pub mod parse;
 pub mod plot;
 pub mod pretty;

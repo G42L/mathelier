@@ -91,6 +91,7 @@ private val Screen.icon: ImageVector
         Screen.Geometry -> MathelierIcons.Polygon
         Screen.Data -> MathelierIcons.Table
         Screen.Python -> MathelierIcons.Code
+        Screen.Notes -> MathelierIcons.Text
     }
 
 @Composable
@@ -173,7 +174,7 @@ private fun Rail(model: AppViewModel) {
     }
 }
 
-/** Five names side by side can't grow much, but then all of them alike. */
+/** Six names side by side can't grow much, but then all of them alike. */
 @Composable
 private fun TabName(name: String) {
     val density = LocalDensity.current
@@ -192,7 +193,7 @@ private fun Tabs(model: AppViewModel) {
                     onClick = { model.openScreen(tab) },
                     modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = tab.label },
                 ) {
-                    // Five names side by side only fit in small print.
+                    // Six names side by side only fit in small print.
                     Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SmallIcon(tab.icon, null)
                         TabName(tab.label)
@@ -212,5 +213,6 @@ private fun CurrentScreen(model: AppViewModel) {
         Screen.Geometry -> GeometryScreen(model)
         Screen.Data -> DataScreen(model)
         Screen.Python -> PythonScreen(model)
+        Screen.Notes -> NotesScreen(model)
     }
 }

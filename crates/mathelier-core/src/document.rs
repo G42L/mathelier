@@ -5,6 +5,7 @@ use crate::analysis::{self, Feature};
 use crate::curves::{self, classify, Kind, Near, Path, Relation, PARAMETER};
 use crate::eval::{compile, compile2, about_angles, change_unit, constant, is_reserved, Function2, CompileError, Curve, Definition, Definitions, Function};
 use crate::geometry::Geometry;
+use crate::notes::{self, Note};
 use crate::parse::{names, parse};
 use crate::plot::{sample, View};
 use crate::sequence::{Rule, Sequence};
@@ -47,6 +48,8 @@ pub enum Outcome {
     /// parameters.
     Defined { call: Option<String> },
     Error { message: String },
+    /// Not calculated yet. Only in notes.
+    Pending,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -263,6 +266,8 @@ pub struct Document {
     pub geometry: Geometry,
     #[serde(default)]
     pub scripts: Vec<Script>,
+    #[serde(default)]
+    pub notes: Vec<Note>,
     /// The table's results; follows the sheet and the definitions.
     #[serde(skip)]
     pub values: Values,
@@ -282,7 +287,7 @@ pub enum PlotState {
     Error(String),
 }
 
-enum Statement<'a> {
+pub(crate) enum Statement<'a> {
     Define { name: &'a str, params: Option<Vec<&'a str>>, body: &'a str },
     Calculate(&'a str),
 }
@@ -303,6 +308,7 @@ impl Default for Document {
             view3: View3::default(),
             geometry: Geometry::default(),
             scripts: Vec::new(),
+            notes: Vec::new(),
             values: Values::new(),
         }
     }
@@ -314,7 +320,7 @@ fn is_name(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-fn parse_statement(input: &str) -> Result<Statement<'_>, String> {
+pub(crate) fn parse_statement(input: &str) -> Result<Statement<'_>, String> {
     let text = validate(input).map_err(|e| message(&e))?;
     let Some((left, body)) = text.split_once(":=") else {
         return Ok(Statement::Calculate(text));
@@ -424,6 +430,22 @@ impl Entry {
     pub fn setup(&self) -> &[String] {
         &self.setup
     }
+
+    pub(crate) fn pending(id: u64, input: String) -> Self {
+        Self { id, input, outcome: Outcome::Pending, live: false, setup: Vec::new() }
+    }
+
+    /// It can't be calculated for now.
+    pub(crate) fn refuse(&mut self, message: String) {
+        self.outcome = Outcome::Error { message };
+        // Unlike any real one, so that it is calculated again once possible.
+        self.setup = vec![String::new()];
+    }
+
+    pub(crate) fn settle(&mut self, setup: Vec<String>, outcome: Outcome) {
+        self.setup = setup;
+        self.outcome = outcome;
+    }
 }
 
 /// Giac's `infinity` has no sign, which few limits can be calculated with.
@@ -486,6 +508,8 @@ impl Document {
         self.scripts.retain(|s| check_script_name(&s.name).is_ok() && s.source.len() <= MAX_SCRIPT);
         self.scripts.truncate(MAX_SCRIPTS);
         let known = self.history.iter().map(|e| e.id).chain(self.plots.iter().map(|p| p.id));
+        notes::repair(&mut self.notes);
+        let known = known.chain(notes::ids(&self.notes));
         let last = known.chain(self.scatters.iter().map(|s| s.id)).max().unwrap_or(0);
         self.next_id = self.next_id.max(last.saturating_add(1)).min(u64::MAX / 2);
     }
@@ -510,13 +534,13 @@ impl Document {
         serde_json::to_string(self).expect("always serializes")
     }
 
-    fn id(&mut self) -> u64 {
+    pub(crate) fn id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id - 1
     }
 
     /// Definitions that `text` depends on, directly or not, sorted by name.
-    fn dependencies(&self, text: &str) -> BTreeSet<&str> {
+    pub(crate) fn dependencies(&self, text: &str) -> BTreeSet<&str> {
         let mut found = BTreeSet::new();
         let mut queue = names(text);
         while let Some(name) = queue.pop() {
@@ -756,18 +780,21 @@ impl Document {
     pub fn commit(&mut self, input: &str, result: Result<Evaluation, CasError>) -> u64 {
         let input = input.trim().to_string();
         let setup = self.prepare(&input).map(|r| r.setup).unwrap_or_default();
-        let outcome = match settle(&input, &setup, result) {
-            Err(e) => Outcome::Error { message: message(&e) },
-            Ok(value) => self
-                .apply(&input, value)
-                .unwrap_or_else(|message| Outcome::Error { message }),
-        };
+        let outcome = self.outcome(&input, &setup, result);
         let id = self.id();
         self.history.push(Entry { id, input, outcome, live: false, setup });
         if self.history.len() > MAX_HISTORY {
             self.history.remove(0);
         }
         id
+    }
+
+    /// What a line leads to, after applying its definition.
+    pub(crate) fn outcome(&mut self, input: &str, setup: &[String], result: Result<Evaluation, CasError>) -> Outcome {
+        settle(input, setup, result)
+            .map_err(|e| message(&e))
+            .and_then(|value| self.apply(input, value))
+            .unwrap_or_else(|message| Outcome::Error { message })
     }
 
     /// Records a line that never reached the CAS.
@@ -873,7 +900,7 @@ impl Document {
     }
 
     pub fn steps_of(&self, id: u64) -> Result<(&Entry, Worked), String> {
-        let entry = self.history.iter().find(|e| e.id == id).ok_or("no such entry")?;
+        let entry = self.find_entry(id)?;
         let worked = self.steps(entry).ok_or_else(|| tr!("There are no steps for this"))?;
         Ok((entry, worked))
     }
@@ -890,9 +917,7 @@ impl Document {
                 continue;
             }
             if let Err(message) = self.prepare(&self.history[i].input) {
-                self.history[i].outcome = Outcome::Error { message };
-                // Unlike any real one, so that it is calculated again once possible.
-                self.history[i].setup = vec![String::new()];
+                self.history[i].refuse(message);
             }
         }
     }
@@ -902,12 +927,17 @@ impl Document {
         entry.live && self.prepare(&entry.input).is_ok_and(|r| r.setup != entry.setup)
     }
 
+    /// In the history or in the notes.
+    fn find_entry(&self, id: u64) -> Result<&Entry, String> {
+        self.history.iter().find(|e| e.id == id).or_else(|| self.noted(id)).ok_or("no such entry".into())
+    }
+
     fn entry(&mut self, id: u64) -> Result<&mut Entry, String> {
         self.history.iter_mut().find(|e| e.id == id).ok_or("no such entry".into())
     }
 
     pub fn prepare_entry(&self, id: u64) -> Result<CasRequest, String> {
-        let entry = self.history.iter().find(|e| e.id == id).ok_or("no such entry")?;
+        let entry = self.find_entry(id)?;
         self.prepare(&entry.input)
     }
 
@@ -919,6 +949,10 @@ impl Document {
         setup: Vec<String>,
         result: Result<Evaluation, CasError>,
     ) -> Result<(), String> {
+        if self.noted(id).is_some() {
+            self.update_noted(id, setup, result);
+            return Ok(());
+        }
         let input = self.entry(id)?.input.clone();
         let outcome = match settle(&input, &setup, result).map_err(|e| message(&e)).and_then(|v| self.with_units(&input, v)) {
             Ok(v) => Outcome::Value { exact: v.exact, approx: v.approx },

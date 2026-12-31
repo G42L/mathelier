@@ -40,13 +40,21 @@ import io.github.g42l.mathelier.math.MathField
 
 /** Where expressions are entered: a formula with the keypad, or plain text. */
 @Composable
-fun InputBar(model: AppViewModel, field: Field, label: String, action: String, icon: ImageVector) {
+fun InputBar(
+    model: AppViewModel,
+    field: Field,
+    label: String,
+    action: String,
+    icon: ImageVector,
+    leading: @Composable () -> Unit = {},
+) {
     Column {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            leading()
             if (model.textMode) {
                 PlainField(model, field, label, Modifier.weight(1f))
             } else {

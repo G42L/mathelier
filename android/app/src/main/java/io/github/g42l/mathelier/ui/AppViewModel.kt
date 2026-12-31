@@ -86,7 +86,8 @@ enum class Screen(private val english: String) {
     Graphs(word("Graphs")),
     Geometry(word("Geometry")),
     Data(word("Data")),
-    Python(word("Python"));
+    Python(word("Python")),
+    Notes(word("Notes"));
 
     val label get() = tr(english)
 }
@@ -212,6 +213,16 @@ class AppViewModel @JvmOverloads constructor(
     var surfacePoint by mutableStateOf<SurfacePoint?>(null)
         private set
 
+    // Notes
+    var notes by mutableStateOf(core.notes())
+        private set
+    /** The note that is being changed. */
+    var selectedNote by mutableStateOf<Long?>(null)
+        private set
+    /** Where the next formula goes, if not to the end. */
+    var insertBelow by mutableStateOf<Long?>(null)
+        private set
+
     var geometry by mutableStateOf(core.geometry())
         private set
     var geometryTool by mutableStateOf(GeometryTool.Move)
@@ -306,6 +317,7 @@ class AppViewModel @JvmOverloads constructor(
         return when (tab) {
             Screen.Calculator -> typing && key(Field.Calculator, event)
             Screen.Graphs -> typing && key(if (solid) Field.Surface else Field.Graph, event)
+            Screen.Notes -> typing && !isWriting && key(Field.Notes, event)
             else -> false
         }
     }
@@ -346,7 +358,7 @@ class AppViewModel @JvmOverloads constructor(
         is EditorText.Complete -> result.text
         is EditorText.Missing -> {
             editors[field] = result.editor
-            if (field == Field.Calculator) inputError = result.message else graphError = result.message
+            if (field == Field.Calculator || field == Field.Notes) inputError = result.message else graphError = result.message
             null
         }
     }
@@ -381,8 +393,9 @@ class AppViewModel @JvmOverloads constructor(
             Field.Calculator -> submit(text)
             Field.Graph -> if (!addPlot(curveText(text) ?: return, replaced = edited?.id)) return
             Field.Surface -> if (!addPlot(text, surface = true, replaced = edited?.id)) return
+            Field.Notes -> if (!enterNote(text)) return
         }
-        if (field != Field.Calculator) editedPlot = null
+        if (field == Field.Graph || field == Field.Surface) editedPlot = null
         fill(field, "")
     }
 
@@ -567,7 +580,7 @@ class AppViewModel @JvmOverloads constructor(
                 when (val outcome = document.history.last().outcome) {
                     is Outcome.Defined -> outcome.call?.let { addPlot(it, isSurface(it), replaced) }
                     is Outcome.Error -> graphError = outcome.message
-                    is Outcome.Value -> Unit
+                    is Outcome.Value, Outcome.Pending -> Unit
                 }
             } finally {
                 running = false
@@ -720,7 +733,10 @@ class AppViewModel @JvmOverloads constructor(
     fun openScreen(target: Screen) {
         if (tab == Screen.Data && target != Screen.Data) storeCell()
         if (tab == Screen.Geometry && target != Screen.Geometry) followGeometry()
+        if (tab == Screen.Notes && target != Screen.Notes) leaveNote()
         tab = target
+        // Results that nobody saw may have waited.
+        if (tab == Screen.Notes) settle()
         keypadOpen = target == Screen.Calculator
         keypadPage = KeypadPage.Numbers
     }
@@ -779,6 +795,107 @@ class AppViewModel @JvmOverloads constructor(
     fun solveExactly(expr: String) {
         openScreen(Screen.Calculator)
         submit("solve($expr=0,x)")
+    }
+
+    // Notes
+
+    private fun note(id: Long?) = notes.items.find { it.id == id }
+
+    /** With the phone's keyboard rather than with the keypad. */
+    val isWriting: Boolean get() = note(selectedNote)?.let { it.formula == null } == true
+
+    private fun notesChanged() {
+        notes = core.notes()
+        settle()
+        saveSoon()
+    }
+
+    fun selectNote(id: Long) {
+        if (id == selectedNote) return
+        leaveNote()
+        selectedNote = id
+        val formula = note(id)?.formula
+        keypadOpen = formula != null
+        if (formula != null) fill(Field.Notes, formula.entry.input)
+    }
+
+    /** Nothing is being changed any more. */
+    fun leaveNote() {
+        inputError = null
+        if (note(selectedNote)?.formula != null) fill(Field.Notes, "")
+        selectedNote = null
+        insertBelow = null
+        core.noteTyped()
+        notesChanged()
+    }
+
+    fun addText(below: Long? = null) {
+        leaveNote()
+        try {
+            selectedNote = core.addNote(formula = false, "", below?.takeIf { note(it) != null })
+            keypadOpen = false
+        } catch (e: CoreException) {
+            inputError = e.message
+        }
+        notesChanged()
+    }
+
+    /** The next formula that is entered goes below this note. */
+    fun addFormula(below: Long) {
+        leaveNote()
+        insertBelow = below.takeIf { note(it) != null }
+        keypadOpen = true
+    }
+
+    private fun enterNote(formula: String): Boolean {
+        val changed = selectedNote
+        try {
+            if (changed != null) core.setNote(changed, formula)
+            else {
+                val new = core.addNote(formula = true, formula, insertBelow)
+                if (insertBelow != null) insertBelow = new
+            }
+        } catch (e: CoreException) {
+            inputError = e.message
+            return false
+        }
+        selectedNote = null
+        notesChanged()
+        return true
+    }
+
+    fun writeNote(id: Long, text: String) {
+        core.setNote(id, text)
+        notesChanged()
+    }
+
+    fun makeTitle(id: Long, title: Boolean) {
+        core.setNoteTitle(id, title)
+        notesChanged()
+    }
+
+    fun moveNote(id: Long, up: Boolean) {
+        core.moveNote(id, up)
+        notesChanged()
+    }
+
+    fun deleteNote(id: Long) {
+        leaveNote()
+        // An empty text is gone by now.
+        if (note(id) != null) core.deleteNote(id)
+        notesChanged()
+    }
+
+    fun undoNotes() {
+        leaveNote()
+        core.undoNotes()
+        notesChanged()
+    }
+
+    fun redoNotes() {
+        leaveNote()
+        core.redoNotes()
+        notesChanged()
     }
 
     // Geometry
@@ -1201,6 +1318,12 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     private fun changed() {
+        refresh()
+        settle()
+        saveSoon()
+    }
+
+    private fun refresh() {
         val wasWide = document.wide
         document = core.snapshot()
         // Without this, a sine in degrees looks like a flat line. Leaves a view
@@ -1216,9 +1339,13 @@ class AppViewModel @JvmOverloads constructor(
         surfacePoint?.let { p ->
             if (document.plots.none { it.id == p.plot && it.visible }) surfacePoint = null
         }
-        settle()
-        saveSoon()
+        if (notes.items.isNotEmpty()) notes = core.notes()
     }
+
+    /** Definitions in notes count everywhere, results only where they are seen. */
+    private fun staleNote(definition: Boolean): Entry? =
+        if (!definition && tab != Screen.Notes) null
+        else notes.items.firstNotNullOfOrNull { n -> n.formula?.takeIf { it.definition == definition && it.entry.stale }?.entry }
 
     private fun viewChanged() {
         refreshFeatures()
@@ -1248,7 +1375,8 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 while (true) {
                     val opened = generation
-                    val entry = document.history.firstOrNull { it.stale }
+                    val definition = staleNote(definition = true)
+                    val entry = definition ?: document.history.firstOrNull { it.stale }
                     val plot = document.plots.firstOrNull { it.needsCas && it.visible }
                     when {
                         entry != null -> {
@@ -1263,8 +1391,18 @@ class AppViewModel @JvmOverloads constructor(
                             if (opened != generation) continue
                             core.reducePlot(plot.id, request.setup, result)
                         }
-                        else -> break
+                        else -> {
+                            val note = staleNote(definition = false) ?: break
+                            val request = core.prepareEntry(note.id)
+                            val result = cas.evaluate(request.setup, request.input)
+                            if (opened != generation) continue
+                            core.updateEntry(note.id, request.setup, result)
+                            notes = core.notes()
+                            saveSoon()
+                            continue
+                        }
                     }
+                    if (definition != null) refresh()
                     document = core.snapshot()
                     refreshFeatures()
                     saveSoon()
@@ -1272,10 +1410,11 @@ class AppViewModel @JvmOverloads constructor(
             } catch (_: CoreException) {
                 // The entry or graph was deleted while it was being calculated.
                 document = core.snapshot()
+                notes = core.notes()
             } finally {
                 settling = false
             }
-            if (document.history.any { it.stale }) settle()
+            if (document.history.any { it.stale } || staleNote(true) != null || staleNote(false) != null) settle()
         }
     }
 
@@ -1337,6 +1476,7 @@ class AppViewModel @JvmOverloads constructor(
         view = core.view()
         view3 = core.view3()
         geometry = core.geometry()
+        notes = core.notes()
     }
 
     // Settings and files
@@ -1379,6 +1519,7 @@ class AppViewModel @JvmOverloads constructor(
         core.setFormat(decimals, notation)
         steps = null
         document = core.snapshot()
+        notes = core.notes()
     }
 
     fun changeDecimalFirst(new: Boolean) {
@@ -1561,6 +1702,8 @@ class AppViewModel @JvmOverloads constructor(
         showFinance = false
         steps = null
         surfacePoint = null
+        selectedNote = null
+        insertBelow = null
         selected = At(0, 0)
         for (field in Field.entries) core.edit(field, Edit.Clear)
         editors.clear()

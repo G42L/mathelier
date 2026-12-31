@@ -54,6 +54,8 @@ sealed interface Outcome {
     data class Value(val exact: String, val approx: String?) : Outcome
     data class Defined(val call: String?) : Outcome
     data class Error(val message: String) : Outcome
+    /** Not calculated yet. Only in notes. */
+    data object Pending : Outcome
 }
 
 data class Shown(val exact: String, val approx: String?)
@@ -254,6 +256,32 @@ class Core {
         )
     }
 
+    // Notes
+
+    fun notes(): Notes {
+        val o = call("notes") as JSONObject
+        val items = o.getJSONArray("notes").objects().map { n ->
+            val formula = n.optJSONObject("entry")?.let {
+                NoteFormula(entry(it), n.getBoolean("plain"), n.getBoolean("equal"), n.getBoolean("definition"), n.text("changed"))
+            }
+            Note(n.getLong("id"), n.optString("text"), n.optBoolean("title"), formula)
+        }
+        return Notes(items, o.getBoolean("can_undo"), o.getBoolean("can_redo"))
+    }
+
+    /** Below [after], or at the end. */
+    @Throws(CoreException::class)
+    fun addNote(formula: Boolean, text: String, after: Long?): Long =
+        (call("add_note", "kind" to if (formula) "formula" else "text", "text" to text, "after" to (after ?: JSONObject.NULL)) as Number).toLong()
+    fun setNote(id: Long, text: String) = run { call("set_note", "id" to id, "text" to text) }
+    fun setNoteTitle(id: Long, title: Boolean) = run { call("set_note_title", "id" to id, "title" to title) }
+    fun moveNote(id: Long, up: Boolean) = run { call("move_note", "id" to id, "up" to up) }
+    fun deleteNote(id: Long) = run { call("delete_note", "id" to id) }
+    /** Nobody types in a note any more. If it is empty, it goes away. */
+    fun noteTyped() = run { call("note_typed") }
+    fun undoNotes() = run { call("notes_undo") }
+    fun redoNotes() = run { call("notes_redo") }
+
     fun setLive(id: Long, live: Boolean) = run { call("set_live", "id" to id, "live" to live) }
     fun clearHistory() = run { call("clear_history") }
 
@@ -453,6 +481,7 @@ class Core {
             outcome = when (outcome.getString("type")) {
                 "value" -> Outcome.Value(outcome.getString("exact"), outcome.text("approx"))
                 "defined" -> Outcome.Defined(outcome.text("call"))
+                "pending" -> Outcome.Pending
                 else -> Outcome.Error(outcome.getString("message"))
             },
             shown = o.optJSONObject("shown")?.let { Shown(it.getString("exact"), it.text("approx")) },

@@ -243,6 +243,7 @@ private fun HistoryItem(entry: Entry, newest: Boolean, model: AppViewModel) {
                     }
                     is Outcome.Defined -> Text(tr("Defined"))
                     is Outcome.Error -> Text(outcome.message, color = MaterialTheme.colorScheme.error)
+                    Outcome.Pending -> Unit
                 }
             }
         }
