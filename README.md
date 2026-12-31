@@ -90,6 +90,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/documents.png" width="250" alt="A list of documents to open, rename, copy and delete"></td>
   </tr>
   <tr>
+    <th>Complex numbers</th>
+    <th>Trigonometric equations</th>
+    <th>Determinants</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/complex.png" width="250" alt="Complex solutions and a number in polar form"></td>
+    <td align="center"><img src="docs/images/steps-sine.png" width="250" alt="All solutions of an equation with a sine, step by step"></td>
+    <td align="center"><img src="docs/images/steps-determinant.png" width="250" alt="A determinant expanded along a row"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>
