@@ -239,7 +239,9 @@ class DeviceTest {
         tapPlane(model, label)
         compose.onNode(hasSetTextAction()).performTextReplacement("side")
         compose.onNodeWithText("Done").performClick()
-        assertTrue(onMain { model.document.definitions.any { it.text == "side:=4" } })
+        val side = onMain { model.document.definitions.map { it.text } }.single()
+        // As near as a finger gets.
+        assertEquals(side, 4.0, side.removePrefix("side:=").toDouble(), 0.1)
 
         // Back to the first one, which has nothing of this.
         onMain { model.openDocument(model.documents.first { it.name == first }.id) }
