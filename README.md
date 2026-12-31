@@ -12,7 +12,7 @@ Symbolic answers come from
 [Giac](https://xcas.univ-grenoble-alpes.fr/en.html); documents, graphs and
 analysis are written in Rust.
 
-![Typing a formula, 3D graphs and Python](docs/images/overview.png)
+![Notes with formulas, 3D graphs and Python](docs/images/overview.png)
 
 These are real screens, drawn by the app's own tests.
 
