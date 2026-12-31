@@ -58,6 +58,7 @@ pub fn inequality(input: &str, setup: &[String]) -> Option<Worked> {
         left: polys.0,
         right: polys.1,
         relation,
+        complex: false,
         scale: ONE,
         steps: Vec::new(),
         checks: Vec::new(),

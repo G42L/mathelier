@@ -11,7 +11,7 @@ use crate::pretty::pretty;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::steps::Worked;
 use crate::stats::{box_plot, histogram, summary, Model};
-use crate::document::{CasRequest, FitSource, format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::document::{CasRequest, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::curves::Kind;
 use crate::plot::View;
 use crate::sequence::Rule;
@@ -52,6 +52,7 @@ enum Request {
     ClearHistory,
     SetVariable { name: String, value: f64 },
     SetDegrees { degrees: bool },
+    SetNumbers { numbers: Numbers },
     DeleteDefinition { name: String },
     AddPlot { expr: String, #[serde(default)] surface: bool },
     SetView3 { view: View3 },
@@ -538,6 +539,10 @@ impl Session {
                 all
             }
             Request::Save => json!(d.save()),
+            Request::SetNumbers { numbers } => {
+                d.numbers = numbers;
+                done
+            }
             Request::SetDegrees { degrees } => {
                 d.set_degrees(degrees);
                 done
@@ -758,7 +763,7 @@ fn snapshot(d: &Document) -> Value {
         })
         .collect();
     json!({
-        "scatters": scatters, "degrees": d.degrees(), "wide": d.has_wide_curves(),
+        "scatters": scatters, "degrees": d.degrees(), "numbers": d.numbers, "wide": d.has_wide_curves(),
         "history": history, "plots": plots, "definitions": definitions,
         "sliders": sliders(false), "sliders3": sliders(true), "view": d.view, "view3": d.view3,
     })

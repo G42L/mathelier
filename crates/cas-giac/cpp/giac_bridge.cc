@@ -1,5 +1,6 @@
 #include "giac_bridge.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -158,6 +159,54 @@ giac::gen convert(const giac::gen &g, bool in, const giac::context *ctx) {
   return product(in ? giac::inv(degree(), ctx) : degree(), same);
 }
 
+// Complex numbers. Giac shows them as it found them, such as (i*√3-1)/2.
+
+giac::gen complex_form(const giac::gen &g, bool polar, bool exact, const giac::context *ctx) {
+  using namespace giac;
+  if (g.type == _VECT) {
+    vecteur v;
+    for (const gen &item : *g._VECTptr) v.push_back(complex_form(item, polar, exact, ctx));
+    return gen(v, g.subtype);
+  }
+  if (g.is_symb_of_sommet(at_equal)) return symbolic(at_equal, complex_form(g._SYMBptr->feuille, polar, exact, ctx));
+  if (!has_i(g)) return g;
+  gen number = evalf_double(g, 1, ctx);
+  if (number.type != _CPLX || !lidnt(number).empty()) return g;
+  gen from = exact ? g : number;
+  double a = evalf_double(re(number, ctx), 1, ctx)._DOUBLE_val, b = evalf_double(im(number, ctx), 1, ctx)._DOUBLE_val;
+  if (a != a || b != b) return g;
+  if (!exact) {
+    // What rounding left behind.
+    if (std::fabs(b) <= 1e-13 * std::fabs(a)) return a;
+    if (std::fabs(a) <= 1e-13 * std::fabs(b)) from = number = gen(0.0, b);
+  }
+  auto tidy = [&](const gen &part) { return exact ? _simplify(part, ctx) : part; };
+  auto same = [&](const gen &part, double value) {
+    gen d = evalf_double(part, 1, ctx);
+    return !has_i(part) && d.type == _DOUBLE_ && std::fabs(d._DOUBLE_val - value) <= 1e-9 * (1 + std::fabs(value));
+  };
+  // Longer than this, it explains nothing.
+  auto readable = [&](const gen &part) { return part.print(ctx).size() <= g.print(ctx).size() + 24; };
+  if (polar) {
+    gen r = tidy(abs(from, ctx)), t = tidy(arg(from, ctx));
+    if (!same(r, std::hypot(a, b)) || !same(t, std::atan2(b, a)) || !readable(r) || !readable(t)) return g;
+    // atan(2)-pi has no sign to take out.
+    bool back = std::atan2(b, a) < 0 && !t.is_symb_of_sommet(at_plus);
+    gen angle = symbolic(at_prod, makesequence(back ? (exact ? tidy(-t) : -t) : t, cst_i));
+    gen turn = symbolic(at_exp, back ? symbolic(at_neg, angle) : angle);
+    return std::fabs(std::hypot(a, b) - 1) < 1e-13 ? turn : symbolic(at_prod, makesequence(r, turn));
+  }
+  gen x = exact ? tidy(re(from, ctx)) : gen(a), y = exact ? tidy(im(from, ctx)) : gen(b);
+  if (!same(x, a) || !same(y, b) || !readable(x) || !readable(y)) return g;
+  if (is_zero(y, ctx)) return x;
+  bool minus = b < 0;
+  gen size = minus ? (exact ? tidy(-y) : gen(-b)) : y;
+  bool one = std::fabs(std::fabs(b) - 1) < 1e-13;
+  gen part = one ? (minus ? -cst_i : cst_i) : symbolic(at_prod, makesequence(size, cst_i));
+  if (minus && !one) part = symbolic(at_neg, part);
+  return is_zero(x, ctx) ? part : symbolic(at_plus, makesequence(x, part));
+}
+
 }  // namespace
 
 extern "C" gb_result gb_eval(const char *const *setup, int count,
@@ -168,11 +217,15 @@ extern "C" gb_result gb_eval(const char *const *setup, int count,
   giac::logptr(&silent(), ctx);
   giac::os_shell = false;  // no shell commands from expressions
   start_clock(limit);
-  bool degrees = false;
+  bool degrees = false, polar = false;
   try {
     for (int i = 0; i < count; ++i) {
       if (std::strcmp(setup[i], GB_DEGREES) == 0) {
         degrees = true;
+        continue;
+      }
+      if (std::strcmp(setup[i], GB_POLAR) == 0) {
+        polar = true;
         continue;
       }
       giac::gen definition(std::string(setup[i]), ctx);
@@ -205,6 +258,12 @@ extern "C" gb_result gb_eval(const char *const *setup, int count,
         giac::gen tidy = giac::_simplify(value, ctx);
         bool usable = !giac::interrupted && !giac::ctrl_c && !giac::is_undef(tidy);
         if (usable && tidy.print(ctx).size() <= value.print(ctx).size()) value = tidy;
+      }
+      // Factors stay as they are, but the numbers of a list are numbers.
+      if (numeric && giac::has_i(decimal) && !giac::interrupted && !giac::ctrl_c) {
+        giac::gen exact = complex_form(value, polar, true, ctx);
+        if (!giac::interrupted && !giac::ctrl_c) value = exact;
+        decimal = complex_form(decimal, polar, false, ctx);
       }
     } catch (...) {
       // The exact result is still valid.

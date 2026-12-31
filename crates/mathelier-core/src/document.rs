@@ -16,7 +16,7 @@ use crate::area::{self, doubt, settle};
 use crate::poles::pole;
 use crate::steps::{work_out, Worked};
 use crate::surface::{Rgb, Scene, View3};
-use cas_core::{validate, CasError, Evaluation, DEGREES};
+use cas_core::{validate, CasError, Evaluation, COMPLEX, DEGREES, POLAR};
 use crate::units;
 use crate::words::word;
 use serde::{Deserialize, Serialize};
@@ -194,6 +194,51 @@ pub(crate) fn split_items(text: &str) -> Vec<&str> {
     items
 }
 
+/// With which numbers equations are solved, and how complex ones look.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Numbers {
+    #[default]
+    Real,
+    /// As `a+b*i`.
+    Complex,
+    /// As `r*e^(i*t)`.
+    Polar,
+}
+
+impl Numbers {
+    fn line(self) -> Option<&'static str> {
+        match self {
+            Numbers::Real => None,
+            Numbers::Complex => Some(COMPLEX),
+            Numbers::Polar => Some(POLAR),
+        }
+    }
+}
+
+/// Finds complex solutions and factors, too. What needs an order or is only
+/// known for real numbers stays as it is.
+fn with_complex(text: &str) -> String {
+    const REAL_ONLY: &[&str] = &["abs", "sign", "floor", "ceil", "round", "min", "max", "piecewise", "when", "surd"];
+    const COMPLEX_TOO: &[(&str, &str)] = &[("solve(", "csolve("), ("factor(", "cfactor("), ("partfrac(", "cpartfrac(")];
+    if text.contains(['<', '>']) || names(text).iter().any(|n| REAL_ONLY.contains(&n.as_str())) {
+        return text.into();
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let inside = out.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if let Some((real, complex)) = COMPLEX_TOO.iter().find(|(real, _)| !inside && rest.starts_with(real)) {
+            out += complex;
+            rest = &rest[real.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     version: u32,
@@ -202,6 +247,8 @@ pub struct Document {
     /// Copy of `definitions.degrees` for the file; see `set_degrees`.
     #[serde(default)]
     degrees: bool,
+    #[serde(default)]
+    pub numbers: Numbers,
     pub history: Vec<Entry>,
     pub plots: Vec<Plot>,
     pub view: View,
@@ -247,6 +294,7 @@ impl Default for Document {
             next_id: 1,
             definitions: Definitions::new(),
             degrees: false,
+            numbers: Numbers::Real,
             history: Vec::new(),
             plots: Vec::new(),
             view: DEFAULT_VIEW,
@@ -676,7 +724,13 @@ impl Document {
 
     /// The CAS request for a line typed in the calculator.
     pub fn prepare(&self, input: &str) -> Result<CasRequest, String> {
-        let request = self.request(input)?;
+        let mut request = self.request(input)?;
+        // The definition of a function has no result yet.
+        let function = matches!(parse_statement(input), Ok(Statement::Define { params: Some(_), .. }));
+        if let Some(line) = self.numbers.line().filter(|_| !function) {
+            request.setup.insert(usize::from(request.setup.first().is_some_and(|s| s == DEGREES)), line.into());
+            request.input = with_complex(&request.input);
+        }
         Ok(CasRequest { input: signed_infinity(&request.input), ..request })
     }
 
@@ -791,7 +845,7 @@ impl Document {
             let f = compile(text, &Definitions::new()).ok()?;
             Some(f.value(0.0)).filter(|v| v.is_finite() && *v == f.value(1.5))
         };
-        let solved = entry.input.trim_start().starts_with("solve(");
+        let solved = ["solve(", "csolve("].iter().any(|s| entry.input.trim_start().starts_with(s));
         (!solved || worked.agrees(exact, value)).then_some(worked)
     }
 

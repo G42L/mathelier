@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.g42l.mathelier.core.Entry
 import io.github.g42l.mathelier.core.Field
+import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.math.MathText
@@ -160,6 +161,16 @@ private fun Definitions(model: AppViewModel) {
                 modifier = Modifier.semantics {
                     contentDescription = if (degrees) tr("Angles in degrees") else tr("Angles in radians")
                 },
+            )
+        }
+        // So does what x²=−1 has for an answer.
+        item {
+            val numbers = model.document.numbers
+            FilterChip(
+                selected = numbers != Numbers.Real,
+                onClick = { model.changeNumbers(numbers.next) },
+                label = { Text(numbers.label) },
+                modifier = Modifier.semantics { contentDescription = numbers.spoken },
             )
         }
         items(model.document.definitions, key = { it.name }) { definition ->

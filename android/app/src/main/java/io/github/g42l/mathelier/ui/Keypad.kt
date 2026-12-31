@@ -45,7 +45,7 @@ import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.math.MathText
 
-enum class KeypadPage(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km"), Matrices("[ ]") }
+enum class KeypadPage(val label: String) { Numbers("123"), Functions("f(x)"), Letters("abc"), Units("km"), Matrices("[ ]"), Complex("i") }
 
 /** How high keys are, which depends on the space. */
 val LocalKeyHeight = compositionLocalOf { 46.dp }
@@ -151,6 +151,25 @@ private val MatrixKeys = listOf(
     listOf(char("A"), char("B"), char("C"), Key("×", word("Times"), Edit.type("·")), Key(":=", word("Define"), Edit.type("≔"))),
 )
 
+private val ComplexKeys = listOf(
+    listOf(
+        Key("i", word("Imaginary unit"), Edit.type("ⅈ")), call("re"), call("im"), call("conj"), call("arg"),
+        template("abs", word("Absolute value"), MathBox("abs", listOf(Gap))),
+    ),
+    listOf(
+        call("csolve", ",x"), call("cfactor"),
+        template("turn", word("e to the power of i times an angle"), "ℯ", MathBox("sup", listOf(MathRow.of("ⅈθ")))),
+        template("frac", word("Fraction"), MathBox("frac", listOf(Gap, Gap))),
+        template("power", word("Power"), "x", MathBox("sup", listOf(Gap))),
+        template("sqrt", word("Square root"), MathBox("sqrt", listOf(Gap))),
+    ),
+    listOf(
+        template("paren", word("Brackets"), MathBox("paren", listOf(Gap))),
+        char("π", word("Pi")), char("+", word("Plus")), char("−", word("Minus")),
+        Key("×", word("Times"), Edit.type("·")), Key(":=", word("Define"), Edit.type("≔")),
+    ),
+)
+
 /** The largest matrix that the size picker offers. Buttons make it larger. */
 private const val PICKER_SIDE = 6
 
@@ -228,6 +247,9 @@ fun Keypad(
                 KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
             }
             KeypadPage.Units -> UnitKeys.forEach { keys ->
+                KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
+            }
+            KeypadPage.Complex -> ComplexKeys.forEach { keys ->
                 KeyRow { keys.forEach { KeyButton(it, plain, onEdit) } }
             }
             KeypadPage.Matrices -> {

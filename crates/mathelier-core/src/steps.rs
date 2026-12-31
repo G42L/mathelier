@@ -7,6 +7,7 @@
 //! understood or doesn't pass gets no steps at all.
 
 use crate::derive::derive;
+use cas_core::{COMPLEX, POLAR};
 use crate::document::{format_number, split_items};
 use crate::eval::{compile_with, is_reserved, Curve, Definitions};
 use crate::inequality::inequality;
@@ -288,6 +289,8 @@ pub(crate) struct Root {
     q: Rat,
     /// Without square factors; 1 if there is no root.
     pub n: i128,
+    /// `p+q√n·i`.
+    imaginary: bool,
 }
 
 /// `√r` as `q√n`.
@@ -324,11 +327,15 @@ pub(crate) fn square_root(r: Rat) -> Option<(Rat, i128)> {
 
 impl Root {
     fn rational(p: Rat) -> Root {
-        Root { p, q: ZERO, n: 1 }
+        Root { p, q: ZERO, n: 1, imaginary: false }
     }
 
     fn new(p: Rat, q: Rat, n: i128) -> Option<Root> {
-        Some(if n == 1 || q == ZERO { Root::rational(p.add(q)?) } else { Root { p, q, n } })
+        Some(if n == 1 || q == ZERO { Root::rational(p.add(q)?) } else { Root { p, q, n, imaginary: false } })
+    }
+
+    fn imaginary(p: Rat, q: Rat, n: i128) -> Root {
+        Root { p, q, n, imaginary: true }
     }
 
     pub(crate) fn value(self) -> f64 {
@@ -336,6 +343,13 @@ impl Root {
     }
 
     pub(crate) fn text(self, decimals: bool) -> String {
+        if self.imaginary {
+            let size = Root { p: ZERO, q: self.q.abs(), n: self.n, imaginary: false };
+            let size = if self.n == 1 { self.q.abs().text(decimals) } else { size.text(decimals) };
+            let first = if self.p == ZERO { String::new() } else { self.p.text(decimals) };
+            let sign = if self.q.n < 0 { "-" } else if first.is_empty() { "" } else { "+" };
+            return if size == "1" { format!("{first}{sign}i") } else { format!("{first}{sign}{size}*i") };
+        }
         if self.n == 1 {
             return self.p.text(decimals);
         }
@@ -354,7 +368,15 @@ impl Root {
 
     pub(crate) fn answer(self, x: &str, decimals: bool) -> Answer {
         let exact = self.text(decimals);
-        let approx = format_number(self.value(), 7);
+        let approx = if self.imaginary {
+            let size = self.q.value() * (self.n as f64).sqrt();
+            let first = if self.p == ZERO { String::new() } else { format_number(self.p.value(), 7) };
+            let sign = if size < 0.0 { "-" } else if first.is_empty() { "" } else { "+" };
+            let size = format_number(size.abs(), 7);
+            if size == "1" { format!("{first}{sign}i") } else { format!("{first}{sign}{size}*i") }
+        } else {
+            format_number(self.value(), 7)
+        };
         Answer { approx: (approx != exact).then_some(approx), exact: format!("{x}={exact}") }
     }
 }
@@ -577,6 +599,8 @@ pub(crate) struct Solver<'a> {
     pub right: Poly,
     /// `=`, or `<` and so on.
     pub relation: &'static str,
+    /// Whether complex solutions count.
+    pub complex: bool,
     /// The typed equation is this many times the current one.
     pub scale: Rat,
     pub steps: Vec<Step>,
@@ -706,8 +730,11 @@ impl Solver<'_> {
             .collect();
         let (l, r) = self.typed.clone();
         self.checks.push(format!("({l})-({r})-({}){product}", leading.text(false)));
-        roots.sort_by(|a, b| a.0.value().total_cmp(&b.0.value()));
-        if let Some((left, right)) = plain.filter(|_| roots.iter().all(|(r, _)| r.n == 1)) {
+        let imaginary = roots.iter().any(|(r, _)| r.imaginary);
+        if !imaginary {
+            roots.sort_by(|a, b| a.0.value().total_cmp(&b.0.value()));
+        }
+        if let Some((left, right)) = plain.filter(|_| roots.iter().all(|(r, _)| r.n == 1 && !r.imaginary)) {
             for (root, _) in &roots {
                 let (a, b) = (left.value(root.p)?, right.value(root.p)?);
                 if a != b {
@@ -725,7 +752,11 @@ impl Solver<'_> {
             equation,
             conclusion: if roots.len() == 1 { tr!("Solution") } else { tr!("Solutions") },
             answers: roots.iter().map(|(r, _)| r.answer(self.x, self.decimals)).collect(),
-            found: Found::Numbers(roots.iter().map(|(r, _)| r.value()).collect()),
+            found: if imaginary {
+                Found::Checked
+            } else {
+                Found::Numbers(roots.iter().map(|(r, _)| r.value()).collect())
+            },
             steps: self.steps,
             checks: self.checks,
         })
@@ -787,6 +818,29 @@ impl Solver<'_> {
             ),
             lines: vec![format!("{}={sum}", tr!("D")), format!("{}={}", tr!("D"), d.n)],
         });
+        if d.n < 0 && self.complex {
+            let (q, n) = square_root(d.neg())?;
+            let (under, minus_b) = (a.mul(Rat::whole(2))?, b.neg());
+            let (middle, step) = (minus_b.div(under)?, q.div(under)?.abs());
+            let filled: Vec<String> =
+                ["-", "+"].iter().map(|s| format!("({}{s}i*sqrt({}))/(2*{})", minus_b.n, -d.n, a.n)).collect();
+            let roots = [Root::imaginary(middle, step.neg(), n), Root::imaginary(middle, step, n)];
+            self.same(&format!("(i*sqrt({}))^2", -d.n), &d.n.to_string());
+            self.steps.push(Step {
+                text: tr!(
+                    "D is negative. Since i² = −1, its square roots are ±i√{0}, and there are two complex solutions: {1} = (−b ± √D) / (2a)",
+                    -d.n, self.x,
+                ),
+                lines: filled.iter().map(|f| format!("{}={f}", self.x)).collect(),
+            });
+            // For a negative `a`, the first one is the other one.
+            let ordered = if a.n < 0 { [roots[1], roots[0]] } else { roots };
+            for (f, r) in filled.iter().zip(&ordered) {
+                self.same(f, &r.text(self.decimals));
+            }
+            self.steps.push(Step { text: tr!("Simplify"), lines: self.lines_of(&ordered) });
+            return Some(Some(ordered.map(|r| (r, 1)).to_vec()));
+        }
         if d.n < 0 {
             self.steps.push(Step { text: tr!("D is negative, and a negative number has no real square root"), lines: Vec::new() });
             return Some(None);
@@ -814,6 +868,21 @@ impl Solver<'_> {
 
     /// From `x²=k`.
     pub(crate) fn square(&mut self, k: Rat) -> Option<Option<Vec<(Root, usize)>>> {
+        if k.n < 0 && self.complex {
+            let (q, n) = square_root(k.neg())?;
+            let found = [Root::imaginary(ZERO, q.neg(), n), Root::imaginary(ZERO, q, n)];
+            let under = format!("i*sqrt({})", k.neg().text(self.decimals));
+            let filled = [format!("-{under}"), under];
+            for (f, r) in filled.iter().zip(&found) {
+                self.same(f, &r.text(self.decimals));
+            }
+            self.steps.push(Step {
+                text: tr!("Take the square root. Since i² = −1, a negative number has two imaginary ones"),
+                lines: filled.iter().map(|f| format!("{}={f}", self.x)).collect(),
+            });
+            self.steps.push(Step { text: tr!("Simplify"), lines: self.lines_of(&found) });
+            return Some(Some(found.map(|r| (r, 1)).to_vec()));
+        }
         if k.n < 0 {
             self.steps.push(Step { text: tr!("The square of a real number is never negative"), lines: Vec::new() });
             return Some(None);
@@ -857,7 +926,9 @@ pub fn work_out(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
 
 /// Steps for `solve(2x+3=7,x)` or `2x+3=7`.
 fn equation(input: &str, setup: &[String]) -> Option<Worked> {
-    let inner = input.trim().strip_prefix("solve(").and_then(|t| t.strip_suffix(')'));
+    let typed = input.trim();
+    let complex = typed.starts_with("csolve(") || setup.iter().any(|s| s == COMPLEX || s == POLAR);
+    let inner = typed.strip_prefix("solve(").or(typed.strip_prefix("csolve(")).and_then(|t| t.strip_suffix(')'));
     let (equation, unknown) = match inner {
         None if input.contains('=') => (input.trim(), None),
         None => return None,
@@ -903,6 +974,7 @@ fn equation(input: &str, setup: &[String]) -> Option<Worked> {
         left: polys.0.clone(),
         right: polys.1.clone(),
         relation: "=",
+        complex,
         scale: ONE,
         steps: Vec::new(),
         checks: Vec::new(),

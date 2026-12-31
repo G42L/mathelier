@@ -126,6 +126,17 @@ data class Scatter(
     val points: List<Pair<Double, Double>>,
 )
 
+/** With which numbers equations are solved, and how complex ones look. */
+enum class Numbers(val key: String, val label: String, private val english: String) {
+    Real("real", "ℝ", word("Real numbers")),
+    Complex("complex", "a+bi", word("Complex numbers as a+bi")),
+    Polar("polar", "r·e^iθ", word("Complex numbers as r·e^(iθ)"));
+
+    val spoken get() = tr(english)
+    /** What a tap leads to. */
+    val next get() = entries[(ordinal + 1) % entries.size]
+}
+
 data class Definition(val name: String, val text: String)
 
 data class Variable(val name: String, val value: Double, val label: String)
@@ -164,6 +175,7 @@ data class Snapshot(
     val surfaceSliders: List<Variable>,
     val scatters: List<Scatter>,
     val degrees: Boolean,
+    val numbers: Numbers,
     /** Curves of angles in degrees need a wide view. */
     val wide: Boolean,
 )
@@ -193,6 +205,7 @@ class Core {
     /** Replaces everything. If the text isn't a document, nothing changes. */
     @Throws(CoreException::class)
     fun load(document: String) = run { call("load", "document" to document) }
+    fun setNumbers(numbers: Numbers) = run { call("set_numbers", "numbers" to numbers.key) }
     fun setDegrees(degrees: Boolean) = run { call("set_degrees", "degrees" to degrees) }
 
     @Throws(CoreException::class)
@@ -408,6 +421,7 @@ class Core {
                 Scatter(it.getLong("id"), it.getString("title"), it.getInt("color"), it.getBoolean("visible"), points(it))
             },
             degrees = o.getBoolean("degrees"),
+            numbers = o.getString("numbers").let { key -> Numbers.entries.first { it.key == key } },
             wide = o.getBoolean("wide"),
         )
     }

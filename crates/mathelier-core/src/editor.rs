@@ -58,6 +58,8 @@ pub enum Template {
     System,
     /// Two cases, the second for everything else.
     Piecewise,
+    /// `e^(i·▯)`
+    Turn,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -314,6 +316,12 @@ impl State {
             Template::Matrix2 => (Kind::Matrix(2), vec![e(); 4], 0),
             Template::Matrix3 => (Kind::Matrix(3), vec![e(); 9], 0),
             Template::Piecewise => (Kind::Piecewise, vec![e(); 4], 0),
+            Template::Turn => {
+                let power = Node::Box(Kind::Sup, vec![vec![Node::Char('ⅈ'), Node::Char('·')]]);
+                self.insert(vec![Node::Char('ℯ'), power]);
+                self.enter(self.pos - 1, 0, true);
+                return;
+            }
             Template::System => {
                 self.system();
                 return;
@@ -664,6 +672,7 @@ mod tests {
         check("π x", "pi*x");
         check("paren x + 1 ) paren x − 1", "(x+1)*(x-1)");
         check("x square paren x", "x^2*(x)");
+        check("2 turn π frac 3", "2*e^(i*(pi/3))");
         check("2 e 3", "2*e3");
         check("x square power 3", "x^23");
         check("3 ! square", "(3!)^2");

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.R
 import io.github.g42l.mathelier.core.Language
+import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,6 +94,10 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         Heading(tr("Angles"))
         Toggle(listOf(false, true), model.document.degrees, { if (it) tr("Degrees") else tr("Radians") }, model::changeDegrees)
         Note(tr("For the calculator, graphs and table. Variables keep their values. Python always uses radians, and geometry shows degrees."))
+
+        Heading(tr("Numbers"))
+        Toggle(Numbers.entries, model.document.numbers, { it.label }, model::changeNumbers)
+        Note(tr("With complex numbers, solve and factor also find complex answers. They are shown as a+bi or as r·e^(iθ)."))
 
         Heading(tr("Language"))
         LanguageMenu(model)

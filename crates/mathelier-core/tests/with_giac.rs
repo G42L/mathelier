@@ -874,3 +874,60 @@ fn piecewise_functions() {
     run(&mut s, "f(x):=piecewise(x<0,x^2,x)");
     assert!(is_error(&mut s, "f'(0)"), "a corner");
 }
+
+#[test]
+fn complex_numbers() {
+    let answer = |numbers: &str, input: &str| {
+        let mut s = Session::default();
+        s.call(&format!(r#"{{"op":"set_numbers","numbers":"{numbers}"}}"#));
+        exact(&mut s, input)
+    };
+    for (numbers, input, expected) in [
+        ("real", "solve(x^2+1=0,x)", "[]"),
+        ("real", "(2+3i)/(1-i)", "-1/2+5/2*i"),
+        ("real", "csolve(x^2+x+1=0,x)", "[-1/2+√3/2*i,-1/2-√3/2*i]"),
+        ("real", "3-i", "3-i"),
+        ("real", "a+i*b", "a+i*b"),
+        ("real", "factor(x^2+1)", "x^2+1"),
+        ("complex", "solve(x^2+1=0,x)", "[i,-i]"),
+        ("complex", "solve(x^2-5x+6=0,x)", "[2,3]"),
+        ("complex", "factor(x^2+1)", "(x+i)*(x-i)"),
+        // Only known for real numbers.
+        ("complex", "solve(abs(x)=2,x)", "[-2,2]"),
+        ("complex", "solve(x^2>4,x)", "[x<-2,x>2]"),
+        ("polar", "1+i", "√2*exp(pi/4*i)"),
+        ("polar", "-2i", "2*exp(-pi/2*i)"),
+        ("polar", "i", "exp(pi/2*i)"),
+        ("polar", "-3", "-3"),
+        ("polar", "[1+i,2]", "[√2*exp(pi/4*i),2]"),
+        ("polar", "1+2i", "√5*exp(atan(2)*i)"),
+    ] {
+        assert_eq!(answer(numbers, input), expected, "{input} with {numbers} numbers");
+    }
+    // The same number again, whatever it looks like and also in degrees.
+    for z in ["1+2i", "-3+4i", "1/2-i", "(1+i)^7", "sqrt(3)-i", "-5i", "e^(2i)"] {
+        for degrees in [false, true] {
+            let mut s = Session::default();
+            s.call(&format!(r#"{{"op":"set_degrees","degrees":{degrees}}}"#));
+            s.call(r#"{"op":"set_numbers","numbers":"polar"}"#);
+            let shown = exact(&mut s, z);
+            assert!(shown.contains("exp("), "{z}: {shown}");
+            let off = exact(&mut s, &format!("evalf(abs(({shown})-({z})))"));
+            assert!(off.parse::<f64>().unwrap() < 1e-9, "{z}: {shown} is {off} away");
+        }
+    }
+}
+
+#[test]
+fn complex_solutions_step_by_step() {
+    for (numbers, input) in [("complex", "solve(x^2+x+1=0,x)"), ("real", "csolve(2x^2-3x+5=0,x)"), ("polar", "4x^2+9=0")] {
+        let mut s = Session::default();
+        s.call(&format!(r#"{{"op":"set_numbers","numbers":"{numbers}"}}"#));
+        run(&mut s, input);
+        let entry = s.document.history.last().unwrap().clone();
+        let worked = s.document.steps(&entry).unwrap_or_else(|| panic!("no steps for {input}"));
+        assert_eq!(worked.answers.len(), 2);
+        let result = giac(&mathelier_core::steps::Worked::setup(entry.setup()), &worked.request()).unwrap();
+        assert!(worked.passes(&result.exact), "{input}: {} {}", worked.request(), result.exact);
+    }
+}

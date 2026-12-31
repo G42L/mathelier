@@ -51,6 +51,7 @@ import io.github.g42l.mathelier.core.Measured
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.Near
+import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.PaymentLine
 import io.github.g42l.mathelier.core.Plan
@@ -1341,6 +1342,8 @@ class AppViewModel @JvmOverloads constructor(
         accent = new
         settings.edit().putInt(ACCENT, new.toArgb()).apply()
     }
+
+    fun changeNumbers(numbers: Numbers) = change { core.setNumbers(numbers) }
 
     fun changeDegrees(degrees: Boolean) = change { core.setDegrees(degrees) }
 

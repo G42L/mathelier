@@ -14,6 +14,8 @@ typedef struct gb_result {
 
 // As the first of the setup lines: angles are in degrees.
 #define GB_DEGREES "angle_radian:=0"
+// As a line of the setup: complex numbers as r*e^(i*t) instead of a+b*i.
+#define GB_POLAR "complex_form:=2"
 
 // Not thread-safe: always call from the same thread.
 gb_result gb_eval(const char *const *setup, int count, const char *input,

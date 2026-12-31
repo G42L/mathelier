@@ -8,6 +8,11 @@ use std::time::Duration;
 /// input and the result.
 pub const DEGREES: &str = "angle_radian:=0";
 
+/// As lines of `setup`: equations are solved and polynomials factored with
+/// complex numbers, and these are shown as `a+b*i` or as `r*e^(i*t)`.
+pub const COMPLEX: &str = "complex_form:=1";
+pub const POLAR: &str = "complex_form:=2";
+
 /// Longest accepted expression, in bytes.
 pub const MAX_INPUT_BYTES: usize = 16 * 1024;
 
