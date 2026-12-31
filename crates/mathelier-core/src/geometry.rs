@@ -523,9 +523,9 @@ impl Geometry {
             _ => return None,
         };
         let mut now = v.clone();
-        let mut left = MAX_SAMPLES;
+        let left = std::cell::Cell::new(MAX_SAMPLES);
         let mut at = |s: f64| -> Option<P> {
-            left = left.saturating_sub(1);
+            left.set(left.get().saturating_sub(1));
             let p = along(path, place(s))?;
             now.insert(driver, Value::Point(p));
             for o in &chain {
@@ -561,7 +561,7 @@ impl Geometry {
                     (Some(_), Some(_)) => false,
                     _ => depth < 12,
                 };
-                if rough && a.0 != b.0 {
+                if rough && left.get() > 0 {
                     let m = (s, at(s));
                     todo.push((m, b, depth + 1));
                     todo.push((a, m, depth + 1));

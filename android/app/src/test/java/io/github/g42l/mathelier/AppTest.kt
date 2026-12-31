@@ -1682,8 +1682,11 @@ class AppTest {
         compose.waitForIdle()
         val value = { model.document.sliders.single { it.name == "a" }.value }
         val first = value()
+        compose.onNodeWithContentDescription("Play a").performScrollTo()
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Play a").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Play a").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithContentDescription("Stop a").assertExists()
         val seen = mutableListOf(first)
         repeat(12) {
             compose.mainClock.advanceTimeBy(500)
