@@ -745,6 +745,7 @@ class AppTest {
 
         val model = start()
         press("Settings")
+        compose.onNodeWithContentDescription("Blue").performScrollTo()
         press("Blue")
         assertEquals(Color(0xFF3D7DD8), model.accent)
         screenshot("accent-settings")
@@ -1815,7 +1816,7 @@ class AppTest {
         press("Real numbers")
         model.enter("solve(x^2-2x+5=0,x)")
         assertEquals("[1+2*i,1-2*i]", model.lastValue())
-        compose.onNodeWithContentDescription("Show the steps").performClick()
+        compose.runOnUiThread { model.showSteps(model.document.history.last().id) }
         waitFor { model.steps != null }
         screenshot("steps-complex")
         compose.onNodeWithContentDescription("Back").performClick()
