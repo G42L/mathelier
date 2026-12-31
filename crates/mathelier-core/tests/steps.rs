@@ -507,3 +507,73 @@ fn systems_from_the_template_have_steps() {
     assert_eq!(text, "solve([x+y=3,x-y=1],[x,y])");
     assert!(steps(&mut s, &text).is_some());
 }
+
+/// Texts and lines of the steps, once the CAS has checked them.
+fn told(s: &mut Session, input: &str) -> String {
+    let found = steps(s, input).unwrap_or_else(|| panic!("no steps for {input}"));
+    let one = |step: &Value| format!("{} | {}", step["text"].as_str().unwrap(), step["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>().join(" ; "));
+    let all: Vec<String> = found["steps"].as_array().unwrap().iter().map(one).collect();
+    let answers: Vec<&str> = found["answers"].as_array().unwrap().iter().map(|a| a["exact"].as_str().unwrap()).collect();
+    format!("{}\n{}: {}", all.join("\n"), found["conclusion"].as_str().unwrap(), answers.join(" ; "))
+}
+
+#[test]
+fn factoring_step_by_step() {
+    let mut s = Session::default();
+    for (input, part) in [
+        ("factor(x^2-5x+6)", "they are −2 and −3 | (x-2)*(x-3)"),
+        ("factor(2x^3-8x)", "Take out the common factor 2x | 2*x*(x^2-4)"),
+        ("factor(4x^2+12x+9)", "(a + b)² | (2*x+3)^2"),
+        ("factor(6x^2+x-2)", "| 6*x^2-3*x+4*x-2 ; 3*x*(2*x-1)+2*(2*x-1) ; (2*x-1)*(3*x+2)"),
+        ("factor(x^4-1)", "x² + 1 is never zero"),
+        ("factor(x^3-6x^2+11x-6)", "x³ − 6x² + 11x − 6 is zero for x = 1. So divide by x − 1"),
+    ] {
+        let text = told(&mut s, input);
+        assert!(text.contains(part), "{input}: {text}");
+    }
+    for input in ["factor(12)", "factor(x^2-2)", "factor(x*y)", "factor(x+1)", "factor(0.5x^2-2)"] {
+        assert!(steps(&mut s, input).is_none(), "{input}");
+    }
+}
+
+#[test]
+fn trigonometry_step_by_step() {
+    let mut s = Session::default();
+    for (input, answers) in [
+        ("solve(sin(x)=1/2,x)", "x=pi/6+2*pi*k ; x=5*pi/6+2*pi*k"),
+        ("solve(2cos(3x)+1=0,x)", "x=2*pi/9+2*pi/3*k ; x=-2*pi/9+2*pi/3*k"),
+        ("solve(tan(x/2)=-sqrt(3),x)", "x=-2*pi/3+2*pi*k"),
+        ("solve(cos(x-pi/3)=1,x)", "x=pi/3+2*pi*k"),
+        ("solve(sin(x)=1/3,x)", "x=asin(1/3)+2*pi*k ; x=-asin(1/3)+pi+2*pi*k"),
+        ("solve(sin(k)=0,k)", "k=2*pi*n ; k=pi+2*pi*n"),
+        ("solve(sin(x)=2,x)", "There is no real solution: "),
+    ] {
+        let text = told(&mut s, input);
+        assert!(text.ends_with(answers), "{input}: {text}");
+    }
+    call(&mut s, json!({ "op": "set_degrees", "degrees": true })).unwrap();
+    let text = told(&mut s, "solve(cos(2x)=1/2,x)");
+    assert!(text.ends_with("x=30+180*k ; x=-30+180*k"), "{text}");
+    for input in ["solve(sin(x)=x,x)", "solve(sin(x)+cos(x)=0,x)", "solve(sin(x^2)=0,x)"] {
+        assert!(steps(&mut s, input).is_none(), "{input}");
+    }
+}
+
+#[test]
+fn matrices_step_by_step() {
+    let mut s = Session::default();
+    steps(&mut s, "A:=[[2,1],[7,4]]");
+    for (input, part) in [
+        ("det(A)", "| 2*4-1*7"),
+        ("det([[1,2,3],[0,4,5],[1,0,6]])", "| 4*det([[1,3],[1,6]])-5*det([[1,2],[1,0]])"),
+        ("inv(A)", "| [[4,-1],[-7,2]]"),
+        ("rref([[1,2,5],[3,4,6]])", "R2 − 3·R1 | [[1,2,5],[0,-2,-9]]"),
+        ("rref([[0,2,1],[2,4,3],[1,1,1]])", "swap R1 and R3"),
+    ] {
+        let text = told(&mut s, input);
+        assert!(text.contains(part), "{input}: {text}");
+    }
+    for input in ["det([[x,1],[1,2]])", "rref([[1,0],[0,1]])", "inv([[1,2],[2,4]])"] {
+        assert!(steps(&mut s, input).is_none(), "{input}");
+    }
+}

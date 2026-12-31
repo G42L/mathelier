@@ -13,6 +13,9 @@ use crate::eval::{compile_with, is_reserved, Curve, Definitions};
 use crate::inequality::inequality;
 use crate::limits::limit;
 use crate::systems::system;
+use crate::factoring::factoring;
+use crate::matrices::matrix;
+use crate::trig::trigonometric;
 use crate::integrate::integrate;
 use crate::parse::{names, number_length, parse, Ast, Op};
 use serde::Serialize;
@@ -187,7 +190,7 @@ impl Poly {
         self.0.is_empty()
     }
 
-    fn is_single(&self) -> bool {
+    pub(crate) fn is_single(&self) -> bool {
         self.0.iter().filter(|c| **c != ZERO).count() == 1
     }
 
@@ -200,7 +203,7 @@ impl Poly {
         Some(Poly::new((0..n).map(|k| self.at(k).add(o.at(k))).collect::<Option<_>>()?))
     }
 
-    fn times(&self, r: Rat) -> Option<Poly> {
+    pub(crate) fn times(&self, r: Rat) -> Option<Poly> {
         Some(Poly::new(self.0.iter().map(|c| c.mul(r)).collect::<Option<_>>()?))
     }
 
@@ -224,7 +227,7 @@ impl Poly {
         Some(Poly::new(out))
     }
 
-    fn value(&self, x: Rat) -> Option<Rat> {
+    pub(crate) fn value(&self, x: Rat) -> Option<Rat> {
         self.0.iter().rev().try_fold(ZERO, |sum, c| sum.mul(x)?.add(*c))
     }
 
@@ -237,12 +240,36 @@ impl Poly {
         Poly::new(c)
     }
 
+    /// Divided by another one, if nothing is left over.
+    pub(crate) fn over(&self, o: &Poly) -> Option<Poly> {
+        let mut left = self.clone();
+        let mut out = vec![ZERO; (self.degree() + 1).checked_sub(o.degree())?];
+        while !left.is_zero() && left.degree() >= o.degree() {
+            let power = left.degree() - o.degree();
+            let factor = left.leading().div(o.leading())?;
+            let mut term = vec![ZERO; power];
+            term.push(factor);
+            left = left.sub(&o.mul(&Poly(term))?)?;
+            out[power] = factor;
+        }
+        left.is_zero().then(|| Poly::new(out))
+    }
+
+    /// For a formula, and for a sentence.
+    pub(crate) fn text(&self, x: &str) -> String {
+        self.reads(x, false, false)
+    }
+
+    pub(crate) fn inline(&self, x: &str) -> String {
+        self.reads(x, false, true)
+    }
+
     fn constant(&self) -> Poly {
         Poly::number(self.at(0))
     }
 
     /// The least number that makes all coefficients whole.
-    fn denominator(&self) -> Option<i128> {
+    pub(crate) fn denominator(&self) -> Option<i128> {
         self.0.iter().try_fold(1i128, |m, c| (m / gcd(m, c.d)).checked_mul(c.d))
     }
 
@@ -266,7 +293,10 @@ impl Poly {
             let factor = match power {
                 0 => String::new(),
                 1 => x.to_string(),
-                2 if inline => format!("{x}²"),
+                _ if inline => {
+                    let raised = |c: char| "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().nth(c as usize - '0' as usize).unwrap_or(c);
+                    format!("{x}{}", power.to_string().chars().map(raised).collect::<String>())
+                }
                 _ => format!("{x}^{power}"),
             };
             out.push_str(&match (factor.is_empty(), c.abs() == ONE) {
@@ -920,6 +950,9 @@ pub fn work_out(input: &str, setup: &[String], exact: &str) -> Option<Worked> {
         .or_else(|| integrate(input, setup, exact))
         .or_else(|| limit(input, setup, exact))
         .or_else(|| system(input, setup, exact))
+        .or_else(|| factoring(input, setup, exact))
+        .or_else(|| matrix(input, setup, exact))
+        .or_else(|| trigonometric(input, setup, exact))
         .or_else(|| equation(input, setup))
         .or_else(|| inequality(input, setup))
 }

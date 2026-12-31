@@ -242,7 +242,7 @@ internal fun Sheet.stepsSheet(model: AppViewModel, worked: Worked) {
         text(worked.conclusion, 13.sp, Color(0xFF16304A), bold = true)
         for ((exact, approx) in worked.answers) {
             space(6)
-            formula(model.formula(exact), 17f, more = approx?.let { "≈ ${it.replace('-', '−')}" })
+            formula(model.formula(exact), 17f, more = approx?.let { "≈ ${it.replace('-', '−').replace("*", "")}" })
         }
     }
     space(18)

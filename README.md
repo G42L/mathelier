@@ -143,7 +143,8 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   `integrate(1/x,x,-1,1)`.
 - **Step by step**, as on paper: linear and quadratic equations and inequalities,
   systems with two or three unknowns, limits, integrals, and derivatives up to
-  the third. Touch the stairs next to `solve(x^2-5x+6=0,x)`, `solve(2x+3>7,x)`,
+  the third. Also factoring, the simple equations with sin, cos and tan (with
+  all their solutions), determinants, inverses and row reduction. Touch the stairs next to `solve(x^2-5x+6=0,x)`, `solve(2x+3>7,x)`,
   `solve([x+y=3,x-y=1],[x,y])`, `limit(sin(x)/x,x,0)`, `diff(x^2*sin(x),x,2)` or
   `integrate(x*e^x,x)`. Giac checks every line first; if one doesn't hold, no
   steps are shown.
@@ -217,6 +218,12 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   | `show()` | finishes a picture and starts the next one |
 
 - Hold an icon to see its name.
+- **Complex numbers:** tap `ℝ` above the keypad, and equations and factors also
+  have complex answers, shown as a+bi or as r·e^(iθ). The page `i` has keys for
+  `re`, `im`, `conj`, `arg` and more. `csolve` and `cfactor` work at any time.
+- **Numbers as you like them:** from 0 to 10 decimals, scientific or engineering
+  notation, and the exact or the decimal form first. The app keeps calculating
+  and copying with all digits.
 - **Radians or degrees**, with one tap on `rad` above the keypad. Variables keep
   their values; formulas, graphs and the table follow the unit.
 - **Several documents**, each with its own calculations, graphs, drawing, table
@@ -377,6 +384,8 @@ After changing dependencies, run `scripts/licences.py`.
 - A piecewise function that is redefined at a single point, such as with the
   condition `x=1`, can still get a derivative there. The same goes for conditions
   with letters, such as `x<a`.
+- `solve` gives the solutions of a trigonometric equation within about one turn,
+  and for `sin(2x)=1` only the first. The steps show all of them.
 - Results longer than about 3,000 characters are shown as plain text.
 - The table holds 26 columns of 500 rows, calculated as decimal numbers rather
   than exactly.

@@ -62,6 +62,16 @@ impl Line {
     }
 }
 
+/// Reads `2x+y-3` as numbers for the unknowns and what is left.
+pub(crate) struct Linear;
+
+impl Linear {
+    pub(crate) fn read(ast: &Ast, unknowns: &[&str], known: &Known) -> Option<(Vec<Rat>, Rat)> {
+        let line = Reader { unknowns, known, work: 0 }.read(ast, &BTreeMap::new(), 0)?;
+        Some((line.a, line.right))
+    }
+}
+
 struct Reader<'a> {
     unknowns: &'a [&'a str],
     known: &'a Known,

@@ -1829,6 +1829,21 @@ class AppTest {
     }
 
     @Test
+    fun stepsOfMoreKinds() {
+        val model = start()
+        for ((input, name) in listOf(
+            "solve(2sin(3x)=1,x)" to "steps-sine", "factor(6x^3+x^2-2x)" to "steps-factor",
+            "inv([[2,1],[7,4]])" to "steps-inverse", "det([[1,2,3],[0,4,5],[1,0,6]])" to "steps-determinant",
+        )) {
+            model.enter(input)
+            compose.runOnUiThread { model.showSteps(model.document.history.last().id) }
+            waitFor { model.steps != null }
+            screenshot(name)
+            compose.onNodeWithContentDescription("Back").performClick()
+        }
+    }
+
+    @Test
     fun numberFormat() {
         val model = start()
         model.enter("sqrt(2)*1000")

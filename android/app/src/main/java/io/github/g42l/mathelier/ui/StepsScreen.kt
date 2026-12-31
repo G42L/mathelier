@@ -82,7 +82,7 @@ private fun Conclusion(model: AppViewModel, worked: Worked) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MathText(model.formula(exact), exact, fontSize = 24.sp)
-                    approx?.let { Text("≈ ${it.replace('-', '−')}") }
+                    approx?.let { Text("≈ ${it.replace('-', '−').replace("*", "")}") }
                 }
             }
         }
