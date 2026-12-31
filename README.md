@@ -162,7 +162,7 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   `(` brackets, the arrows move, the space bar leaves a fraction or power, and
   Enter calculates. Ctrl+Z, C, X and V work too. In the table, arrows, Tab and
   Enter go to other cells. The wheel of a mouse zooms graphs.
-- **Your colours:** light, dark or like the phone, with one of eight accent
+- **Your colours:** light, dark or like the system, with one of eight accent
   colours or any other from a colour wheel or by its hex code. Texts stay readable
   with all of them.
 - **Foldables:** open or close the phone at any time. What is typed, open or

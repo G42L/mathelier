@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -166,7 +168,7 @@ internal fun Note(text: String) = Text(
 /** One of a few, all in sight. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit, spoken: ((T) -> String)? = null) {
+internal fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit, spoken: ((T) -> String)? = null) {
     fun named(choice: T) = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken(choice) }
     if (LocalDensity.current.fontScale > 1.5f) {
         // Words this large need a line of their own.
@@ -175,12 +177,13 @@ private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoo
         }
         return
     }
-    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth()) {
+    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
         choices.forEachIndexed { i, choice ->
             SegmentedButton(
                 selected = choice == chosen,
                 onClick = { onChoose(choice) },
-                modifier = named(choice),
+                // As high as the one with the longest words.
+                modifier = named(choice).fillMaxHeight(),
                 shape = SegmentedButtonDefaults.itemShape(i, choices.size),
                 // The colour says it, and long words need the room.
                 icon = {},
@@ -191,7 +194,7 @@ private fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoo
 
 @Composable
 private fun LanguageMenu(model: AppViewModel) {
-    val like = "${tr("Like the phone")} (${model.phoneLanguage().title})"
+    val like = "${tr("System")} (${model.phoneLanguage().title})"
     Menu(tr("Language"), listOf(null) + Language.entries, model.chosenLanguage, { it?.title ?: like }, model::changeLanguage)
 }
 

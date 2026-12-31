@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -81,6 +82,7 @@ import io.github.g42l.mathelier.ui.MathelierTheme
 import io.github.g42l.mathelier.ui.Output
 import io.github.g42l.mathelier.ui.Screen
 import io.github.g42l.mathelier.ui.Sheet
+import io.github.g42l.mathelier.ui.Toggle
 import io.github.g42l.mathelier.ui.Token
 import io.github.g42l.mathelier.ui.afterTyping
 import io.github.g42l.mathelier.ui.colorFrom
@@ -1795,6 +1797,24 @@ class AppTest {
         val sheet = Sheet(compose.activity).apply { notesSheet(model) }
         val file = sheet.write(File("build/screenshots", "sheet-notes.png"), false, androidx.compose.ui.graphics.Color.White)
         assertTrue(file.length() > 5_000)
+    }
+
+    /** Words that need two lines make all buttons of a row higher, not only their own. */
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h740dp-xhdpi", fontScale = 1.3f)
+    fun toggleButtonsHaveOneHeight() {
+        val words = listOf("Comme le téléphone", "Clair", "Sombre")
+        compose.activity.setContent {
+            androidx.compose.foundation.layout.Column {
+                Toggle(words, words[0], { it }, {})
+                Toggle(listOf("A", "B"), "A", { it }, {})
+            }
+        }
+        compose.waitForIdle()
+        fun height(word: String) = compose.onNodeWithText(word).fetchSemanticsNode().size.height
+        assertEquals(words.map { height(words[0]) }, words.map(::height))
+        assertTrue("two lines: ${height("Clair")}, one: ${height("A")}", height("Clair") > height("A"))
+        screenshot("toggle")
     }
 
     @Test
