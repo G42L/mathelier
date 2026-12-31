@@ -505,6 +505,19 @@ class Core {
     fun geometryDrag(id: Long, touch: Touch, dx: Double, dy: Double) = run {
         call("geometry_drag", "id" to id, "touch" to json(touch), "by" to JSONObject().put("x", dx).put("y", dy))
     }
+
+    /** The measurement here, or null. */
+    fun geometryMeasured(touch: Touch): Measured? = (call("geometry_measured", "touch" to json(touch)) as? JSONObject)?.let { o ->
+        Measured(o.getLong("id"), o.getJSONArray("quantities").objects().map {
+            Quantity(it.getString("what"), it.getString("value"), it.getString("name"))
+        })
+    }
+
+    @Throws(CoreException::class)
+    fun geometryLink(id: Long, names: List<String>) = run { call("geometry_link", "id" to id, "names" to JSONArray(names)) }
+
+    /** Passes measurements on to their variables. Answers whether something changed. */
+    fun geometryFollow(): Boolean = call("geometry_follow") as Boolean
     fun geometryUndo() = run { call("geometry_undo") }
     fun geometryRedo() = run { call("geometry_redo") }
     fun geometryClear() = run { call("geometry_clear") }

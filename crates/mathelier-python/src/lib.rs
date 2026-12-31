@@ -6,6 +6,8 @@
 
 pub mod memory;
 
+use mathelier_core::eval::{constant, Definition, Definitions};
+use mathelier_core::parse::Ast;
 use rustpython_vm::builtins::{PyBaseExceptionRef, PyStrRef};
 use rustpython_vm::compiler::Mode;
 use rustpython_vm::scope::Scope;
@@ -37,11 +39,50 @@ pub struct Program {
     /// Numbers and lists of numbers for `mathelier.get`.
     #[serde(default)]
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// The calculator's functions, and the variables that they use.
+    #[serde(default)]
+    pub definitions: Definitions,
+    /// Whether those functions take angles in degrees.
+    #[serde(default)]
+    pub degrees: bool,
 }
 
 thread_local! {
     static HOST: RefCell<Option<Rc<dyn Host>>> = const { RefCell::new(None) };
     static VALUES: RefCell<String> = const { RefCell::new(String::new()) };
+    static DEFINITIONS: RefCell<Definitions> = RefCell::new(Definitions::new());
+}
+
+/// Names of the functions with those of their parameters, as JSON.
+fn functions() -> String {
+    DEFINITIONS.with_borrow(|all| {
+        let functions = all.iter().filter(|(_, d)| !d.params.is_empty());
+        let shown = functions.map(|(name, d)| (name.clone(), serde_json::json!({ "params": d.params, "body": d.body })));
+        serde_json::Value::Object(shown.collect()).to_string()
+    })
+}
+
+/// The value of a function, as `{"value": 2.5}`, without a value if there is
+/// none, or as `{"error": "…"}`. `arguments` is a JSON list.
+fn call(name: &str, arguments: &str) -> String {
+    let arguments: Vec<f64> = serde_json::from_str(arguments).unwrap_or_default();
+    let ast = Ast::Call(name.into(), arguments.into_iter().map(Ast::Num).collect());
+    let answer = match DEFINITIONS.with_borrow(|all| constant(&ast, all)) {
+        // Not a number becomes null.
+        Ok(value) => serde_json::json!({ "value": value }),
+        Err(message) => serde_json::json!({ "error": message }),
+    };
+    answer.to_string()
+}
+
+/// Variables that a script stores also count for functions.
+fn define(name: &str, value: &str) {
+    let definition = Definition { params: Vec::new(), body: value.into(), approx: None };
+    DEFINITIONS.with_borrow_mut(|all| {
+        if all.get(name).is_none_or(|d| d.params.is_empty()) {
+            all.insert(name.into(), definition);
+        }
+    });
 }
 
 fn host() -> Rc<dyn Host> {
@@ -76,6 +117,9 @@ impl Python {
     pub fn run(program: Program, h: Rc<dyn Host>) -> Python {
         let _connected = Connected::new(h);
         VALUES.set(serde_json::Value::Object(program.values).to_string());
+        let mut definitions = program.definitions;
+        definitions.degrees = program.degrees;
+        DEFINITIONS.set(definitions);
         let builder = Interpreter::builder(Default::default());
         let native = rustpython_stdlib::stdlib_module_defs(&builder.ctx);
         let interpreter = builder
@@ -140,8 +184,22 @@ fn add_host_module(vm: &VirtualMachine) -> PyResult<()> {
     let input = vm.new_function("input", || host().input());
     let event = vm.new_function("event", |json: PyStrRef| host().event(&json.to_string_lossy()));
     let values = vm.new_function("values", || VALUES.with_borrow(Clone::clone));
-    let functions: [(&str, PyObjectRef); 4] =
-        [("write", write.into()), ("input", input.into()), ("event", event.into()), ("values", values.into())];
+    let own = vm.new_function("functions", functions);
+    let call = vm.new_function("call", |name: PyStrRef, arguments: PyStrRef| {
+        call(&name.to_string_lossy(), &arguments.to_string_lossy())
+    });
+    let define = vm.new_function("define", |name: PyStrRef, value: PyStrRef| {
+        define(&name.to_string_lossy(), &value.to_string_lossy());
+    });
+    let functions: [(&str, PyObjectRef); 7] = [
+        ("write", write.into()),
+        ("input", input.into()),
+        ("event", event.into()),
+        ("values", values.into()),
+        ("functions", own.into()),
+        ("call", call.into()),
+        ("define", define.into()),
+    ];
     for (name, function) in functions {
         module.set_attr(vm.ctx.intern_str(name), function, vm)?;
     }

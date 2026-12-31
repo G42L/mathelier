@@ -196,6 +196,39 @@ fn the_calculator_is_within_reach() {
 }
 
 #[test]
+fn functions_of_the_calculator() {
+    let mut p = program(
+        "from mathelier import *\nf, g = get('f'), get('g')\nprint(f(2), g(3, 4), f)\nput('a', 10)\nprint(f(2))\n\
+         print(get('step')(0.5), get('step')(3), get('sine')(90))\n\
+         for bad in [lambda: f(1, 2), lambda: f('x'), lambda: get('root')(-1), lambda: get('hard')(1), lambda: get('open')(1), lambda: get('no')]:\n    \
+         try:\n        bad()\n    except Exception as e:\n        print(type(e).__name__, e)\n\
+         graph(get('root'), -1, 1, points=3)",
+    );
+    let define = |params: &[&str], body: &str| serde_json::json!({ "params": params, "body": body, "approx": null });
+    p.degrees = true;
+    p.values = serde_json::from_str(r#"{"a": 3}"#).unwrap();
+    p.definitions = serde_json::from_value(serde_json::json!({
+        "a": define(&[], "3"), "f": define(&["x"], "a*x^2"), "g": define(&["x", "y"], "sqrt(x^2+y^2)"),
+        "step": define(&["x"], "piecewise(0<x<1,x,2)"), "sine": define(&["t"], "sin(t)"),
+        "root": define(&["x"], "sqrt(x)"), "hard": define(&["x"], "desolve(y'=y,x)"), "open": define(&["x"], "x+k"),
+    }))
+    .unwrap();
+    let (_, r) = run_program(p);
+    assert_eq!(*r.errors.borrow(), "");
+    let text = r.text.borrow().clone();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[..3], ["12.0 5.0 f(x) = a*x^2", "40.0", "0.5 2.0 1.0"]);
+    assert_eq!(lines[3], "TypeError f() takes 1 number, not 2");
+    assert_eq!(lines[4], "TypeError f() takes real numbers, not str");
+    assert_eq!(lines[5], "ValueError root(-1) has no real value");
+    assert!(lines[6].starts_with("RuntimeError hard() can't be calculated in a script"), "{}", lines[6]);
+    assert_eq!(lines[7], "RuntimeError open() can't be calculated in a script: k has no value");
+    assert!(lines[8].contains("no variable, function or column 'no'") && lines[8].contains("a, f, g,"), "{}", lines[8]);
+    let plot = r.events.borrow().last().unwrap().clone();
+    assert_eq!(plot["series"][0]["points"], serde_json::json!([null, [0.0, 0.0], [1.0, 1.0]]));
+}
+
+#[test]
 fn many_runs_in_a_row() {
     for i in 0..30 {
         assert_eq!(output(&format!("import random, math\nprint({i})")), format!("{i}\n"));

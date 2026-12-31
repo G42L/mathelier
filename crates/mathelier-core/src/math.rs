@@ -42,10 +42,30 @@ pub enum Kind {
     Limit,
     /// cells, row by row; the number is the column count
     Matrix(usize),
+    /// equations, one below the other
+    System,
+    /// value and condition, row by row; without the last condition, the last
+    /// value is for everything else
+    Piecewise,
 }
 
 impl Kind {
-    fn name(self) -> &'static str {
+    /// The number of columns, for boxes with rows that can be added.
+    pub fn columns(self) -> Option<usize> {
+        match self {
+            Kind::Matrix(columns) => Some(columns),
+            Kind::System => Some(1),
+            Kind::Piecewise => Some(2),
+            _ => None,
+        }
+    }
+
+    /// Whether the last of these slots may stay empty.
+    pub fn open_end(self) -> bool {
+        self == Kind::Piecewise
+    }
+
+    pub fn name(self) -> &'static str {
         match self {
             Kind::Frac => "frac",
             Kind::Sup => "sup",
@@ -60,11 +80,16 @@ impl Kind {
             Kind::Sum => "sum",
             Kind::Limit => "limit",
             Kind::Matrix(_) => "matrix",
+            Kind::System => "system",
+            Kind::Piecewise => "piecewise",
         }
     }
 
     /// Row above or below `slot`, if this box has one there.
     pub fn vertical(self, slot: usize, up: bool) -> Option<usize> {
+        if let Some(columns) = self.columns() {
+            return if up { slot.checked_sub(columns) } else { Some(slot + columns) };
+        }
         match (self, slot, up) {
             (Kind::Frac, 0, false) => Some(1),
             (Kind::Frac, 1, true) => Some(0),
@@ -76,8 +101,6 @@ impl Kind {
             (Kind::Sum, 2 | 3, false) => Some(1),
             (Kind::Limit, 0 | 1, true) => Some(2),
             (Kind::Limit, 2, false) => Some(1),
-            (Kind::Matrix(columns), _, true) => slot.checked_sub(columns),
-            (Kind::Matrix(columns), _, false) => Some(slot + columns),
             _ => None,
         }
     }
@@ -90,7 +113,7 @@ impl Kind {
             Kind::Root | Kind::Derivative => &[1],
             Kind::Definite | Kind::Limit => &[2],
             Kind::Sum => &[3],
-            Kind::Matrix(_) => &[],
+            Kind::Matrix(_) | Kind::System | Kind::Piecewise => &[],
         }
     }
 }
@@ -309,6 +332,24 @@ pub fn linear(row: &[Node]) -> Result<String, String> {
                     cells.chunks(*columns).map(|r| format!("[{}]", r.join(","))).collect();
                 out.push_str(&format!("[{}]", rows.join(",")));
             }
+            Kind::System => {
+                let equations = slots.iter().map(|s| linear(s)).collect::<Result<Vec<_>, _>>()?;
+                out.push_str(&format!("[{}]", equations.join(",")));
+            }
+            Kind::Piecewise => {
+                let mut parts = Vec::new();
+                for row in slots.chunks(2) {
+                    if !(row[1].is_empty() && std::ptr::eq(&row[1], &slots[slots.len() - 1])) {
+                        parts.push(linear(&row[1])?);
+                    }
+                    parts.push(linear(&row[0])?);
+                }
+                if parts.len() == 1 {
+                    out.push_str(&format!("({})", parts[0]));
+                } else {
+                    out.push_str(&format!("piecewise({})", parts.join(",")));
+                }
+            }
         }
         end = End::Closed;
     }
@@ -360,7 +401,7 @@ pub fn to_json(row: &[Node], cursor: Option<(&[(usize, usize)], usize)>) -> Valu
                         to_json(slot, inside)
                     })
                     .collect();
-                let columns = if let Kind::Matrix(c) = kind { *c } else { 0 };
+                let columns = kind.columns().unwrap_or(0);
                 let bracketed = matches!(kind, Kind::Sum | Kind::Limit)
                     && slots.last().is_some_and(|body| has_sum(body));
                 json!({ "k": kind.name(), "s": rows, "c": columns, "p": bracketed })

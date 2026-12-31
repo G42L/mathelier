@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# Evaluates the calculator's functions.
+mathelier-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Without `host_env`, scripts have no files, processes or network.

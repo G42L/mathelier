@@ -200,14 +200,17 @@ impl Parser {
     }
 
     fn comparison(&mut self) -> Option<Part> {
-        let a = self.sum()?;
-        for (symbol, shown) in
-            [("<=", "≤"), (">=", "≥"), ("==", "=="), ("!=", "≠"), ("<", "<"), (">", ">"), ("=", "=")]
+        let mut a = self.sum()?;
+        // More than one in a row, as in `0<x<1`.
+        let mut compared = false;
+        while let Some((_, shown)) = [("<=", "≤"), (">=", "≥"), ("==", "=="), ("!=", "≠"), ("<", "<"), (">", ">"), ("=", "=")]
+            .into_iter()
+            .find(|(symbol, _)| self.accept(symbol))
         {
-            if self.accept(symbol) {
-                let b = self.sum()?;
-                return Some((infix(bracket_below(a, SUM), shown, bracket_below(b, SUM)), COMPARE));
-            }
+            let b = bracket_below(self.sum()?, SUM);
+            let left = if compared { a.0 } else { bracket_below(a, SUM) };
+            a = (infix(left, shown, b), COMPARE);
+            compared = true;
         }
         Some(a)
     }
@@ -409,8 +412,22 @@ fn cells(item: &Row) -> Option<Vec<Row>> {
     }
 }
 
-fn function(name: &str, arguments: Vec<Row>) -> Part {
+/// Several equations in a list are shown as a system.
+fn system(argument: &Row) -> Option<Row> {
+    let [Node::Box(Kind::List, slots)] = argument.as_slice() else { return None };
+    let items: Vec<Row> = slots[0].split(|n| *n == Node::Char(',')).map(<[Node]>::to_vec).collect();
+    let relation = |n: &Node| matches!(n, Node::Char('=' | '<' | '>' | '≤' | '≥'));
+    (items.len() > 1 && items.iter().all(|i| i.iter().any(relation))).then(|| boxed(Kind::System, items))
+}
+
+fn function(name: &str, mut arguments: Vec<Row>) -> Part {
     let count = arguments.len();
+    if matches!(name, "solve" | "csolve" | "fsolve" | "linsolve" | "desolve") {
+        if let Some(system) = arguments.first().and_then(system) {
+            arguments[0] = system;
+            return (call(name, arguments), ATOM);
+        }
+    }
     if !arguments.iter().all(|a| !a.is_empty()) {
         return (call(name, arguments), ATOM);
     }
@@ -448,6 +465,16 @@ fn function(name: &str, arguments: Vec<Row>) -> Part {
         ("limit", 3) => {
             let (body, variable, target) = (next(), next(), next());
             (Kind::Limit, vec![variable, target, body], PREFIX)
+        }
+        ("piecewise", 2..) => {
+            let mut slots = Vec::new();
+            for case in arguments.chunks(2) {
+                match case {
+                    [condition, value] => slots.extend([value.clone(), condition.clone()]),
+                    rest => slots.extend([rest[0].clone(), Row::new()]),
+                }
+            }
+            (Kind::Piecewise, slots, FRACTION)
         }
         _ => return (call(name, arguments), ATOM),
     };

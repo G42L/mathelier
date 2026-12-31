@@ -17,9 +17,11 @@ import androidx.compose.ui.unit.Density
 import io.github.g42l.mathelier.core.MathBox
 import io.github.g42l.mathelier.core.MathChar
 import io.github.g42l.mathelier.core.MathRow
+import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.core.word
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 data class MathColors(val ink: Color, val placeholder: Color, val cursor: Color)
 
@@ -229,6 +231,12 @@ class MathLayout(
             }
         }
 
+        private fun otherwise(row: MathRow, size: Float, path: List<Pair<Int, Int>>): Block {
+            val word = text(tr("otherwise"), smaller(size, 0.75f))
+            val stop = Stop(path, 0, 0f, -lineAscent(size), lineDescent(size))
+            return Block(word.width, lineAscent(size), lineDescent(size), listOf(stop), row.cursor?.let { stop }, word.draw)
+        }
+
         private fun box(box: MathBox, size: Float, path: List<Pair<Int, Int>>, index: Int): Block {
             fun slot(i: Int, slotSize: Float = size) = row(box.slots[i], slotSize, path + (index to i))
             val small = smaller(size, 0.7f)
@@ -239,7 +247,17 @@ class MathLayout(
                 "paren" -> fenced(slot(0), size, ::roundBrackets)
                 "list" -> fenced(slot(0), size, ::squareBrackets)
                 "abs" -> fenced(slot(0), size, ::bars)
-                "matrix" -> matrix(box, size, List(box.slots.size) { slot(it) })
+                "matrix" -> fenced(grid(box, size, List(box.slots.size) { slot(it) }, 0.5f), size, ::squareBrackets)
+                "system", "piecewise" -> {
+                    val last = box.slots.lastIndex
+                    val cells = List(box.slots.size) {
+                        // Without a condition, a value is for everything else.
+                        if (box.kind == "piecewise" && it == last && box.slots[it].items.isEmpty()) {
+                            otherwise(box.slots[it], size, path + (index to it))
+                        } else slot(it)
+                    }
+                    braced(grid(box, size, cells, 0f), size)
+                }
                 "integral" -> integral(null, null, slot(0), slot(1), size)
                 "definite" -> integral(slot(0, small), slot(1, small), slot(2), slot(3), size)
                 "derivative" -> {
@@ -354,6 +372,31 @@ class MathLayout(
             }, ascent = body.ascent + pad, descent = body.descent + pad)
         }
 
+        /** A brace on the left only. */
+        private fun braced(body: Block, size: Float): Block {
+            val width = size * 0.5f
+            val pad = size * 0.04f
+            return compose(listOf(Child(width, 0f, body)), body.width + width, { x, y ->
+                val top = y - body.ascent - pad
+                val bottom = y + body.descent + pad
+                val middle = (top + bottom) / 2
+                val stem = x + size * 0.24f
+                val end = x + size * 0.4f
+                val point = x + size * 0.07f
+                val bend = min(size * 0.3f, (bottom - top) / 4)
+                val path = Path().apply {
+                    moveTo(end, top)
+                    quadraticTo(stem, top, stem, top + bend)
+                    lineTo(stem, middle - bend)
+                    quadraticTo(stem, middle, point, middle)
+                    quadraticTo(stem, middle, stem, middle + bend)
+                    lineTo(stem, bottom - bend)
+                    quadraticTo(stem, bottom, end, bottom)
+                }
+                drawPath(path, colors.ink, style = stroke(size))
+            }, ascent = body.ascent + pad, descent = body.descent + pad)
+        }
+
         private fun roundBrackets(scope: DrawScope, x: Float, top: Float, bottom: Float, size: Float, side: Int) {
             val depth = size * 0.17f
             val path = Path().apply {
@@ -383,7 +426,8 @@ class MathLayout(
             scope.drawLine(colors.ink, Offset(at, top), Offset(at, bottom), line(size))
         }
 
-        private fun matrix(box: MathBox, size: Float, cells: List<Block>): Block {
+        /** Cells in rows and columns. [align] is 0 for the left side and 0.5 for the middle. */
+        private fun grid(box: MathBox, size: Float, cells: List<Block>, align: Float): Block {
             val columnGap = size * 0.7f
             val rowGap = size * 0.25f
             val rows = cells.chunked(box.columns)
@@ -396,12 +440,12 @@ class MathLayout(
                 y += r.maxOf { it.ascent }
                 var x = 0f
                 r.forEachIndexed { c, cell ->
-                    children += Child(x + (widths[c] - cell.width) / 2, y, cell)
+                    children += Child(x + (widths[c] - cell.width) * align, y, cell)
                     x += widths[c] + columnGap
                 }
                 y += r.maxOf { it.descent } + rowGap
             }
-            return fenced(compose(children, widths.sum() + columnGap * (box.columns - 1)), size, ::squareBrackets)
+            return compose(children, widths.sum() + columnGap * (box.columns - 1))
         }
 
         private fun integral(lower: Block?, upper: Block?, body: Block, variable: Block, size: Float): Block {

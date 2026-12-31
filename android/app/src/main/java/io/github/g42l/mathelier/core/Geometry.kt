@@ -36,6 +36,11 @@ data class Drawn(
     val chosen: Boolean,
 )
 
+/** The numbers of a measurement, each with the variable that follows it, if any. */
+data class Measured(val id: Long, val quantities: List<Quantity>)
+
+data class Quantity(val what: String, val value: String, val name: String)
+
 data class Geometry(
     val objects: List<Drawn>,
     val hint: String,

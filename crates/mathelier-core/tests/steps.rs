@@ -490,3 +490,20 @@ fn higher_derivatives_have_checked_steps() {
         ("diff(1/(x+1),x,2)", &["2/(x+1)^3"]),
     ]);
 }
+
+/// What the template for systems writes still gets its steps.
+#[test]
+fn systems_from_the_template_have_steps() {
+    let mut s = Session::default();
+    let mut key = |action: Value| -> Value {
+        let answer = s.call(&json!({ "op": "edit", "field": "calculator", "action": action }).to_string());
+        serde_json::from_str(&answer).unwrap()
+    };
+    key(json!({ "do": "insert", "template": "system" }));
+    key(json!({ "do": "type", "text": "x+y=3" }));
+    key(json!({ "do": "down" }));
+    let editor = key(json!({ "do": "type", "text": "x−y=1" }));
+    let text = editor["ok"]["text"].as_str().unwrap_or_else(|| panic!("{editor}")).to_string();
+    assert_eq!(text, "solve([x+y=3,x-y=1],[x,y])");
+    assert!(steps(&mut s, &text).is_some());
+}

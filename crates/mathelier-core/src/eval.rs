@@ -754,6 +754,14 @@ mod tests {
     }
 
     #[test]
+    fn chained_conditions() {
+        let f = compile("piecewise(0<=x<1,x,1<=x<2<3,5,-1)", &Definitions::new()).unwrap();
+        for (x, y) in [(-0.5, -1.0), (0.0, 0.0), (0.5, 0.5), (1.0, 5.0), (2.0, -1.0)] {
+            assert_eq!(f.value(x), y, "{x}");
+        }
+    }
+
+    #[test]
     fn inlines_definitions() {
         let d = define(&[("a", &[], "2*√2"), ("f", &["t"], "a*t^2"), ("g", &["u", "v"], "u-v")]);
         let f = compile("f(x+1)+g(1,x)", &d).unwrap();

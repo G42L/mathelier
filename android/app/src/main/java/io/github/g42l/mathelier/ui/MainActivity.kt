@@ -108,6 +108,8 @@ fun App(model: AppViewModel) {
                         key(model.language) {
                             if (model.showIntro) {
                                 Centered { IntroScreen(model) }
+                            } else if (model.showDocuments) {
+                                Centered { DocumentsScreen(model) }
                             } else if (model.showSettings) {
                                 Centered { SettingsScreen(model) }
                             } else {

@@ -395,6 +395,29 @@ fn signed_infinity(text: &str) -> String {
     out + rest
 }
 
+/// Giac writes the conditions of cases as `0>x`; people write `x<0`.
+fn variables_first(text: &str) -> String {
+    if !text.contains("piecewise(") {
+        return text.into();
+    }
+    let edge = |c: char| matches!(c, '(' | ')' | ',' | ' ');
+    let turned = |part: &str| -> Option<String> {
+        let at = part.find(['<', '>'])?;
+        let sign = if part[at + 1..].starts_with('=') { &part[at..at + 2] } else { &part[at..at + 1] };
+        let (number, name) = (&part[..at], &part[at + sign.len()..]);
+        let digits = number.strip_prefix('-').unwrap_or(number);
+        let is_number = !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '/');
+        let other = if sign.starts_with('<') { sign.replace('<', ">") } else { sign.replace('>', "<") };
+        (is_number && is_name(name)).then(|| format!("{name}{other}{number}"))
+    };
+    text.split_inclusive(edge)
+        .map(|part| {
+            let bare = part.trim_end_matches(edge);
+            turned(bare).map_or_else(|| part.to_string(), |new| new + &part[bare.len()..])
+        })
+        .collect()
+}
+
 impl Document {
     /// Makes the most of unusual values that a file may contain.
     fn repair(&mut self) {
@@ -431,6 +454,7 @@ impl Document {
         document.repair();
         document.definitions.degrees = document.degrees;
         document.sheet_changed();
+        document.follow_geometry();
         Ok(document)
     }
 
@@ -642,6 +666,7 @@ impl Document {
 
     pub fn delete_definition(&mut self, name: &str) {
         self.definitions.remove(name);
+        self.geometry.unlink(name);
         self.sheet_changed();
     }
 
@@ -703,7 +728,7 @@ impl Document {
         let (name, definition, outcome) = match parse_statement(input)? {
             Statement::Calculate(text) => {
                 let value = self.with_units(text, value)?;
-                return Ok(Outcome::Value { exact: value.exact, approx: value.approx });
+                return Ok(Outcome::Value { exact: variables_first(&value.exact), approx: value.approx });
             }
             Statement::Define { name, params: Some(params), body } => {
                 let call = match params.len() {
@@ -738,6 +763,7 @@ impl Document {
             return Err(tr!("{0} is a column of the table", name));
         }
         self.definitions.insert(name.into(), definition);
+        self.geometry.unlink(name);
         self.sheet_changed();
         Ok(outcome)
     }
@@ -897,7 +923,54 @@ impl Document {
         if !value.is_finite() {
             return Err("invalid variable".into());
         }
-        self.store(name, format_number(value, 10))
+        self.store(name, format_number(value, 10))?;
+        self.geometry.unlink(name);
+        Ok(())
+    }
+
+    /// Whether variables with these names can follow a measurement.
+    pub fn check_links(&self, names: &[String]) -> Result<(), String> {
+        let names: Vec<&str> = names.iter().map(String::as_str).filter(|n| !n.is_empty()).collect();
+        for (i, name) in names.iter().enumerate() {
+            self.can_store(name)?;
+            if *name == "x" || *name == "y" {
+                return Err(tr!("{0} is kept free for graphs and calculus; use another name", name));
+            }
+            if names[..i].contains(name) {
+                return Err(tr!("Use a different name for each number"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives variables the numbers of the measurements that they follow.
+    /// Answers whether something changed.
+    pub fn follow_geometry(&mut self) -> bool {
+        let mut changed = false;
+        for (name, size) in self.geometry.linked() {
+            let body = format_number(size, 10);
+            if self.definitions.get(&name).is_some_and(|d| d.params.is_empty() && d.body == body) {
+                continue;
+            }
+            match self.store(&name, body) {
+                Ok(()) => changed = true,
+                // A column or function has the name by now.
+                Err(_) => self.geometry.unlink(&name),
+            }
+        }
+        changed
+    }
+
+    /// After undo in the geometry: variables that were deleted or given
+    /// another value since don't start to follow again.
+    pub fn keep_unlinked(&mut self, before: &[(String, f64)]) {
+        for (name, size) in self.geometry.linked() {
+            let new = before.iter().all(|(n, _)| *n != name);
+            let same = self.definitions.get(&name).is_some_and(|d| d.body == format_number(size, 10));
+            if new && !same {
+                self.geometry.unlink(&name);
+            }
+        }
     }
 
     /// Sets a variable from a script: a number, fraction or list of them.
@@ -922,7 +995,9 @@ impl Document {
         if value.len() > MAX_VALUE_BYTES {
             return Err(tr!("{0}: this list is too long to be stored", name));
         }
-        self.store(name, value.into())
+        self.store(name, value.into())?;
+        self.geometry.unlink(name);
+        Ok(())
     }
 
     /// The numbers and lists that scripts can read: variables, and columns by
@@ -983,7 +1058,7 @@ impl Document {
         Ok(())
     }
 
-    fn store(&mut self, name: &str, body: String) -> Result<(), String> {
+    fn can_store(&self, name: &str) -> Result<(), String> {
         if !is_name(name) || is_reserved(name) {
             return Err(tr!("{0} can't be the name of a variable", name));
         }
@@ -993,6 +1068,11 @@ impl Document {
         if self.sheet.named(name).is_some() {
             return Err(tr!("{0} is a column of the table", name));
         }
+        Ok(())
+    }
+
+    fn store(&mut self, name: &str, body: String) -> Result<(), String> {
+        self.can_store(name)?;
         self.definitions.insert(name.into(), Definition { params: Vec::new(), body, approx: None });
         if self.sheet.has_formulas() {
             self.sheet_changed();
@@ -1572,4 +1652,22 @@ pub enum FeatureSet {
     Zeros,
     Extrema,
     Intersections,
+}
+
+#[cfg(test)]
+mod condition_tests {
+    use super::variables_first;
+
+    #[test]
+    fn conditions_start_with_the_variable() {
+        for (giac, shown) in [
+            ("piecewise(0>x,-x,x>=0,x^2)", "piecewise(x<0,-x,x>=0,x^2)"),
+            ("piecewise(((x>0) and (1>x)),x,2)", "piecewise(((x>0) and (x<1)),x,2)"),
+            ("piecewise(-1/2<=t,0>a,1)", "piecewise(t>=-1/2,a<0,1)"),
+            ("piecewise(a>x,1,2>3,4)", "piecewise(a>x,1,2>3,4)"),
+            ("0>x", "0>x"),
+        ] {
+            assert_eq!(variables_first(giac), shown);
+        }
+    }
 }

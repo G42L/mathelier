@@ -5,6 +5,9 @@ use crate::pretty::pretty;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// The unknowns of a new system, by the number of its equations.
+const UNKNOWNS: [(usize, &str); 3] = [(2, "x,y"), (3, "x,y,z"), (4, "x,y,z,t")];
+
 /// Keeps drawing and recursion bounded.
 const MAX_NODES: usize = 2_000;
 const MAX_DEPTH: usize = 20;
@@ -51,6 +54,10 @@ pub enum Action {
 pub enum Template {
     Frac, Power, Square, Sqrt, Root, Paren, List, Abs, Integral, Definite, Derivative, Sum, Limit,
     Matrix2, Matrix3,
+    /// Two equations and their unknowns, ready to solve.
+    System,
+    /// Two cases, the second for everything else.
+    Piecewise,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -101,7 +108,8 @@ fn gap(row: &Row, path: &mut Vec<(usize, usize)>) -> bool {
         if let Node::Box(kind, slots) = node {
             for (s, slot) in slots.iter().enumerate() {
                 path.push((i, s));
-                if slot.is_empty() && *kind != Kind::List || gap(slot, path) {
+                let may_be_empty = *kind == Kind::List || kind.open_end() && s + 1 == slots.len();
+                if slot.is_empty() && !may_be_empty || gap(slot, path) {
                     return true;
                 }
                 path.pop();
@@ -228,7 +236,7 @@ impl State {
                 }
                 Node::Box(kind, slots) => {
                     let content = kind.content();
-                    if content.iter().all(|s| slots[*s].is_empty()) && !matches!(kind, Kind::Matrix(_)) {
+                    if content.iter().all(|s| slots[*s].is_empty()) && kind.columns().is_none() {
                         self.pos = index;
                         self.row_mut().remove(index);
                     } else {
@@ -240,8 +248,8 @@ impl State {
             return;
         }
         let Some((kind, slots, slot)) = self.parent() else { return };
-        if matches!(kind, Kind::Matrix(_)) && slots.iter().any(|s| !s.is_empty()) {
-            // Never drop a filled matrix by accident.
+        if kind.columns().is_some() && slots.iter().any(|s| !s.is_empty()) {
+            // Never drop a filled matrix or system by accident.
             if slot > 0 {
                 self.change_slot(slot - 1, usize::MAX);
             }
@@ -305,19 +313,49 @@ impl State {
             Template::Limit => (Kind::Limit, vec![x(), e(), e()], 1),
             Template::Matrix2 => (Kind::Matrix(2), vec![e(); 4], 0),
             Template::Matrix3 => (Kind::Matrix(3), vec![e(); 9], 0),
+            Template::Piecewise => (Kind::Piecewise, vec![e(); 4], 0),
+            Template::System => {
+                self.system();
+                return;
+            }
         };
         self.insert(vec![Node::Box(kind, slots)]);
         self.enter(self.pos - 1, slot, true);
     }
 
-    /// The innermost matrix around the cursor: how deep it is, its columns,
-    /// its cells and the cell of the cursor.
+    /// An empty system of two equations. It comes with `solve` and the
+    /// unknowns, unless the cursor already is at the start of a `solve`.
+    fn system(&mut self) {
+        let chars = |t: &str| -> Row { t.chars().map(Node::Char).collect() };
+        let system = || Node::Box(Kind::System, vec![Row::new(); 2]);
+        let unknowns = || Node::Box(Kind::List, vec![chars(UNKNOWNS[0].1)]);
+        let solving = self.pos == 0
+            && self.path.split_last().is_some_and(|((i, _), above)| {
+                let before = &row_at(&self.root, above).expect("the cursor is always valid")[..*i];
+                before.ends_with(&chars("solve"))
+            });
+        if solving {
+            if *self.row() == chars(",x") {
+                self.row_mut()[1] = unknowns();
+            }
+            self.insert(vec![system()]);
+            self.enter(self.pos - 1, 0, true);
+        } else {
+            self.insert(chars("solve"));
+            self.insert(vec![Node::Box(Kind::Paren, vec![vec![system(), Node::Char(','), unknowns()]])]);
+            self.enter(self.pos - 1, 0, false);
+            self.enter(0, 0, true);
+        }
+    }
+
+    /// The innermost matrix, system or list of cases around the cursor: how
+    /// deep it is, its columns, its cells and the cell of the cursor.
     fn matrix(&self) -> Option<(usize, usize, usize, usize)> {
         (0..self.path.len()).rev().find_map(|level| {
             let (i, slot) = self.path[level];
             match row_at(&self.root, &self.path[..level])?.get(i)? {
-                Node::Box(Kind::Matrix(columns), cells) => Some((level, *columns, cells.len(), slot)),
-                _ => None,
+                Node::Box(kind, cells) => kind.columns().map(|columns| (level, columns, cells.len(), slot)),
+                Node::Char(_) => None,
             }
         })
     }
@@ -325,9 +363,13 @@ impl State {
     fn resize_matrix(&mut self, action: &Action) {
         let Some((level, columns, count, slot)) = self.matrix() else { return };
         let (rows, row, column) = (count / columns, slot / columns, slot % columns);
+        if !self.is_matrix(level) && matches!(action, Action::AddColumn | Action::RemoveColumn) {
+            return;
+        }
         // The new size, and the cell for the cursor.
         let (width, row, column) = match action {
-            Action::AddRow if rows < MAX_SIDE => (columns, row + 1, column),
+            // Another case starts with its value.
+            Action::AddRow if rows < MAX_SIDE => (columns, row + 1, if self.is_matrix(level) { column } else { 0 }),
             Action::AddColumn if columns < MAX_SIDE => (columns + 1, row, column + 1),
             Action::RemoveRow if rows > 1 => (columns, row.min(rows - 2), column),
             Action::RemoveColumn if columns > 1 => (columns - 1, row, column.min(columns - 2)),
@@ -338,7 +380,10 @@ impl State {
         let index = self.path[level].0;
         self.path.truncate(level);
         let Node::Box(kind, cells) = &mut self.row_mut()[index] else { unreachable!("found above") };
-        *kind = Kind::Matrix(width);
+        if matches!(kind, Kind::Matrix(_)) {
+            *kind = Kind::Matrix(width);
+        }
+        let system = *kind == Kind::System;
         match action {
             Action::AddRow => {
                 let at = (old_row + 1) * columns;
@@ -353,7 +398,29 @@ impl State {
                 cells.remove(r * columns + old_column);
             }),
         }
+        if system {
+            let rows = cells.len();
+            self.match_unknowns(index, rows);
+        }
         self.enter(index, row * width + column, true);
+    }
+
+    fn is_matrix(&self, level: usize) -> bool {
+        let row = row_at(&self.root, &self.path[..level]);
+        matches!(row.and_then(|r| r.get(self.path[level].0)), Some(Node::Box(Kind::Matrix(_), _)))
+    }
+
+    /// Another equation usually means another unknown. The list after the
+    /// system at `index` only changes if it is one that came with the system.
+    fn match_unknowns(&mut self, index: usize, rows: usize) {
+        let list = |names: &str| Node::Box(Kind::List, vec![names.chars().map(Node::Char).collect()]);
+        let Some((_, new)) = UNKNOWNS.iter().find(|(n, _)| *n == rows) else { return };
+        let row = self.row_mut();
+        if row.get(index + 1) == Some(&Node::Char(','))
+            && row.get(index + 2).is_some_and(|n| UNKNOWNS.iter().any(|(_, names)| *n == list(names)))
+        {
+            row[index + 2] = list(new);
+        }
     }
 
     fn apply(&mut self, action: Action) {
@@ -500,8 +567,10 @@ impl Editor {
             "row": to_json(&self.state.root, Some((&self.state.path, self.state.pos))),
             "empty": self.state.root.is_empty(),
             "text": self.text().unwrap_or_default(),
-            // Rows and columns of the matrix that the cursor is in.
+            // Rows and columns of the matrix, system or list of cases that
+            // the cursor is in.
             "matrix": self.state.matrix().map(|(_, columns, cells, _)| [cells / columns, columns]),
+            "wide": self.state.matrix().is_some_and(|(level, ..)| self.state.is_matrix(level)),
         })
     }
 }
@@ -639,6 +708,43 @@ mod tests {
     }
 
     #[test]
+    fn systems_and_cases() {
+        check("system x + y = 3 down x − y = 1", "solve([x+y=3,x-y=1],[x,y])");
+        check("system x = 1 down y = 2 +row z = 3", "solve([x=1,y=2,z=3],[x,y,z])");
+        check("system x = 1 down y = 2 +row -row", "solve([x=1,y=2],[x,y])");
+        check("system x = 1 down x = 2 right right right right right right back a", "solve([x=1,x=2],[x,a])");
+        check("solve( , x left left system x = 1 down y = 2", "solve([x=1,y=2],[x,y])");
+        check("solve( system x = 1 down y = 2", "solve([x=1,y=2])");
+        // Unknowns of one's own stay.
+        check("system a = 1 down b = 2 right right right right right right back b left left left left left left +row a = 3", "solve([a=1,b=2,a=3],[x,b])");
+        check("piecewise x square right x < 0 right − x", "piecewise(x<0,x^2,-x)");
+        check("piecewise 1 right 0 < x < 1 right 2 right x > 3", "piecewise(0<x<1,1,x>3,2)");
+        check("f paren x ) ≔ piecewise 1 right x < 0 right 2 right x < 1 +row 3", "f(x):=piecewise(x<0,1,x<1,2,3)");
+        check("piecewise 1 right x < 0 right 2 -row", "piecewise(x<0,1)");
+        check("piecewise 1 +column right x < 0 right 2", "piecewise(x<0,1,2)");
+        check("piecewise 7 right right x -row -row", "(7)");
+        check("a piecewise back", "a");
+        assert_eq!(press("piecewise 1").to_json()["matrix"], json!([2, 2]));
+        assert_eq!(press("piecewise 1").to_json()["wide"], json!(false));
+        assert_eq!(press("matrix2 1").to_json()["wide"], json!(true));
+        // Only the last condition may be missing.
+        let mut e = press("piecewise 1 right right 2");
+        assert!(e.text().is_err());
+        e.go_to_gap();
+        e.apply(Action::Type { text: "x>5".into() });
+        assert_eq!(e.text().as_deref(), Ok("piecewise(x>5,1,2)"));
+        for text in [
+            "solve([x+y=3,x-y=1],[x,y])", "piecewise(x<0,-x,x^2)", "piecewise(0<=x<1,x,x>1,2)",
+            "2*piecewise(x<0,1,2)+3", "f(x):=piecewise(x<0 and x>-1,1,2)",
+        ] {
+            let mut e = Editor::default();
+            e.apply(Action::Set { text: text.into() });
+            assert_eq!(e.text().as_deref(), Ok(text));
+            assert!(e.state.root.iter().any(|n| matches!(n, Node::Box(..))), "{text}");
+        }
+    }
+
+    #[test]
     fn gaps_are_reported_and_found() {
         let mut e = press("1 frac 2 right + frac 3");
         assert!(e.text().is_err());
@@ -691,7 +797,7 @@ mod tests {
             "left", "right", "right", "up", "down", "back", "frac", "power", "square", "sqrt", "root",
             "paren", "abs", "1", "2", "3", "x", "x", "+", "−", "·", "sin(", ")", "π", "ℯ", ".", "!",
             "undo", "list", "integral", "definite", "sum", "limit", "derivative", "matrix2", ",", "=",
-            "1by3", "+row", "+column", "-row", "-column",
+            "1by3", "+row", "+column", "-row", "-column", "system", "piecewise", "<",
         ];
         let mut seed = 12345u64;
         let mut next = |n: usize| {

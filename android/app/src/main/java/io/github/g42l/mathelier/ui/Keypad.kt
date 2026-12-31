@@ -103,12 +103,16 @@ private val FunctionKeys = listOf(
     listOf(
         char("′", word("Prime")), call("desolve", ",y"), call("evalf"), call("ifactor"), call("gcd"),
     ),
-    listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", word("Factorial"))),
+    listOf(call("solve", ",x"), call("factor"), call("expand"), call("simplify"), char("!", word("Factorial")),
+        template("system", word("System of equations"), MathBox("system", listOf(Gap, Gap), 1)),
+    ),
     listOf(
         template("list", word("List"), MathBox("list", listOf(Gap))),
         call("partfrac", ",x"), call("binomial"),
         Key("i", word("Imaginary unit"), Edit.type("ⅈ")),
         char("∞", word("Infinity")),
+        // Drawn as a system, which says nothing about the last condition.
+        template("piecewise", word("Piecewise function"), MathBox("system", listOf(Gap, Gap, Gap, Gap), 2)),
     ),
 )
 
@@ -166,6 +170,8 @@ fun Keypad(
     onHide: () -> Unit,
     /** Rows and columns of the matrix that the cursor is in. */
     matrix: Pair<Int, Int>? = null,
+    /** Whether that has columns to add. */
+    wide: Boolean = true,
     /** Keys on the first page, by name, that have to make room for others. */
     replaced: Map<String, String> = emptyMap(),
     /** Whether the size of a new matrix is being chosen. */
@@ -187,7 +193,7 @@ fun Keypad(
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         // At the top, so that no key moves under the finger.
-        if (matrix != null) MatrixRow(matrix, onEdit)
+        if (matrix != null) MatrixRow(matrix, wide, onEdit)
         KeyRow {
             for (p in KeypadPage.entries) {
                 TextKey(p.label, tr("Page {0}", p.label), if (p == page) strong else Color.Transparent, 36, chosen = p == page) { onPage(p) }
@@ -261,17 +267,18 @@ fun Keypad(
     }
 }
 
-/** Changes the size of the matrix that the cursor is in. */
+/** Changes the size of the matrix, system or list of cases that the cursor is in. */
 @Composable
-private fun MatrixRow(size: Pair<Int, Int>, onEdit: (Edit) -> Unit) {
+private fun MatrixRow(size: Pair<Int, Int>, wide: Boolean, onEdit: (Edit) -> Unit) {
     val color = MaterialTheme.colorScheme.secondaryContainer
     val ink = MaterialTheme.colorScheme.onSecondaryContainer
     KeyRow {
         Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
-            Text("${size.first} × ${size.second}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+            Text(if (wide) "${size.first} × ${size.second}" else tr("Rows: {0}", size.first), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
         }
         IconKey(MathelierIcons.AddRow, tr("Add a row"), color, 36, ink) { onEdit(Edit.AddRow) }
         IconKey(MathelierIcons.RemoveRow, tr("Remove the row"), color, 36, ink) { onEdit(Edit.RemoveRow) }
+        if (!wide) return@KeyRow
         IconKey(MathelierIcons.AddColumn, tr("Add a column"), color, 36, ink) { onEdit(Edit.AddColumn) }
         IconKey(MathelierIcons.RemoveColumn, tr("Remove the column"), color, 36, ink) { onEdit(Edit.RemoveColumn) }
     }

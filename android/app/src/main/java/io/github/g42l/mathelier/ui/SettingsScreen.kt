@@ -4,8 +4,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -36,7 +33,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,14 +56,12 @@ import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.R
 import io.github.g42l.mathelier.core.Language
 import io.github.g42l.mathelier.core.tr
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 const val SOURCE_CODE = "https://github.com/G42L/mathelier"
 private const val PRIVACY = "$SOURCE_CODE/blob/main/PRIVACY.md"
 private const val MAIL = "g42l.dev@gmail.com"
-private const val JSON = "application/json"
 
 @Composable
 fun SettingsScreen(model: AppViewModel) {
@@ -90,30 +84,12 @@ fun SettingsScreen(model: AppViewModel) {
 @Composable
 private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
     var noMail by remember { mutableStateOf(false) }
-    var question by remember { mutableStateOf<Question?>(null) }
-    // Some apps don't give JSON files their proper type.
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) model.openFile(uri)
-    }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(JSON)) { uri ->
-        if (uri != null) model.saveCopy(uri)
-    }
-    question?.let { q ->
-        AlertDialog(
-            onDismissRequest = { question = null },
-            title = { Text(q.title) },
-            text = { Text(tr("It replaces what is open now. You can go back to that once, here in the settings.")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    question = null
-                    q.action()
-                }) { Text(q.button) }
-            },
-            dismissButton = { TextButton(onClick = { question = null }) { Text(tr("Cancel")) } },
-        )
-    }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Heading(tr("Document"))
+        Line(MathelierIcons.Open, model.openDocument.name) { model.showDocuments = true }
+        Note(tr("Everything in the app belongs to the open document. Here you can switch to another one."))
+
         Heading(tr("Angles"))
         Toggle(listOf(false, true), model.document.degrees, { if (it) tr("Degrees") else tr("Radians") }, model::changeDegrees)
         Note(tr("For the calculator, graphs and table. Variables keep their values. Python always uses radians, and geometry shows degrees."))
@@ -124,22 +100,6 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
         Toggle(Look.entries, model.look, { it.label }, model::changeLook)
         Note(tr("Accent colour"))
         AccentChoice(model.accent, model::changeAccent)
-
-        Heading(tr("Document"))
-        Note(tr("Everything in the app is one document. It is saved automatically."))
-        Line(MathelierIcons.Save, tr("Save a copy")) { save.launch("mathelier-${LocalDate.now()}.json") }
-        Line(MathelierIcons.Open, tr("Open a file")) {
-            question = Question(tr("Open a file?"), tr("Choose a file")) { open.launch(arrayOf(JSON, "text/*", "application/octet-stream")) }
-        }
-        Line(MathelierIcons.Add, tr("New document")) { question = Question(tr("Start a new document?"), tr("Start"), model::newDocument) }
-        if (model.hasPrevious) Line(MathelierIcons.Undo, tr("Go back to the previous document"), model::openPrevious)
-        model.fileMessage?.let {
-            Text(
-                it.text,
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                color = if (it.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
-        }
 
         Heading(tr("About"))
         val context = LocalContext.current
@@ -168,10 +128,8 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
     }
 }
 
-private class Question(val title: String, val button: String, val action: () -> Unit)
-
 @Composable
-private fun Heading(text: String) = Text(
+internal fun Heading(text: String) = Text(
     text,
     Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp).semantics { heading() },
     style = MaterialTheme.typography.titleMedium,
@@ -179,7 +137,7 @@ private fun Heading(text: String) = Text(
 )
 
 @Composable
-private fun Note(text: String) = Text(
+internal fun Note(text: String) = Text(
     text,
     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
     style = MaterialTheme.typography.bodyMedium,
@@ -242,7 +200,7 @@ private fun LanguageMenu(model: AppViewModel) {
 }
 
 @Composable
-private fun Line(icon: ImageVector, text: String, onClick: () -> Unit) {
+internal fun Line(icon: ImageVector, text: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

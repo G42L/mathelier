@@ -102,6 +102,25 @@ pub struct Object {
     /// How far a measurement's label was dragged, in screen units (dp).
     #[serde(default)]
     pub shift: P,
+    /// Variables of the calculator that follow the numbers of a measurement,
+    /// in their order. Empty text for a number without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
+}
+
+/// A number of a measurement.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Quantity {
+    pub what: String,
+    pub value: String,
+    /// The variable that follows it, if any.
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Measured {
+    pub id: Id,
+    pub quantities: Vec<Quantity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -312,6 +331,15 @@ impl Geometry {
             let corners = !matches!(&o.shape, Shape::Polygon { corners } if corners.len() < 3);
             corners && o.id < u64::MAX / 2 && o.shape.uses().iter().all(|u| known.contains(u)) && known.insert(o.id)
         });
+        let mut used = std::collections::BTreeSet::new();
+        for o in &mut self.objects {
+            o.links.truncate(2);
+            for name in &mut o.links {
+                if !name.is_empty() && !used.insert(name.clone()) {
+                    name.clear();
+                }
+            }
+        }
         self.next_id = self.next_id.max(known.last().map_or(1, |id| id + 1)).min(u64::MAX / 2 + 1);
     }
 
@@ -327,7 +355,7 @@ impl Geometry {
     fn values(&self) -> Values {
         let mut v = Values::new();
         for o in &self.objects {
-            if let Some(mut value) = Self::value(&o.shape, &v) {
+            if let Some(mut value) = Self::value(o, &v) {
                 if let Value::Text { at, angle, .. } = &mut value {
                     let unit = self.unit();
                     let away = match angle {
@@ -350,7 +378,8 @@ impl Geometry {
 
     /// Nothing if it can't exist at the moment, such as the crossing of
     /// circles that are apart.
-    fn value(shape: &Shape, v: &Values) -> Option<Value> {
+    fn value(o: &Object, v: &Values) -> Option<Value> {
+        let shape = &o.shape;
         let point = |id: &Id| match v.get(id)? {
             Value::Point(p) => Some(*p),
             _ => None,
@@ -358,6 +387,25 @@ impl Geometry {
         let direction = |id: &Id| match v.get(id)? {
             Value::Straight { a, b, .. } => Some(b.minus(*a)).filter(|d| d.length() > 0.0),
             _ => None,
+        };
+        // One line for each number, after the name of its variable.
+        let text = || -> Option<String> {
+            let sizes = Self::sizes(shape, v)?;
+            let several = sizes.len() > 1;
+            let unit = if matches!(shape, Shape::Angle { .. }) { "°" } else { "" };
+            let lines = sizes.iter().enumerate().map(|(i, (what, size))| {
+                let size = format!("{}{unit}", show(*size));
+                match o.links.get(i).filter(|n| !n.is_empty()) {
+                    Some(name) => format!("{name} = {size}"),
+                    None if several => match *what {
+                        "Radius" => tr!("r = {0}", size),
+                        "Area" => tr!("area = {0}", size),
+                        _ => tr!("perimeter = {0}", size),
+                    },
+                    None => size,
+                }
+            });
+            Some(lines.collect::<Vec<_>>().join("\n"))
         };
         let endless = |a: P, d: P| Value::Straight { a, b: a.plus(d, 1.0), segment: false };
         Some(match shape {
@@ -385,22 +433,18 @@ impl Geometry {
             Shape::Polygon { corners } => Value::Polygon(corners.iter().map(point).collect::<Option<_>>()?),
             Shape::Distance { a, b } => {
                 let (a, b) = (point(a)?, point(b)?);
-                Value::Text { text: show(b.minus(a).length()), at: center(&[a, b]), angle: None }
+                Value::Text { text: text()?, at: center(&[a, b]), angle: None }
             }
             Shape::Size { of } => match v.get(of)? {
                 Value::Straight { a, b, segment: true } => {
-                    Value::Text { text: show(b.minus(*a).length()), at: center(&[*a, *b]), angle: None }
+                    Value::Text { text: text()?, at: center(&[*a, *b]), angle: None }
                 }
                 Value::Circle { center, radius } => Value::Text {
-                    text: tr!("r = {0}\narea = {1}", show(*radius), show(std::f64::consts::PI * radius * radius)),
+                    text: text()?,
                     at: center.plus(P::new(0.0, -0.5), *radius),
                     angle: None,
                 },
-                Value::Polygon(p) => {
-                    let (area, around) = polygon_size(p);
-                    let text = tr!("area = {0}\nperimeter = {1}", show(area), show(around));
-                    Value::Text { text, at: center(p), angle: None }
-                }
+                Value::Polygon(p) => Value::Text { text: text()?, at: center(p), angle: None },
                 _ => return None,
             },
             Shape::Angle { a, b, c } => {
@@ -408,9 +452,75 @@ impl Geometry {
                 if a == b || b == c {
                     return None;
                 }
-                Value::Text { text: format!("{}°", show(angle(a, b, c))), at: b, angle: Some([a, b, c]) }
+                Value::Text { text: text()?, at: b, angle: Some([a, b, c]) }
             }
         })
+    }
+
+    /// The numbers of a measurement and what they are.
+    fn sizes(shape: &Shape, v: &Values) -> Option<Vec<(&'static str, f64)>> {
+        let point = |id: &Id| match v.get(id)? {
+            Value::Point(p) => Some(*p),
+            _ => None,
+        };
+        Some(match shape {
+            Shape::Distance { a, b } => vec![(word("Length"), point(b)?.minus(point(a)?).length())],
+            Shape::Size { of } => match v.get(of)? {
+                Value::Straight { a, b, segment: true } => vec![(word("Length"), b.minus(*a).length())],
+                Value::Circle { radius, .. } => {
+                    vec![(word("Radius"), *radius), (word("Area"), std::f64::consts::PI * radius * radius)]
+                }
+                Value::Polygon(p) => {
+                    let (area, around) = polygon_size(p);
+                    vec![(word("Area"), area), (word("Perimeter"), around)]
+                }
+                _ => return None,
+            },
+            Shape::Angle { a, b, c } => vec![(word("Angle"), angle(point(a)?, point(b)?, point(c)?))],
+            _ => return None,
+        })
+    }
+
+    /// The measurement at a position.
+    pub fn measured(&self, touch: &Touch) -> Option<Measured> {
+        let v = self.values();
+        let id = self.find(&v, touch, |v| matches!(v, Value::Text { .. }))?;
+        let o = self.objects.iter().find(|o| o.id == id)?;
+        let sizes = Self::sizes(&o.shape, &v)?;
+        let unit = if matches!(o.shape, Shape::Angle { .. }) { "°" } else { "" };
+        let quantities = sizes.into_iter().enumerate().map(|(i, (what, size))| Quantity {
+            what: tr!(what),
+            value: format!("{}{unit}", show(size)),
+            name: o.links.get(i).cloned().unwrap_or_default(),
+        });
+        Some(Measured { id, quantities: quantities.collect() })
+    }
+
+    /// The variables that follow measurements, with their current numbers.
+    pub fn linked(&self) -> Vec<(String, f64)> {
+        if self.objects.iter().all(|o| o.links.is_empty()) {
+            return Vec::new();
+        }
+        let v = self.values();
+        self.objects
+            .iter()
+            .filter(|o| !o.links.is_empty())
+            .filter_map(|o| Some((o, Self::sizes(&o.shape, &v)?)))
+            .flat_map(|(o, sizes)| o.links.iter().cloned().zip(sizes.into_iter().map(|(_, size)| size)))
+            .filter(|(name, size)| !name.is_empty() && size.is_finite())
+            .collect()
+    }
+
+    /// `name` no longer follows a measurement.
+    pub fn unlink(&mut self, name: &str) {
+        for o in &mut self.objects {
+            for link in o.links.iter_mut().filter(|l| *l == name) {
+                link.clear();
+            }
+            if o.links.iter().all(String::is_empty) {
+                o.links.clear();
+            }
+        }
     }
 
     fn add(&mut self, shape: Shape) -> Result<Id, String> {
@@ -423,7 +533,7 @@ impl Geometry {
         let name = if shape.is_point() { self.free_name() } else { String::new() };
         let id = self.next_id;
         self.next_id += 1;
-        self.objects.push(Object { id, name, shape, shift: P::default() });
+        self.objects.push(Object { id, name, shape, shift: P::default(), links: Vec::new() });
         Ok(id)
     }
 
@@ -654,7 +764,7 @@ impl Workshop {
         let first_is_point = self.chosen.first().and_then(|id| g.shape(*id)).is_some_and(Shape::is_point);
         let hint = match (self.tool, n) {
             (Tool::Move, _) if g.objects.is_empty() => word("Choose a tool to start drawing"),
-            (Tool::Move, _) => word("Drag points and shapes, or the background"),
+            (Tool::Move, _) => word("Drag points and shapes. Tap a measurement to use it in the calculator"),
             (Tool::Point, _) => word("Tap to place a point"),
             (Tool::Segment | Tool::Line, 0) => word("Tap the first point"),
             (Tool::Segment | Tool::Line, _) => word("Tap the second point"),
@@ -716,6 +826,20 @@ impl Workshop {
         self.chosen.clear();
         if !g.objects.is_empty() {
             self.remember(std::mem::take(&mut g.objects));
+        }
+    }
+
+    /// Lets variables follow the numbers of a measurement.
+    pub fn link(&mut self, g: &mut Geometry, id: Id, names: Vec<String>) {
+        let before = g.objects.clone();
+        for name in names.iter().filter(|n| !n.is_empty()) {
+            g.unlink(name);
+        }
+        if let Some(o) = g.objects.iter_mut().find(|o| o.id == id) {
+            o.links = if names.iter().all(String::is_empty) { Vec::new() } else { names };
+        }
+        if g.objects != before {
+            self.remember(before);
         }
     }
 

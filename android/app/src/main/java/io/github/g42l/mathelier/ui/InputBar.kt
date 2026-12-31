@@ -109,7 +109,8 @@ private fun CopyMenu(model: AppViewModel, field: Field, open: Boolean, onClose: 
 fun FieldKeypad(model: AppViewModel, field: Field) {
     BackHandler { model.keypadOpen = false }
     val frame = LocalSpace.current
-    val matrix = model.editor(field).matrix
+    val editor = model.editor(field)
+    val matrix = editor.matrix
     BoxWithConstraints(contentAlignment = Alignment.BottomCenter, modifier = if (frame.wide) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
         // Up to seven rows of keys, below the row with the pages. In a tall
         // frame, about half of the height is for the keypad.
@@ -126,6 +127,7 @@ fun FieldKeypad(model: AppViewModel, field: Field) {
                 onText = { model.changeTextMode(true) },
                 onHide = { model.keypadOpen = false },
                 matrix = matrix,
+                wide = editor.wide,
                 picking = model.pickingSize,
                 onPicking = { model.pickingSize = it },
                 replaced = when {

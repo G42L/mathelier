@@ -86,6 +86,11 @@ enum Request {
     /// Starts a drag; answers with what it moves, if anything.
     GeometryGrab { touch: Touch },
     GeometryDrag { id: u64, touch: Touch, by: P },
+    /// The measurement here, to use its numbers in the calculator.
+    GeometryMeasured { touch: Touch },
+    GeometryLink { id: u64, names: Vec<String> },
+    /// Passes changed measurements on to their variables.
+    GeometryFollow,
     GeometryUndo,
     GeometryRedo,
     GeometryClear,
@@ -316,12 +321,24 @@ impl Session {
                 self.workshop.drag(&mut self.document.geometry, id, touch, by);
                 return Ok(Value::Null);
             }
+            Request::GeometryMeasured { touch } => return Ok(json!(self.document.geometry.measured(&touch))),
+            Request::GeometryLink { id, names } => {
+                self.document.check_links(&names)?;
+                self.workshop.link(&mut self.document.geometry, id, names);
+                self.document.follow_geometry();
+                return Ok(Value::Null);
+            }
+            Request::GeometryFollow => return Ok(json!(self.document.follow_geometry())),
             Request::GeometryUndo => {
+                let before = self.document.geometry.linked();
                 self.workshop.undo(&mut self.document.geometry);
+                self.document.keep_unlinked(&before);
                 return Ok(Value::Null);
             }
             Request::GeometryRedo => {
+                let before = self.document.geometry.linked();
                 self.workshop.redo(&mut self.document.geometry);
+                self.document.keep_unlinked(&before);
                 return Ok(Value::Null);
             }
             Request::GeometryClear => {
@@ -348,6 +365,7 @@ impl Session {
                 let others: Map<String, Value> = others.map(|s| (s.name.clone(), json!(s.source))).collect();
                 return Ok(json!({
                     "name": script.name, "source": script.source, "scripts": others, "values": d.values(),
+                    "definitions": d.definitions, "degrees": d.definitions.degrees,
                 }));
             }
             Request::Put { name, value } => {
@@ -386,6 +404,9 @@ impl Session {
             | Request::GeometryTap { .. }
             | Request::GeometryGrab { .. }
             | Request::GeometryDrag { .. }
+            | Request::GeometryMeasured { .. }
+            | Request::GeometryLink { .. }
+            | Request::GeometryFollow
             | Request::GeometryUndo
             | Request::GeometryRedo
             | Request::GeometryClear
@@ -1019,4 +1040,3 @@ pub fn submit(
     };
     d.history.iter().find(|e| e.id == id).expect("just added").outcome.clone()
 }
-

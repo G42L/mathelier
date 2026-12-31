@@ -1,6 +1,7 @@
 """Mathelier's calculator, table and graphs in scripts.
 
 get("a")               a variable, or a column of the table as a list
+get("f")               a function of the calculator: f = get("f"); f(2)
 put("a", 5)            sets a variable of the calculator to a number or list
 plot([1, 2, 3])        a line through points; also plot(x, y)
 scatter(x, y)          separate points
@@ -18,6 +19,7 @@ __all__ = ["get", "put", "plot", "scatter", "graph", "show"]
 
 _LIMIT = 5000
 _values = None
+_functions = None
 _series = []
 
 
@@ -28,13 +30,53 @@ def _all_values():
     return _values
 
 
+class _Function:
+    """A function of the calculator, for real numbers."""
+
+    def __init__(self, name, params, body):
+        self.__name__ = name
+        self._params = params
+        self._body = body
+
+    def __repr__(self):
+        return f"{self.__name__}({', '.join(self._params)}) = {self._body}"
+
+    def __call__(self, *arguments):
+        name, count = self.__name__, len(self._params)
+        if len(arguments) != count:
+            raise TypeError(f"{name}() takes {count} number{'s' if count > 1 else ''}, not {len(arguments)}")
+        for a in arguments:
+            if isinstance(a, bool) or not isinstance(a, numbers.Real):
+                raise TypeError(f"{name}() takes real numbers, not {type(a).__name__}")
+        arguments = [float(a) for a in arguments]
+        shown = f"{name}({', '.join(f'{a:g}' for a in arguments)})"
+        if not all(map(math.isfinite, arguments)):
+            raise ValueError(f"{shown} has no value")
+        answer = json.loads(_host.call(name, json.dumps(arguments)))
+        if "error" in answer:
+            raise RuntimeError(f"{name}() can't be calculated in a script: {answer['error']}")
+        if answer["value"] is None:
+            raise ValueError(f"{shown} has no real value")
+        return answer["value"]
+
+
+def _all_functions():
+    global _functions
+    if _functions is None:
+        _functions = {n: _Function(n, f["params"], f["body"]) for n, f in json.loads(_host.functions()).items()}
+    return _functions
+
+
 def get(name):
     values = _all_values()
     if name in values:
         value = values[name]
         return list(value) if isinstance(value, list) else value
-    known = ", ".join(sorted(values)) or "none"
-    raise KeyError(f"no variable or column {name!r} with a value; there are: {known}")
+    functions = _all_functions()
+    if name in functions:
+        return functions[name]
+    known = ", ".join(sorted([*values, *functions])) or "none"
+    raise KeyError(f"no variable, function or column {name!r} with a value; there are: {known}")
 
 
 def _expression(value):
@@ -58,7 +100,9 @@ def put(name, value):
         value = list(value)
         text = "[" + ",".join(map(_expression, value)) + "]"
     _host.event(json.dumps({"type": "put", "name": name, "value": text}))
-    _all_values()[name] = value
+    _host.define(name, text)
+    if name not in _all_functions():
+        _all_values()[name] = value
 
 
 def _add(x, y, line, label):

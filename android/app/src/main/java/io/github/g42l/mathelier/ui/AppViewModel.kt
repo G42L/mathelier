@@ -6,7 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.util.AtomicFile
+import android.provider.OpenableColumns
 import android.util.Log
 import android.util.LruCache
 import android.view.KeyEvent
@@ -30,6 +30,7 @@ import io.github.g42l.mathelier.core.Comparison
 import io.github.g42l.mathelier.core.Core
 import io.github.g42l.mathelier.core.CoreException
 import io.github.g42l.mathelier.core.CurveKind
+import io.github.g42l.mathelier.core.Documents
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.EditorState
 import io.github.g42l.mathelier.core.EditorText
@@ -46,6 +47,7 @@ import io.github.g42l.mathelier.core.Located
 import io.github.g42l.mathelier.core.MAX_COLUMNS
 import io.github.g42l.mathelier.core.MAX_ROWS
 import io.github.g42l.mathelier.core.MathRow
+import io.github.g42l.mathelier.core.Measured
 import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.Near
@@ -66,7 +68,6 @@ import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.python.PythonClient
 import io.github.g42l.mathelier.python.ScriptRunner
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -116,7 +117,16 @@ class AppViewModel @JvmOverloads constructor(
 ) : AndroidViewModel(app) {
     private val core = Core()
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val file = AtomicFile(File(app.filesDir, "document.json"))
+    private lateinit var files: Documents
+
+    /** All documents, and the one that is open. */
+    var documents by mutableStateOf<List<Documents.Item>>(emptyList())
+        private set
+    var openDocument by mutableStateOf(Documents.Item(Documents.FIRST, ""))
+        private set
+    /** Can be brought back until another one is deleted. */
+    var deletedDocument by mutableStateOf<Documents.Item?>(null)
+        private set
 
     /** Nothing has ever been saved on this device. */
     private var firstStart = false
@@ -145,13 +155,11 @@ class AppViewModel @JvmOverloads constructor(
     var language by mutableStateOf(Language.English)
         private set
     var showSettings by mutableStateOf(false)
+    var showDocuments by mutableStateOf(false)
     /** Marks what is chosen or active. */
     var accent by mutableStateOf(Color(settings.getInt(ACCENT, Gold.toArgb())))
         private set
     var look by mutableStateOf(Look.entries.find { it.name == settings.getString(LOOK, null) } ?: Look.System)
-        private set
-    private val previousFile = AtomicFile(File(app.filesDir, "previous.json"))
-    var hasPrevious by mutableStateOf(previousFile.baseFile.exists())
         private set
 
     data class FileMessage(val text: String, val failed: Boolean = false)
@@ -695,6 +703,7 @@ class AppViewModel @JvmOverloads constructor(
 
     fun openScreen(target: Screen) {
         if (tab == Screen.Data && target != Screen.Data) storeCell()
+        if (tab == Screen.Geometry && target != Screen.Geometry) followGeometry()
         tab = target
         keypadOpen = target == Screen.Calculator
         keypadPage = KeypadPage.Numbers
@@ -758,6 +767,40 @@ class AppViewModel @JvmOverloads constructor(
 
     // Geometry
 
+    // Measurements in the calculator
+
+    /** A measurement whose numbers are being given names. */
+    var measured by mutableStateOf<Measured?>(null)
+        private set
+    var linkError by mutableStateOf<String?>(null)
+
+    /** Lets variables follow the numbers, or not where the name is empty. */
+    fun linkMeasured(names: List<String>) {
+        val m = measured ?: return
+        try {
+            core.geometryLink(m.id, names.map(String::trim))
+        } catch (e: CoreException) {
+            linkError = e.message
+            return
+        }
+        closeMeasured()
+        geometryChanged()
+        changed()
+        settle()
+    }
+
+    fun closeMeasured() {
+        measured = null
+        linkError = null
+    }
+
+    /** Passes on what changed in the drawing. Dragging alone doesn't, to stay fast. */
+    private fun followGeometry() {
+        if (!core.geometryFollow()) return
+        changed()
+        settle()
+    }
+
     private fun geometryChanged() {
         geometry = core.geometry()
         saveSoon()
@@ -772,6 +815,10 @@ class AppViewModel @JvmOverloads constructor(
 
     fun tapGeometry(touch: Touch) {
         geometryError = null
+        if (geometryTool == GeometryTool.Move) {
+            measured = core.geometryMeasured(touch)
+            return
+        }
         try {
             core.geometryTap(touch)
         } catch (e: CoreException) {
@@ -1202,13 +1249,16 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun save() {
+    /** Answers whether there was space for it. */
+    fun save(): Boolean {
         if (tab == Screen.Data) storeCell()
-        write(file, core.save())
+        followGeometry()
+        val saved = files.write(openDocument.id, core.save())
         settings.edit()
             .putString(GRAPH_SIZE, "${graphSize.width} ${graphSize.height}")
             .putString(GEOMETRY_SIZE, "${geometrySize.width} ${geometrySize.height}")
             .apply()
+        return saved
     }
 
     private fun savedSize(name: String): IntSize {
@@ -1216,36 +1266,28 @@ class AppViewModel @JvmOverloads constructor(
         return if (numbers.size == 2 && numbers.all { it > 0 }) IntSize(numbers[0], numbers[1]) else IntSize.Zero
     }
 
-    private fun write(file: AtomicFile, text: String): Boolean {
-        val out = try {
-            file.startWrite()
-        } catch (_: IOException) {
-            return false // Storage full: the previous version stays in place.
-        }
-        return try {
-            out.write(text.toByteArray())
-            file.finishWrite(out)
-            true
-        } catch (_: IOException) {
-            file.failWrite(out)
-            false
-        }
-    }
-
     private fun restore() {
+        files = Documents(getApplication<Application>().filesDir)
+        listDocuments()
         val text = try {
-            file.readFully().decodeToString()
+            files.read(openDocument.id)
         } catch (_: IOException) {
-            firstStart = true
+            firstStart = files.all.size == 1 && openDocument.id == Documents.FIRST
             return
         }
         try {
             core.load(text)
         } catch (_: CoreException) {
             // Keep the unreadable file for inspection and start afresh.
-            file.baseFile.renameTo(File(file.baseFile.path + ".unreadable"))
+            files.setAside(openDocument.id)
         }
         readAll()
+    }
+
+    private fun listDocuments() {
+        documents = files.all
+        openDocument = files.open
+        deletedDocument = files.deleted
     }
 
     private fun readAll() {
@@ -1331,7 +1373,7 @@ class AppViewModel @JvmOverloads constructor(
                 return@launch
             }
             if (text == null) fileMessage = FileMessage(tr("This file is too large to be a document."), failed = true)
-            else replace(text, tr("Opened."))
+            else openNew(text, fileName(uri), tr("Opened."))
         }
     }
 
@@ -1346,27 +1388,94 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
+    /** What a file is called, without its ending. */
+    private suspend fun fileName(uri: Uri): String? = withContext(Dispatchers.IO) {
+        val name = try {
+            getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (_: Exception) { // Other apps answer, so anything can happen.
+            null
+        }
+        (name ?: uri.lastPathSegment)?.substringAfterLast('/')?.removeSuffix(".json")
+    }
+
     fun newDocument() {
         val blank = Core()
         try {
-            replace(blank.save(), tr("Started a new document."))
+            openNew(blank.save(), null, tr("Started a new document."))
         } finally {
             blank.close()
         }
     }
 
-    fun openPrevious() {
-        try {
-            replace(previousFile.readFully().decodeToString(), tr("Went back."))
+    fun openDocument(id: String) {
+        if (id == openDocument.id) return
+        val text = try {
+            files.read(id)
         } catch (_: IOException) {
-            hasPrevious = false
+            fileMessage = FileMessage(tr("The file could not be read."), failed = true)
+            return
         }
+        replace(text, null) { files.choose(id) }
     }
 
-    /** Opens [text] and keeps what was open as the previous document. */
-    private fun replace(text: String, done: String) {
+    fun renameDocument(id: String, name: String) {
+        files.rename(id, name)
+        listDocuments()
+    }
+
+    fun copyDocument(id: String) {
+        fileMessage = null
+        if (id == openDocument.id) save()
+        val name = files.all.first { it.id == id }.name
+        val copy = try {
+            files.add(files.read(id), tr("{0} (copy)", name), after = id)
+        } catch (_: IOException) {
+            null
+        }
+        if (copy == null) fileMessage = noSpace()
+        listDocuments()
+    }
+
+    /** Opens another one first if it is open. There always is one. */
+    fun deleteDocument(id: String) {
+        fileMessage = null
+        if (id == openDocument.id) {
+            val at = files.all.indexOfFirst { it.id == id }
+            val next = files.all.getOrNull(at + 1) ?: files.all.getOrNull(at - 1)
+            if (next != null) openDocument(next.id) else newDocument()
+            // Without space or with a damaged file, everything stays.
+            if (id == openDocument.id) return
+            fileMessage = null
+        }
+        files.delete(id)
+        listDocuments()
+    }
+
+    fun bringDocumentBack() {
+        files.bringBack()
+        listDocuments()
+    }
+
+    private fun noSpace() = FileMessage(tr("There is no space left on this device."), failed = true)
+
+    /** Opens [text] as another document. */
+    private fun openNew(text: String, name: String?, done: String) = replace(text, done) {
+        files.add(text, name)?.let { files.choose(it.id) } ?: throw IOException()
+    }
+
+    /**
+     * Shows [text] instead of what is open, which is saved first. [choose]
+     * makes it the open document, or throws an [IOException].
+     */
+    private fun replace(text: String, done: String?, choose: () -> Unit) {
         if (running) cas.stop()
         if (scriptRunning) stopScript()
+        saving?.cancel()
+        if (!save()) {
+            fileMessage = noSpace()
+            return
+        }
         val old = core.save()
         try {
             core.load(text)
@@ -1374,8 +1483,15 @@ class AppViewModel @JvmOverloads constructor(
             fileMessage = FileMessage("${e.message}.", failed = true)
             return
         }
+        try {
+            choose()
+        } catch (_: IOException) {
+            core.load(old)
+            fileMessage = noSpace()
+            return
+        }
+        listDocuments()
         generation++
-        hasPrevious = write(previousFile, old)
         inputError = null
         graphError = null
         tableError = null
@@ -1396,7 +1512,8 @@ class AppViewModel @JvmOverloads constructor(
         clearTrace()
         changed()
         save()
-        fileMessage = FileMessage(done)
+        fileMessage = done?.let { FileMessage(it) }
+        settle()
     }
 
     private companion object {

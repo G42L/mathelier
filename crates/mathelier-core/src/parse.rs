@@ -244,15 +244,30 @@ impl Parser {
             return Ok(Ast::Not(Box::new(self.comparison()?)));
         }
         let a = self.sum()?;
+        let Some(op) = self.relation() else { return Ok(a) };
+        let mut last = self.sum()?;
+        let mut all = bin(op, a, last.clone());
+        // `0<x<1` is two conditions.
+        while matches!(op, Op::Lt | Op::Le | Op::Gt | Op::Ge) {
+            let Some(next) = self.relation() else { break };
+            self.deeper()?;
+            let b = self.sum()?;
+            all = bin(Op::And, all, bin(next, last, b.clone()));
+            last = b;
+        }
+        Ok(all)
+    }
+
+    fn relation(&mut self) -> Option<Op> {
         for (symbol, op) in [
             ("<=", Op::Le), (">=", Op::Ge), ("==", Op::Eq), ("!=", Op::Ne),
             ("<", Op::Lt), (">", Op::Gt), ("=", Op::Eq),
         ] {
             if self.accept(symbol) {
-                return Ok(bin(op, a, self.sum()?));
+                return Some(op);
             }
         }
-        Ok(a)
+        None
     }
 
     fn sum(&mut self) -> Parsed {

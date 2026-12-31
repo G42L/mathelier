@@ -19,10 +19,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -47,12 +54,15 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.g42l.mathelier.core.Drawn
 import io.github.g42l.mathelier.core.DrawnKind
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
+import io.github.g42l.mathelier.core.Measured
 import io.github.g42l.mathelier.core.Touch
 import io.github.g42l.mathelier.core.tr
 import kotlin.math.PI
@@ -88,6 +98,43 @@ fun GeometryScreen(model: AppViewModel) {
         },
         side = { Box(Modifier.verticalScroll(rememberScrollState())) { ToolGrid(model, if (wide) 3 else 7) } },
         sideWidth = 176.dp,
+    )
+    model.measured?.let { MeasuredDialog(model, it) }
+}
+
+/** Gives the numbers of a measurement names for the calculator. */
+@Composable
+private fun MeasuredDialog(model: AppViewModel, measured: Measured) {
+    val names = remember(measured) { measured.quantities.map { it.name }.toMutableStateList() }
+    AlertDialog(
+        onDismissRequest = model::closeMeasured,
+        title = { Text(tr("Use in the calculator")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                measured.quantities.forEachIndexed { i, q ->
+                    OutlinedTextField(
+                        value = names[i],
+                        onValueChange = {
+                            names[i] = it
+                            model.linkError = null
+                        },
+                        label = { Text(tr("Variable for {0} = {1}", q.what, q.value)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { model.linkMeasured(names) }),
+                    )
+                }
+                val error = model.linkError
+                Text(
+                    error ?: tr("A variable follows the drawing until you give it another value."),
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { model.linkMeasured(names) }) { Text(tr("Done")) } },
+        dismissButton = { TextButton(onClick = model::closeMeasured) { Text(tr("Cancel")) } },
     )
 }
 
@@ -242,7 +289,7 @@ private fun DrawScope.drawObject(o: Drawn, map: Mapping, p: Palette, measurer: T
             drawText(measurer.measure(o.name, label), topLeft = c + Offset(8.dp.toPx(), -24.dp.toPx()))
         }
         DrawnKind.Text -> Unit
-        DrawnKind.Angle -> angle(at(0), at(1), at(2), o.text == "90°", p.angle)
+        DrawnKind.Angle -> angle(at(0), at(1), at(2), o.text.substringAfterLast(' ') == "90°", p.angle)
     }
 }
 

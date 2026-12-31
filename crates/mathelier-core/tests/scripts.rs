@@ -63,3 +63,17 @@ fn variables_and_columns_go_both_ways() {
         assert!(r.is_err(), "{bad}");
     }
 }
+
+#[test]
+fn scripts_get_functions() {
+    let mut s = Session::default();
+    let commit = json!({"op": "commit", "input": "f(x):=a*x^2", "result": {"Ok": {"exact": "f(x):=a*x^2", "approx": null}}});
+    ask(&mut s, commit).unwrap();
+    ask(&mut s, json!({"op": "put", "name": "a", "value": "2"})).unwrap();
+    ask(&mut s, json!({"op": "set_degrees", "degrees": true})).unwrap();
+    ask(&mut s, json!({"op": "set_script", "name": "main", "source": ""})).unwrap();
+    let program = ask(&mut s, json!({"op": "prepare_script", "name": "main"})).unwrap();
+    assert_eq!(program["definitions"]["f"]["params"], json!(["x"]));
+    assert_eq!(program["definitions"]["a"]["body"], "2");
+    assert_eq!(program["degrees"], true);
+}

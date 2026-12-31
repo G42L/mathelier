@@ -1235,6 +1235,7 @@ dependencies = [
 name = "mathelier-python"
 version = "0.1.0"
 dependencies = [
+ "mathelier-core",
  "rustpython-compiler-core",
  "rustpython-derive",
  "rustpython-pylib",

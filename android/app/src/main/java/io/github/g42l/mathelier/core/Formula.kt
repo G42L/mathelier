@@ -57,8 +57,10 @@ data class EditorState(
     val empty: Boolean,
     /** Empty if incomplete. */
     val text: String,
-    /** Rows and columns of the matrix that the cursor is in. */
+    /** Rows and columns of the matrix, system or list of cases that the cursor is in. */
     val matrix: Pair<Int, Int>? = null,
+    /** Whether that has columns to add, unlike a system or a list of cases. */
+    val wide: Boolean = true,
 ) {
     companion object {
         val Empty = EditorState(MathRow(emptyList(), 0), true, "")
@@ -66,7 +68,7 @@ data class EditorState(
         fun parse(o: JSONObject) =
             EditorState(
                 MathRow.parse(o.getJSONArray("row")), o.getBoolean("empty"), o.getString("text"),
-                o.optJSONArray("matrix")?.let { it.getInt(0) to it.getInt(1) },
+                o.optJSONArray("matrix")?.let { it.getInt(0) to it.getInt(1) }, o.optBoolean("wide"),
             )
     }
 }

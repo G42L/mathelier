@@ -19,27 +19,27 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -52,6 +52,8 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.g42l.mathelier.cas.Cas
 import io.github.g42l.mathelier.cas.NativeCas
 import io.github.g42l.mathelier.core.At
+import io.github.g42l.mathelier.core.Core
+import io.github.g42l.mathelier.core.Documents
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.GeometryTool
@@ -64,9 +66,6 @@ import io.github.g42l.mathelier.python.EventQueue
 import io.github.g42l.mathelier.python.NativePython
 import io.github.g42l.mathelier.python.ScriptRunner
 import io.github.g42l.mathelier.python.events
-import io.github.g42l.mathelier.ui.tableStart
-import io.github.g42l.mathelier.ui.stepsSheet
-import io.github.g42l.mathelier.ui.Sheet
 import io.github.g42l.mathelier.ui.App
 import io.github.g42l.mathelier.ui.AppViewModel
 import io.github.g42l.mathelier.ui.ColorPicker
@@ -77,6 +76,7 @@ import io.github.g42l.mathelier.ui.Look
 import io.github.g42l.mathelier.ui.MathelierTheme
 import io.github.g42l.mathelier.ui.Output
 import io.github.g42l.mathelier.ui.Screen
+import io.github.g42l.mathelier.ui.Sheet
 import io.github.g42l.mathelier.ui.Token
 import io.github.g42l.mathelier.ui.afterTyping
 import io.github.g42l.mathelier.ui.colorFrom
@@ -86,8 +86,13 @@ import io.github.g42l.mathelier.ui.insert
 import io.github.g42l.mathelier.ui.pythonTokens
 import io.github.g42l.mathelier.ui.resized
 import io.github.g42l.mathelier.ui.schemeFor
+import io.github.g42l.mathelier.ui.stepsSheet
+import io.github.g42l.mathelier.ui.tableStart
+import java.io.File
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -97,9 +102,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.Executors
 
 /** Giac in this process: the tests don't cover Android's process isolation. */
 private class DirectCas : Cas {
@@ -1687,6 +1689,147 @@ class AppTest {
         assertEquals(first, model.code.text)
     }
 
+    /** Work from before there were several documents opens as it was. */
+    @Test
+    fun olderWorkStays() {
+        val folder = ApplicationProvider.getApplicationContext<Application>().filesDir
+        fun document(input: String): String = Core().run {
+            commit(input, """{"Ok":{"exact":"${input.substringAfter(":=")}","approx":null}}""")
+            save().also { close() }
+        }
+        val now = document("now:=1")
+        val before = document("before:=2")
+        File(folder, "document.json").writeText(now)
+        File(folder, "previous.json").writeText(before)
+        val model = start()
+        assertEquals(listOf("Document 1", "Previous document"), model.documents.map { it.name })
+        assertEquals("Document 1", model.openDocument.name)
+        assertEquals(listOf("now"), model.document.definitions.map { it.name })
+        compose.runOnUiThread { model.openDocument(model.documents[1].id) }
+        assertEquals(listOf("before"), model.document.definitions.map { it.name })
+        assertEquals(now, File(folder, "document.json").readText())
+    }
+
+    @Test
+    fun severalDocuments() {
+        val folder = ApplicationProvider.getApplicationContext<Application>().filesDir
+        val model = start()
+        model.enter("a:=1")
+        compose.runOnUiThread {
+            model.renameDocument(model.openDocument.id, "  Physics\n")
+            model.newDocument()
+            model.renameDocument(model.openDocument.id, "Algebra, chapter 3")
+        }
+        model.enter("a:=2")
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Algebra, chapter 3").performClick()
+        compose.onNodeWithContentDescription("Copy Physics").performClick()
+        assertEquals(listOf("Physics", "Physics (copy)", "Algebra, chapter 3"), model.documents.map { it.name })
+        screenshot("documents")
+
+        // Opening one goes back to the calculator.
+        compose.onNodeWithText("Physics (copy)").performClick()
+        compose.onNodeWithContentDescription("Angles in radians").assertExists()
+        fun a() = model.document.definitions.single().text
+        assertEquals("a:=1", a())
+        model.enter("a:=3")
+
+        // Everything is as it was after a restart, even without the list.
+        fun restarted() = Documents(folder).run { all.map { it.name } to open.name }
+        compose.runOnUiThread { model.save() }
+        assertEquals(listOf("Physics", "Physics (copy)", "Algebra, chapter 3") to "Physics (copy)", restarted())
+        val list = File(folder, "documents.json")
+        val good = list.readText()
+        for (bad in listOf("", "{", "[]", "{\"items\":[1,{\"id\":\"../x\",\"name\":\"n\"}],\"open\":\"d9\"}")) {
+            list.writeText(bad)
+            assertEquals(bad, listOf("Document 1", "Document 2", "Document 3") to "Document 1", restarted())
+        }
+        list.writeText(good)
+
+        // Deleting the open one opens the next. It can be brought back.
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Physics (copy)").performClick()
+        compose.onNodeWithContentDescription("Delete Physics (copy)").performClick()
+        assertEquals("Algebra, chapter 3", model.openDocument.name)
+        assertEquals("a:=2", a())
+        assertEquals(listOf("Physics", "Algebra, chapter 3"), restarted().first)
+        compose.onNodeWithText("Bring back Physics (copy)").performClick()
+        compose.onNodeWithText("Physics (copy)").performClick()
+        assertEquals("a:=3", a())
+
+        // A damaged file changes nothing.
+        val physics = model.documents.first()
+        File(folder, "document.json").writeText("{")
+        compose.runOnUiThread { model.openDocument(physics.id) }
+        assertTrue(model.fileMessage!!.failed)
+        assertEquals("a:=3", a())
+
+        // Only one is left, and there is always one.
+        compose.runOnUiThread { repeat(3) { model.deleteDocument(model.documents.last().id) } }
+        assertEquals(1, model.documents.size)
+    }
+
+    @Test
+    fun systemsAndCases() {
+        val model = start()
+        press("Page f(x)", "System of equations", "Page 123", "x", "Plus", "Page abc", "y", "Page 123", "Equals", "3")
+        press("Down", "x", "Minus", "Page abc", "y", "Page 123", "Equals", "1")
+        compose.onNodeWithText("Rows: 2").assertExists()
+        compose.onNodeWithContentDescription("Add a column").assertDoesNotExist()
+        screenshot("system")
+        press("Enter")
+        waitFor { !model.running && model.document.history.isNotEmpty() }
+        assertEquals("[[2,1]]", model.lastValue())
+
+        press("Page abc", "f", "Brackets", "x", "Right", "Define", "Page f(x)", "Piecewise function")
+        press("Page 123", "x", "Power", "2", "Right", "Right", "Page abc", "x", "Less than", "Page 123", "0", "Right", "x")
+        screenshot("piecewise")
+        press("Enter")
+        waitFor { model.document.definitions.isNotEmpty() }
+        assertEquals("f(x):=piecewise(x<0,x^2,x)", model.document.definitions.single().text)
+        model.enter("f(-3)")
+        assertEquals("9", model.lastValue())
+        model.enter("diff(f(x),x)")
+        compose.runOnUiThread { model.addPlot("f(x)") }
+        screenshot("piecewise-history")
+    }
+
+    @Test
+    fun measurementsInTheCalculator() {
+        val model = start()
+        compose.onNodeWithContentDescription("Geometry").performClick()
+        compose.waitForIdle()
+        fun touch(x: Double, y: Double) = Touch(x, y, 0.4, 0.0)
+        compose.runOnUiThread {
+            model.chooseTool(GeometryTool.Circle)
+            model.tapGeometry(touch(0.0, 0.0))
+            model.tapGeometry(touch(3.0, 0.0))
+            model.chooseTool(GeometryTool.Measure)
+            model.tapGeometry(touch(0.0, 3.0))
+            model.chooseTool(GeometryTool.Move)
+            val (x, y) = model.geometry.objects.firstNotNullOf { it.label }
+            // Not drawn here: a dialog with a text field never comes to rest.
+            model.tapGeometry(touch(x, y))
+            assertEquals(listOf("Radius", "Area"), model.measured!!.quantities.map { it.what })
+            model.linkMeasured(listOf("sin", ""))
+            assertEquals("sin can't be the name of a variable", model.linkError)
+            model.linkMeasured(listOf("r", " circle "))
+            assertEquals(null, model.measured)
+        }
+        screenshot("measured")
+        compose.onNodeWithContentDescription("Calculator").performClick()
+        model.enter("2r")
+        assertEquals("6", model.lastValue())
+        compose.onNodeWithContentDescription("Geometry").performClick()
+        compose.runOnUiThread {
+            val id = model.grabGeometry(touch(3.0, 0.0))!!
+            model.dragGeometry(id, touch(5.0, 0.0), 2.0, 0.0)
+        }
+        compose.onNodeWithContentDescription("Calculator").performClick()
+        // Results follow the drawing, too.
+        waitFor { model.lastValue() == "10" }
+    }
+
     @Test
     fun degreesAndFiles() {
         val model = start()
@@ -1727,10 +1870,11 @@ class AppTest {
         compose.runOnUiThread { model.openFile(Uri.fromFile(file)) }
         waitFor { model.fileMessage?.text == "The file could not be read." }
 
-        // Back to what was open before, and forth again.
-        compose.runOnUiThread { model.openPrevious() }
+        // The new document is still there, and so is the first.
+        assertEquals(listOf("Document 1", "Document 2", "copy"), model.documents.map { it.name })
+        compose.runOnUiThread { model.openDocument(model.documents[1].id) }
         assertTrue(model.document.definitions.isEmpty())
-        compose.runOnUiThread { model.openPrevious() }
+        compose.runOnUiThread { model.openDocument(model.documents[0].id) }
         assertEquals(before, model.document)
 
         compose.runOnUiThread { model.changeLook(Look.Dark) }
