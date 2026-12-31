@@ -49,6 +49,11 @@ BUILD GEOMETRY
 • Drag a point and everything built on it follows
 • Live lengths, areas and angles, which you can use in the calculator
 
+WRITE NOTES
+• Text and formulas on one page, to show how a problem is solved
+• Results follow when a variable changes
+• Share the page as a picture or PDF
+
 WORK WITH DATA
 • A table with formulas, like a small spreadsheet
 • Statistics, histograms, box plots and fitted curves
@@ -123,6 +128,11 @@ CONSTRUIRE
 • Symétries, rotations, translations, homothéties et lieux géométriques
 • Déplacez un point et toute la construction suit
 • Longueurs, aires et angles en direct, utilisables dans la calculatrice
+
+PRENDRE DES NOTES
+• Du texte et des formules sur une page, pour rédiger une solution
+• Les résultats suivent quand une variable change
+• Partagez la page en image ou en PDF
 
 ANALYSER DES DONNÉES
 • Un tableau avec des formules, comme un petit tableur

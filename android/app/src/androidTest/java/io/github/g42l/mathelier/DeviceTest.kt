@@ -514,6 +514,31 @@ class DeviceTest {
         assertEquals(last, value(), 0.0)
     }
 
+    /** Text with the phone's keyboard, formulas with the keypad. */
+    @Test
+    fun notesByTouch() {
+        onMain { model.newDocument() }
+        compose.waitForIdle()
+        tool("Notes")
+        tool("Add text")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Half of a third")
+        tool("Done")
+        compose.onNodeWithText("Half of a third").assertExists()
+        compose.onNodeWithContentDescription("Formula").performClick()
+        for (key in listOf("Fraction", "1", "Down", "3", "Right", "Times", "Fraction", "1", "Down", "2", "Enter")) tool(key)
+        fun result() = onMain { (model.notes.items.last().formula?.entry?.outcome as? Outcome.Value)?.exact }
+        compose.waitUntil(20_000) { result() == "1/6" }
+        tool("Hide keypad")
+        compose.waitForIdle()
+        screenshot("device-notes")
+        // Everything is still there in the file.
+        onMain {
+            model.save()
+            assertEquals(2, model.notes.items.size)
+            model.deleteDocument(model.openDocument.id)
+        }
+    }
+
     /** Asks for the angle, and an image can be turned further later. */
     @Test
     fun rotationByTouch() {

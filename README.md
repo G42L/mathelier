@@ -110,6 +110,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/sliders-play.png" width="250" alt="A sine curve whose height a slider changes by itself"></td>
   </tr>
   <tr>
+    <th>Notes</th>
+    <th>Correcting a formula</th>
+    <th>A shared page</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/notes.png" width="250" alt="Text and formulas with their results on a page"></td>
+    <td align="center"><img src="docs/images/notes-editing.png" width="250" alt="A formula of the page above the keypad"></td>
+    <td align="center"><img src="docs/images/sheet-notes.png" width="250" alt="The same page on white paper"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>
@@ -212,6 +222,10 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   **tangent** at the point you trace. A **table of values** shows all functions
   side by side.
 - **Share** a graph, or a calculation with its steps, as a picture or a PDF.
+- **Notes:** a page of text and formulas in every document, to write down how a
+  problem is solved. Results follow the variables, also those from a slider or a
+  drawing, and what a note defines works in graphs and calculations. Share the
+  page as a picture or a PDF.
 - **Table** with cell formulas (`=mean(A1:A9)`) and column formulas (`A^2`).
   Paste from a spreadsheet, or copy the table back out. A named column is a
   list in the calculator: `mean(weight)`.
@@ -419,6 +433,8 @@ After changing dependencies, run `scripts/licences.py`.
   other methods. As in Giac, `stddev` divides by n and `stddevp` by n-1.
 - In degrees, a few functions that mix angles with other numbers, such as
   `polar_coordinates`, are refused.
+- Notes: at most 300 texts and formulas on a page. A definition that uses a
+  variable defined further down is calculated once and doesn't follow it.
 - Geometry: at most 400 objects and 12 paths. Its measurements are decimal
   numbers. Paths belong to points only, not to lines or circles.
 - Python: scripts can't use files, the network, threads or packages such as

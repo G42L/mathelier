@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -118,6 +119,8 @@ private fun RowScope.Page(model: AppViewModel) {
                 val chosen = note.id == model.selectedNote
                 Box(
                     Modifier
+                        // Longer lines are hard to read.
+                        .widthIn(max = 840.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (chosen) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent),
