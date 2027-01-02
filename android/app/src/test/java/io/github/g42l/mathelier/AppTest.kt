@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -1282,7 +1284,8 @@ class AppTest {
 
         compose.onNodeWithContentDescription("Statistics").performClick()
         compose.onNodeWithText("Mean").assertExists()
-        compose.onAllNodesWithText("weight").onLast().performScrollTo().performClick()
+        // Scrolling to it would only move the row that it is in.
+        compose.onAllNodesWithText("weight").onLast().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Show on the graph").assertExists()
         screenshot("statistics")
         compose.onNodeWithText("Show on the graph").performScrollTo().performClick()
@@ -1421,8 +1424,7 @@ class AppTest {
 
         // Paying more, as 100 a month and then 5,000 once.
         compose.onNode(hasText("More with every payment") and hasSetTextAction()).performScrollTo().performTextInput("100")
-        compose.onNodeWithText("214 instead of 240", substring = true).assertDoesNotExist()
-        assertTrue(model.payMore(model.loan, model.extra).value!!.lines[0].second.endsWith(" instead of 240"))
+        compose.onNodeWithText("214 instead of 240").assertExists()
         compose.onNodeWithText("Interest saved").performScrollTo()
         screenshot("loan-extra")
         compose.runOnUiThread { model.extra = Extra(once = "5,000", at = "300") }
@@ -1456,25 +1458,31 @@ class AppTest {
         compose.onNodeWithContentDescription("Undo").assertExists()
     }
 
+    private fun name(model: AppViewModel, vararg names: String) = names.forEachIndexed { i, name ->
+        compose.runOnUiThread { model.setUpColumn(i, name, "") }
+        waitFor { model.table[i].name == name }
+    }
+
     @Test
     fun columnsSideBySide() {
         val model = start()
         press("Data")
         compose.runOnUiThread {
             val rows = List(40) { k -> "${9 + (k * k) % 11}\t${if (k % 2 == 0) 5 + k % 7 else 15 + k % 5}\t${if (k < 8) "${8 + k}" else ""}" }
-            model.paste("class A\tclass B\tgroup\n" + rows.joinToString("\n"))
-            model.showStatistics = true
+            model.paste(rows.joinToString("\n"))
         }
+        name(model, "morning", "evening", "late")
+        compose.runOnUiThread { model.showStatistics = true }
         compose.onNodeWithText("Compare").performClick()
-        compose.onNodeWithContentDescription("class A: median", substring = true).assertExists()
+        compose.onNodeWithContentDescription("morning: median", substring = true).assertExists()
         screenshot("boxes")
         compose.onNodeWithText("Violin").performClick()
         screenshot("violins")
         val boxes = model.boxes(listOf(0, 1, 2))
         assertEquals(listOf(true, true, false), boxes.map { it.violin != null })
         // One of them taken away. Its name is on the chip and in the list below.
-        compose.onAllNodesWithText("group").onFirst().performClick()
-        compose.onNodeWithContentDescription("group: median", substring = true).assertDoesNotExist()
+        compose.onAllNodesWithText("late").onFirst().performClick()
+        compose.onNodeWithContentDescription("late: median", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -1482,18 +1490,18 @@ class AppTest {
         val model = start()
         press("Data")
         compose.runOnUiThread {
-            model.paste("mark\tpupils\n1\t2\n2\t5\n3\t9\n4\t4")
-            model.showStatistics = true
+            model.paste("1\t2\n2\t5\n3\t9\n4\t4")
         }
+        name(model, "mark", "pupils")
+        compose.runOnUiThread { model.showStatistics = true }
         compose.onAllNodesWithText("pupils")[1].performClick()
         compose.onNodeWithText("2.75").assertExists()
         screenshot("counted")
         compose.runOnUiThread {
             model.showStatistics = false
-            model.paste("mark\tpupils\n1\t2\n2\t5.5")
-            model.showStatistics = true
+            model.paste("1\t2\n2\t5.5")
         }
-        assertTrue(model.statistics(0, 1).problem!!.startsWith("B3 has to be a whole number"))
+        assertTrue(model.statistics(0, 1).problem!!.startsWith("B2 has to be a whole number"))
     }
 
     @Test
