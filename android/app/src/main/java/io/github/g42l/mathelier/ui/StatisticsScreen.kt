@@ -213,8 +213,8 @@ private fun Predict(x: Int, y: Int, kind: Model, model: AppViewModel) {
         val values = answer.value?.values ?: continue
         val label = if (back) tr("x where y = {0}", at.trim()) else tr("y at x = {0}", at.trim())
         Lines(values.mapIndexed { i, value -> (if (i == 0) label else "") to value })
+        if (answer.value.beyond) Problem(tr("This goes beyond the data, so it is only a guess."))
     }
-    if (answers.any { it.third.value?.beyond == true }) Problem(tr("This goes beyond the data, so it is only a guess."))
 }
 
 @Composable
