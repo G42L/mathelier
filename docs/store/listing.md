@@ -51,6 +51,7 @@ BUILD GEOMETRY
 
 WRITE NOTES
 • Text, formulas, graphs and drawings on one page, to show how a problem is solved
+• Add results from the calculator, with their steps
 • Results follow when a variable changes
 • Share the page as a picture or PDF
 
@@ -131,6 +132,7 @@ CONSTRUIRE
 
 PRENDRE DES NOTES
 • Texte, formules, graphiques et figures sur une page, pour rédiger une solution
+• Ajoutez les résultats de la calculatrice, avec leurs étapes
 • Les résultats suivent quand une variable change
 • Partagez la page en image ou en PDF
 

@@ -430,6 +430,19 @@ fn areas_and_tangents_on_the_page() {
     assert_eq!(now["area"]["found"]["size"], "4.5");
     assert_eq!(now["area"]["plot"], now["plots"][1]["id"]);
     assert_eq!(now["tangent"]["line"]["text"], "2*x-1");
+    // Cut to fewer heights, but never through what is marked.
+    p.do_(json!({ "op": "set_view", "view": { "xmin": -10.0, "xmax": 10.0, "ymin": -10.0, "ymax": 10.0 } }));
+    for (x, ymin, ymax) in [(1.0, -8.0, 8.0), (3.0, -6.0, 10.0), (9.0, -8.0, 8.0)] {
+        p.do_(add(Value::Null, json!({ "plot": f, "x": x })));
+        let view = p.notes().last().unwrap()["graph"]["view"].clone();
+        assert_eq!((number(&view["ymin"]), number(&view["ymax"])), (ymin, ymax), "{x}");
+        p.do_(json!({ "op": "notes_undo" }));
+    }
+    let tall = json!({ "plot": g, "other": null, "from": "-10", "to": "6" });
+    p.do_(add(tall, Value::Null));
+    let last = p.notes().last().unwrap()["graph"].clone();
+    assert_eq!((number(&last["ratio"]), number(&last["view"]["ymin"]), number(&last["view"]["ymax"])), (0.9, -9.0, 9.0));
+    p.do_(json!({ "op": "notes_undo" }));
     // Both follow.
     p.do_(json!({ "op": "set_variable", "name": "a", "value": 0.5 }));
     let now = graph(&mut p);

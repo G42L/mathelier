@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -544,8 +545,12 @@ class DeviceTest {
     /** Text with the phone's keyboard, formulas with the keypad. */
     @Test
     fun notesByTouch() {
-        onMain { model.newDocument() }
+        // Another document without the settings: hold their icon.
+        val before = onMain { model.openDocument.id }
+        compose.onNodeWithContentDescription("Settings").performTouchInput { longClick() }
+        compose.onNodeWithText("New document").performClick()
         compose.waitForIdle()
+        onMain { assertTrue(model.openDocument.id != before && !model.showSettings) }
         tool("Notes")
         tool("Add text")
         compose.onNode(hasSetTextAction()).performTextReplacement("Half of a third")
@@ -558,10 +563,22 @@ class DeviceTest {
         tool("Hide keypad")
         compose.waitForIdle()
         screenshot("device-notes")
+        // A line of the calculator, with its steps.
+        onMain {
+            model.openScreen(Screen.Calculator)
+            model.submit("solve(x^2=9,x)")
+        }
+        compose.waitUntil(20_000) { onMain { model.document.history.any { it.steps } } }
+        tool("Show the steps")
+        compose.waitUntil(20_000) { onMain { model.steps != null } }
+        tool("Add to the notes")
+        tool("In the notes: open them")
+        compose.waitUntil(20_000) { onMain { model.workedNotes.values.any { it.isSuccess } } }
+        onMain { model.steps = null }
         // Everything is still there in the file.
         onMain {
             model.save()
-            assertEquals(2, model.notes.items.size)
+            assertEquals(3, model.notes.items.size)
             model.deleteDocument(model.openDocument.id)
         }
     }

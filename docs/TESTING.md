@@ -38,9 +38,10 @@ Please try these without reading any help first, and note where you got stuck.
 - **Geometry:** a triangle with its circles, then drag its corners. Measure
   a side, tap the number with the tool Move and use it in the calculator.
   Reflect or rotate the triangle and drag the original.
-- **Notes:** write down one of your exercises, with text, formulas and a graph. Change a
-  variable, then share the page as a PDF.
-- **Documents:** make one for each subject, in the settings. Is your work from
+- **Notes:** write down one of your exercises, with text, formulas and a graph. Add
+  a result from the calculator with its steps. Change a variable, then share the page as a PDF.
+- **Documents:** make one for each subject, in the settings or by holding their
+  icon. Is your work from
   earlier versions still there?
 - **Data:** type or paste a table, look at statistics, a regression, a loan.
 - **Python:** write or change a script and run it.
@@ -97,7 +98,11 @@ Essayez d'abord sans aide, et notez où vous avez été bloqué.
 - **Géométrie :** un triangle et ses cercles, puis déplacez les sommets. Mesurez
   un côté, touchez le nombre avec l'outil Déplacer et utilisez-le dans la
   calculatrice.
-- **Documents :** créez-en un par matière, dans les réglages. Votre travail des
+- **Notes :** rédigez un de vos exercices, avec du texte, des formules et un
+  graphique. Ajoutez un résultat de la calculatrice avec ses étapes. Changez une
+  variable, puis partagez la page en PDF.
+- **Documents :** créez-en un par matière, dans les réglages ou en maintenant leur
+  icône. Votre travail des
   versions précédentes est-il toujours là ?
 - **Données :** tapez ou collez un tableau, regardez les statistiques, une
   régression, un prêt.

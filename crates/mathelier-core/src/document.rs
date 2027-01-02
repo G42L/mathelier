@@ -1336,8 +1336,38 @@ impl Document {
         // axes, some of the height is cut off. Otherwise all of it is squeezed.
         let flat = ratio.clamp(0.4, 0.8);
         let round = (own / ratio - 1.0).abs() < 0.02;
-        let view = if round { heightened(self.view, flat / ratio) } else { self.view };
-        Ok(Graph { plots, scatters, view, ratio: flat, marks: marks.moved(&copies) })
+        let (view, ratio) = if round { self.cut(marks, flat / ratio, flat) } else { (self.view, flat) };
+        Ok(Graph { plots, scatters, view, ratio, marks: marks.moved(&copies) })
+    }
+
+    /// Less of the view's height, but with everything that is marked in it, and
+    /// the height for a width of 1.
+    fn cut(&self, marks: &Marks, factor: f64, flat: f64) -> (View, f64) {
+        let (all, cut) = (self.view, heightened(self.view, factor));
+        let mut heights: Vec<f64> = Vec::new();
+        if let Some(kind) = marks.features {
+            heights.extend(self.features(kind).iter().map(|(_, f)| f.y));
+        }
+        if let Some(Ok(Some(t))) = marks.tangent.map(|t| self.tangent(t.plot, t.x)) {
+            heights.push(t.y);
+        }
+        if let Some(Ok(a)) = marks.area.as_ref().map(|a| self.area(a.plot, a.other, &a.from, &a.to)) {
+            heights.extend(a.points.iter().flat_map(|p| [p[1], p[2]]));
+        }
+        // What can't be seen in Graphs doesn't count.
+        let seen = |y: f64| y > all.ymin && y < all.ymax;
+        let low = heights.iter().copied().filter(|y| seen(*y)).fold(f64::INFINITY, f64::min);
+        let high = heights.iter().copied().filter(|y| seen(*y)).fold(f64::NEG_INFINITY, f64::max);
+        if low > high {
+            return (cut, flat);
+        }
+        let space = 0.05 * (all.xmax - all.xmin);
+        let (low, high) = ((low - space).max(all.ymin), (high + space).min(all.ymax));
+        let height = (cut.ymax - cut.ymin).max(high - low);
+        // As near to the middle as it can be.
+        let ymin = cut.ymin.clamp(high - height, low);
+        let new = View { ymin, ymax: ymin + height, ..all };
+        if new.is_valid() { (new, height / (all.xmax - all.xmin)) } else { (cut, flat) }
     }
 
     /// Shows a graph from the notes in Graphs, instead of what was visible.
