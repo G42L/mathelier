@@ -130,6 +130,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/two-loans.png" width="250" alt="Two loans with their payments, interest and balances"></td>
   </tr>
   <tr>
+    <th>A wave fitted to data</th>
+    <th>Predictions and residuals</th>
+    <th>Bars of any width</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/sine-fit.png" width="250" alt="Monthly temperatures with a sine curve through them"></td>
+    <td align="center"><img src="docs/images/residuals.png" width="250" alt="A prediction from the curve, and how far each point lies from it"></td>
+    <td align="center"><img src="docs/images/bar-width.png" width="250" alt="A histogram with bars of width 5"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>
@@ -244,15 +254,17 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   list in the calculator: `mean(weight)`.
 - **Statistics:** histogram, box plot, quartiles and deviations. A second column
   can say how often each value occurs. Several columns appear side by side on
-  one scale, as box plots or, from 20 values, as violins.
+  one scale, as box plots or, from 20 values, as violins. Choose how wide the
+  bars of the histogram are.
 - **Distributions:** normal, t, χ², F, binomial, Poisson, geometric and
   exponential, with the area shaded. Find the probability of an interval, or the
   interval with a probability.
 - **Hypothesis tests** with confidence intervals: means, pairs, proportions,
   independence, goodness of fit and correlation, from the table or from a
   summary.
-- **Regressions:** linear, quadratic, cubic, exponential, logarithmic and power,
-  with R². On the graph, the curve follows the table.
+- **Regressions:** linear, quadratic, cubic, exponential, logarithmic, power, sine
+  and logistic, with R². Predict y from x or x from y, and see in the residuals
+  whether the curve suits the data. On the graph, the curve follows the table.
 - **Checked twice:** definite integrals are also calculated numerically, and a
   warning appears if the two don't agree or if the integral has no value.
 - **Finance:** loans and savings with any one number unknown, the balance as a

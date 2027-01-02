@@ -30,6 +30,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.g42l.mathelier.cas.CasClient
+import io.github.g42l.mathelier.core.At
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.Model
@@ -426,6 +427,15 @@ class DeviceTest {
         assertEquals("1\u00a0159.92", onMain { model.finance(model.loan).value!!.result })
         assertEquals(listOf(240.0 / 12, 180.0 / 12), onMain { model.compareLoans().value!!.run { listOf(first.last().first, second.last().first) } })
         screenshot("device-finance")
+        // A wave through 12 points, found on the device itself.
+        val wave = onMain {
+            model.clearTable()
+            model.select(At(0, 0))
+            model.paste(List(12) { "$it\t${3 * kotlin.math.sin(0.5 * it) + 10}" }.joinToString("\n"))
+            model.compare(0, 1, Model.Sine).r2 to model.predict(0, 1, Model.Sine, "3", false).value!!.values.single().toDouble()
+        }
+        assertEquals("1", wave.first)
+        assertEquals(3 * kotlin.math.sin(1.5) + 10, wave.second, 1e-5)
         onMain { model.showFinance = false }
     }
 

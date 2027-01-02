@@ -168,7 +168,8 @@ enum Request {
     /// Columns side by side on one scale.
     Boxes { columns: Vec<usize> },
     Compare { x: usize, y: usize, model: Model },
-    /// The y of a fitted curve at `at`, or where the curve has the y `at`.
+    /// The y of a fitted curve at `at`, or where the curve has the y `at`:
+    /// within the data if possible.
     Predict { x: usize, y: usize, model: Model, at: String, back: bool },
     /// The probability of an interval; an empty end is infinity.
     Chance { family: Family, params: Vec<String>, from: String, to: String },
@@ -1350,7 +1351,11 @@ fn predict(d: &Document, source: FitSource, at: &str, back: bool) -> Result<Valu
     if found.is_empty() {
         return Err(tr!("The curve doesn't reach this y between x = {0} and x = {1}", label(from), label(to)));
     }
-    Ok(json!({ "values": found.iter().map(|x| label(*x)).collect::<Vec<_>>(), "beyond": found.iter().any(|x| outside(*x)) }))
+    // A guess is only worth showing when the data has no answer.
+    let inside: Vec<f64> = found.iter().copied().filter(|x| !outside(*x)).collect();
+    let beyond = inside.is_empty();
+    let shown = if beyond { found } else { inside };
+    Ok(json!({ "values": shown.into_iter().map(label).collect::<Vec<_>>(), "beyond": beyond }))
 }
 
 /// Runs a whole line through a CAS. The app does the same asynchronously.

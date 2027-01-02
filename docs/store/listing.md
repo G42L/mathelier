@@ -59,6 +59,7 @@ WORK WITH DATA
 • A table with formulas, like a small spreadsheet
 • Statistics, histograms, box plots and fitted curves
 • Columns side by side, as boxes or violins
+• Predictions and residuals, also for waves and growth
 • Probability distributions, confidence intervals and hypothesis tests
 • Loans, savings, interest rates and cash flows
 • Two loans compared, and what extra repayments save
@@ -142,6 +143,7 @@ ANALYSER DES DONNÉES
 • Un tableau avec des formules, comme un petit tableur
 • Statistiques, histogrammes, boîtes à moustaches et courbes ajustées
 • Colonnes côte à côte, en boîtes ou en violons
+• Prédictions et résidus, aussi pour les ondes et la croissance
 • Lois de probabilité, intervalles de confiance et tests d'hypothèse
 • Prêts, épargne, taux d'intérêt et flux de trésorerie
 • Deux prêts comparés, et le gain des remboursements anticipés

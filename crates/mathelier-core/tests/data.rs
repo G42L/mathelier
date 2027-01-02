@@ -156,6 +156,7 @@ fn what_a_curve_predicts() {
         assert!(short.starts_with(if degrees { "3*sin(28.6479*x" } else { "3*sin(0.5*x" }), "{short}");
         assert!(fit["residuals"].as_array().unwrap().iter().all(|r| r[1] == 0.0));
         let found = call(&mut s, ask("sine", "11.5", true)).unwrap();
+        assert_eq!((found["beyond"].as_bool(), found["values"].as_array().unwrap().len()), (Some(false), 4));
         let first: f64 = found["values"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().parse::<f64>().unwrap()).find(|x| *x > 0.0).unwrap();
         assert!((first - std::f64::consts::PI / 3.0).abs() < 1e-6, "{found}");
         call(&mut s, json!({ "op": "show_data", "x": 0, "y": 1, "model": "sine" })).unwrap();

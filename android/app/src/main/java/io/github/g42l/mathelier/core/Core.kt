@@ -889,7 +889,7 @@ class Core {
         return Comparison(points(o), o.optJSONArray("residuals")?.let { pairs(it) }.orEmpty(), o.text("expr"), o.text("short"), o.text("r2"), o.text("r"), o.text("error"))
     }
 
-    /** The y at the x [at], or with [back] every x where the curve has the y [at]. */
+    /** The y at the x [at], or with [back] every x where the curve has the y [at]: within the data if possible. */
     @Throws(CoreException::class)
     fun predict(x: Int, y: Int, model: Model, at: String, back: Boolean): Prediction {
         val o = call("predict", "x" to x, "y" to y, "model" to model.key, "at" to at, "back" to back) as JSONObject

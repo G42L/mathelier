@@ -45,7 +45,8 @@ Please try these without reading any help first, and note where you got stuck.
   earlier versions still there?
 - **Data:** type or paste a table, look at statistics, a regression, a loan.
   Compare columns as boxes or violins, and two loans with each other. Is it clear
-  what extra repayments save?
+  what extra repayments save? Fit a curve to your own data and predict a value:
+  does the answer make sense?
 - **Python:** write or change a script and run it.
 - **Languages:** read the texts in your own language. What sounds odd?
 
@@ -109,6 +110,8 @@ Essayez d'abord sans aide, et notez où vous avez été bloqué.
 - **Données :** tapez ou collez un tableau, regardez les statistiques, une
   régression, un prêt. Comparez des colonnes en boîtes ou en violons, et deux prêts
   entre eux. Voit-on bien ce que des remboursements anticipés font gagner ?
+  Ajustez une courbe à vos propres données et prédisez une valeur : la réponse
+  a-t-elle du sens ?
 - **Python :** écrivez ou modifiez un script et lancez-le.
 - **Langues :** lisez les textes dans votre langue. Qu'est-ce qui sonne faux ?
 
