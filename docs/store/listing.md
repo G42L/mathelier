@@ -58,8 +58,10 @@ WRITE NOTES
 WORK WITH DATA
 • A table with formulas, like a small spreadsheet
 • Statistics, histograms, box plots and fitted curves
+• Columns side by side, as boxes or violins
 • Probability distributions, confidence intervals and hypothesis tests
 • Loans, savings, interest rates and cash flows
+• Two loans compared, and what extra repayments save
 
 WRITE PYTHON
 • An editor with a console and drawings
@@ -139,8 +141,10 @@ PRENDRE DES NOTES
 ANALYSER DES DONNÉES
 • Un tableau avec des formules, comme un petit tableur
 • Statistiques, histogrammes, boîtes à moustaches et courbes ajustées
+• Colonnes côte à côte, en boîtes ou en violons
 • Lois de probabilité, intervalles de confiance et tests d'hypothèse
 • Prêts, épargne, taux d'intérêt et flux de trésorerie
+• Deux prêts comparés, et le gain des remboursements anticipés
 
 PROGRAMMER EN PYTHON
 • Un éditeur avec une console et des dessins

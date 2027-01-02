@@ -349,7 +349,10 @@ private fun Boxes(boxes: List<ColumnBox>, model: AppViewModel, shape: Shape) {
         boxes.forEachIndexed { i, b ->
             val y = row * i + 44.dp.toPx()
             val name = measurer.measure(names[i], style.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            drawText(name, topLeft = Offset(left, row * i + 4.dp.toPx()))
+            val corner = Offset(left, row * i + 4.dp.toPx())
+            // So that no line of the scale runs through it.
+            drawRect(paper, corner, Size(name.size.width.toFloat(), name.size.height.toFloat()))
+            drawText(name, topLeft = corner)
             val violin = b.violin.takeIf { shape == Shape.Violin }
             if (violin == null) boxPlot(b.box, y, 13.dp.toPx(), colors[i], ink, paper, ::px)
             else violin(violin, b.box, y, 20.dp.toPx(), colors[i], ink, paper, ::px)

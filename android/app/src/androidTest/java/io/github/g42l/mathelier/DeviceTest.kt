@@ -424,6 +424,7 @@ class DeviceTest {
             model.showFinance = true
         }
         assertEquals("1\u00a0159.92", onMain { model.finance(model.loan).value!!.result })
+        assertEquals(listOf(240.0 / 12, 180.0 / 12), onMain { model.compareLoans().value!!.run { listOf(first.last().first, second.last().first) } })
         screenshot("device-finance")
         onMain { model.showFinance = false }
     }

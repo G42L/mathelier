@@ -120,6 +120,16 @@ These are real screens, drawn by the app's own tests.
     <td align="center"><img src="docs/images/sheet-pictures.png" width="250" alt="A page with a graph and a triangle on white paper"></td>
   </tr>
   <tr>
+    <th>Columns side by side</th>
+    <th>Values with counts</th>
+    <th>Two loans</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/violins.png" width="250" alt="Two columns as violins and one as a box plot on the same scale"></td>
+    <td align="center"><img src="docs/images/counted.png" width="250" alt="Statistics of marks, with the number of pupils from another column"></td>
+    <td align="center"><img src="docs/images/two-loans.png" width="250" alt="Two loans with their payments, interest and balances"></td>
+  </tr>
+  <tr>
     <th>Loans and savings</th>
     <th>Every payment</th>
     <th>Cash flows</th>
@@ -232,7 +242,9 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
 - **Table** with cell formulas (`=mean(A1:A9)`) and column formulas (`A^2`).
   Paste from a spreadsheet, or copy the table back out. A named column is a
   list in the calculator: `mean(weight)`.
-- **Statistics:** histogram, box plot, quartiles and deviations.
+- **Statistics:** histogram, box plot, quartiles and deviations. A second column
+  can say how often each value occurs. Several columns appear side by side on
+  one scale, as box plots or, from 20 values, as violins.
 - **Distributions:** normal, t, χ², F, binomial, Poisson, geometric and
   exponential, with the area shaded. Find the probability of an interval, or the
   interval with a probability.
@@ -245,7 +257,8 @@ On a tablet or a phone on its side, the keypad and the lists go beside the work:
   warning appears if the two don't agree or if the integral has no value.
 - **Finance:** loans and savings with any one number unknown, the balance as a
   graph and every payment in a table. Nominal and effective interest rates, and
-  the present value and internal rate of return of a column of cash flows.
+  the present value and internal rate of return of a column of cash flows. See
+  how much time and interest extra repayments save, or compare two loans.
 - **Python:** write, run and stop scripts. They can ask questions with
   `input()`, import each other, and use modules such as `math`, `random`,
   `statistics`, `fractions` and `decimal`. Afterwards, type lines at `>>>` to

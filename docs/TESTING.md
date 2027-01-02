@@ -44,6 +44,8 @@ Please try these without reading any help first, and note where you got stuck.
   icon. Is your work from
   earlier versions still there?
 - **Data:** type or paste a table, look at statistics, a regression, a loan.
+  Compare columns as boxes or violins, and two loans with each other. Is it clear
+  what extra repayments save?
 - **Python:** write or change a script and run it.
 - **Languages:** read the texts in your own language. What sounds odd?
 
@@ -105,7 +107,8 @@ Essayez d'abord sans aide, et notez où vous avez été bloqué.
   icône. Votre travail des
   versions précédentes est-il toujours là ?
 - **Données :** tapez ou collez un tableau, regardez les statistiques, une
-  régression, un prêt.
+  régression, un prêt. Comparez des colonnes en boîtes ou en violons, et deux prêts
+  entre eux. Voit-on bien ce que des remboursements anticipés font gagner ?
 - **Python :** écrivez ou modifiez un script et lancez-le.
 - **Langues :** lisez les textes dans votre langue. Qu'est-ce qui sonne faux ?
 

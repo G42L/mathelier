@@ -1432,7 +1432,7 @@ class AppTest {
         compose.runOnUiThread { model.extra = Extra() }
 
         compose.onNodeWithText("Two loans").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Loan B costs", substring = true).assertExists()
+        compose.onNodeWithText("Loan B costs", substring = true).performScrollTo()
         screenshot("two-loans")
         compose.onAllNodesWithText("Loan").onFirst().performSemanticsAction(SemanticsActions.OnClick)
 
