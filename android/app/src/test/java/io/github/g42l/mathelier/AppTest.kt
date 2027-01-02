@@ -1431,10 +1431,10 @@ class AppTest {
         compose.onNodeWithText("The payment number has to be a whole number from 1 to 240").assertExists()
         compose.runOnUiThread { model.extra = Extra() }
 
-        compose.onNodeWithText("Two loans").performScrollTo().performClick()
+        compose.onNodeWithText("Two loans").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Loan B costs", substring = true).assertExists()
         screenshot("two-loans")
-        compose.onNodeWithText("Loan").performScrollTo().performClick()
+        compose.onNodeWithText("Loan").performSemanticsAction(SemanticsActions.OnClick)
 
         compose.runOnUiThread {
             val values = model.loan.values + (Unknown.Payment to "500")
