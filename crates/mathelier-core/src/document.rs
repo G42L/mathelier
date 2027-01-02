@@ -1364,8 +1364,9 @@ impl Document {
         let space = 0.05 * (all.xmax - all.xmin);
         let (low, high) = ((low - space).max(all.ymin), (high + space).min(all.ymax));
         let height = (cut.ymax - cut.ymin).max(high - low);
-        // As near to the middle as it can be.
-        let ymin = cut.ymin.clamp(high - height, low);
+        // As near to the middle as it can be. Not `clamp`, which panics if
+        // rounding puts one end a little beyond the other.
+        let ymin = cut.ymin.max(high - height).min(low);
         let new = View { ymin, ymax: ymin + height, ..all };
         if new.is_valid() { (new, height / (all.xmax - all.xmin)) } else { (cut, flat) }
     }

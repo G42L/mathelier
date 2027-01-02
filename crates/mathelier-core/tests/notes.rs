@@ -474,3 +474,36 @@ fn areas_and_tangents_on_the_page() {
     p.do_(json!({ "op": "load", "document": old }));
     assert_eq!(p.notes().len(), 2);
 }
+
+/// Whatever the view and the area are, the picture shows all that Graphs did.
+#[test]
+fn marks_stay_in_view() {
+    let mut p = Page::default();
+    let f = p.call(json!({ "op": "add_plot", "expr": "x^2/3-4" })).unwrap();
+    let mut seed = 99u64;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    for _ in 0..3_000 {
+        let (x, y) = (random() * 8.0 - 4.0, random() * 12.0 - 6.0);
+        let (half, ratio) = (random() * 15.0 + 0.5, random() * 1.6 + 0.3);
+        let all = (y - half * ratio, y + half * ratio);
+        p.do_(json!({ "op": "set_view", "view": { "xmin": x - half, "xmax": x + half, "ymin": all.0, "ymax": all.1 } }));
+        let (from, to) = (random() * 10.0 - 5.0, random() * 10.0 - 5.0);
+        let marks = json!({ "area": { "plot": f, "other": null, "from": from.to_string(), "to": to.to_string() } });
+        p.do_(json!({ "op": "add_picture", "kind": "graph", "after": null, "ratio": ratio, "marks": marks }));
+        let g = p.notes()[0]["graph"].clone();
+        let (low, high) = (number(&g["view"]["ymin"]), number(&g["view"]["ymax"]));
+        assert!(low >= all.0 - 1e-9 && high <= all.1 + 1e-9 || ratio < 0.4, "{low} {high} {all:?}");
+        for point in g["area"]["found"]["points"].as_array().unwrap() {
+            for y in [number(&point[1]), number(&point[2])] {
+                let seen = y > all.0 && y < all.1;
+                assert!(!seen || (low - 1e-9..=high + 1e-9).contains(&y), "{y} {low} {high}");
+            }
+        }
+        p.do_(json!({ "op": "notes_undo" }));
+    }
+}
