@@ -737,10 +737,10 @@ class Core {
     fun setFormula(column: Int, formula: String) =
         run { call("set_formula", "column" to column, "formula" to formula) }
 
-    /** [counts] is a column that says how often each value occurs. */
+    /** [counts] is a column that says how often each value occurs; an empty [width] means a usual one. */
     @Throws(CoreException::class)
-    fun statistics(column: Int, counts: Int?): Statistics {
-        val o = call("statistics", "column" to column, "counts" to (counts ?: JSONObject.NULL)) as JSONObject
+    fun statistics(column: Int, counts: Int?, width: String): Statistics {
+        val o = call("statistics", "column" to column, "counts" to (counts ?: JSONObject.NULL), "width" to width) as JSONObject
         val bars = o.getJSONObject("histogram")
         return Statistics(
             lines = o.getJSONArray("lines").objects().map { it.getString("name") to it.getString("value") },
@@ -886,7 +886,14 @@ class Core {
 
     fun compare(x: Int, y: Int, model: Model): Comparison {
         val o = call("compare", "x" to x, "y" to y, "model" to model.key) as JSONObject
-        return Comparison(points(o), o.text("expr"), o.text("r2"), o.text("r"), o.text("error"))
+        return Comparison(points(o), o.optJSONArray("residuals")?.let { pairs(it) }.orEmpty(), o.text("expr"), o.text("short"), o.text("r2"), o.text("r"), o.text("error"))
+    }
+
+    /** The y at the x [at], or with [back] every x where the curve has the y [at]. */
+    @Throws(CoreException::class)
+    fun predict(x: Int, y: Int, model: Model, at: String, back: Boolean): Prediction {
+        val o = call("predict", "x" to x, "y" to y, "model" to model.key, "at" to at, "back" to back) as JSONObject
+        return Prediction(o.getJSONArray("values").let { a -> List(a.length()) { a.getString(it) } }, o.getBoolean("beyond"))
     }
 
     @Throws(CoreException::class)

@@ -52,6 +52,8 @@ import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.core.word
 import io.github.g42l.mathelier.math.MathText
+import java.util.Locale
+import kotlin.math.abs
 
 private enum class Part(private val english: String) {
     Columns(word("Columns")), Compare(word("Compare")), Distributions(word("Distributions")), Tests(word("Tests"));
@@ -107,10 +109,14 @@ fun StatisticsScreen(model: AppViewModel) {
                 for (c in usable - column) FilterChip(c == counts, onClick = { howOften = c }, label = { Text(model.table[c].title) })
             }
         }
-        val answer = remember(model.document, model.table, column, counts) { model.statistics(column, counts) }
+        // A width suits one column only.
+        var width by rememberSaveable(column) { mutableStateOf("") }
+        val usual = remember(model.document, model.table, column, counts) { model.statistics(column, counts) }
+        val answer = if (width.isBlank()) usual else remember(model.document, model.table, column, counts, width) { model.statistics(column, counts, width) }
+        answer.value?.let { Distribution(it, model.table[column].title) }
         answer.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        answer.value?.let { stats ->
-            Distribution(stats, model.table[column].title)
+        usual.value?.let { stats ->
+            Fields(Triple(tr("Bar width"), width) { width = it }, hint = plain(stats.histogram.width))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 stats.lines.forEach { (name, value) ->
                     Row {
@@ -162,8 +168,9 @@ private fun Relationship(x: Int, y: Int, model: AppViewModel) {
     val result = remember(model.document, model.table, x, y, kind) { model.compare(x, y, kind) }
     val expr = result.expr
     if (expr != null) {
+        val short = result.short ?: expr
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            MathText(model.formula("y=$expr"), "y = $expr", fontSize = 20.sp)
+            MathText(model.formula("y=$short"), "y = $short", fontSize = 20.sp)
         }
         val quality = listOfNotNull(result.r2?.let { "R² = $it" }, result.r?.let { "r = $it" })
         if (quality.isNotEmpty()) Text(quality.joinToString("     "), fontFamily = FontFamily.Monospace)
@@ -173,11 +180,70 @@ private fun Relationship(x: Int, y: Int, model: AppViewModel) {
     Button(
         onClick = { model.showData(x, y, if (expr == null) null else kind) },
         enabled = result.points.isNotEmpty(),
-        modifier = Modifier.padding(bottom = 16.dp),
     ) {
         SmallIcon(MathelierIcons.Plot, null)
         Spacer(Modifier.width(8.dp))
         Text(if (expr == null) tr("Show points on the graph") else tr("Show on the graph"))
+    }
+    if (expr != null) {
+        Predict(x, y, kind, model)
+        Text(tr("Residuals"), style = MaterialTheme.typography.titleMedium)
+        Residuals(result.residuals, curveColor(y))
+        Text(
+            tr("How far each point lies above or below the curve. Without a pattern, the curve suits the data. With one, another curve may suit it better."),
+            Modifier.padding(bottom = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Reads the fitted curve in both directions. */
+@Composable
+private fun Predict(x: Int, y: Int, kind: Model, model: AppViewModel) {
+    var atX by rememberSaveable { mutableStateOf("") }
+    var atY by rememberSaveable { mutableStateOf("") }
+    Text(tr("Predict"), style = MaterialTheme.typography.titleMedium)
+    Fields(Triple("x", atX) { atX = it }, Triple("y", atY) { atY = it })
+    val answers = listOf(atX to false, atY to true).filter { it.first.isNotBlank() }.map { (at, back) ->
+        Triple(at, back, remember(model.document, model.table, x, y, kind, at, back) { model.predict(x, y, kind, at, back) })
+    }
+    for ((at, back, answer) in answers) {
+        Problem(answer.problem)
+        val values = answer.value?.values ?: continue
+        Lines(listOf((if (back) tr("x where y = {0}", at.trim()) else tr("y at x = {0}", at.trim())) to values.joinToString("; ")))
+    }
+    if (answers.any { it.third.value?.beyond == true }) Problem(tr("This goes beyond the data, so it is only a guess."))
+}
+
+@Composable
+private fun Residuals(points: List<Pair<Double, Double>>, color: Color) {
+    val line = MaterialTheme.colorScheme.onSurface
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val most = points.maxOfOrNull { abs(it.second) } ?: return
+    val spoken = tr("Residuals of {0} points, up to {1}", points.size, "%.3g".format(Locale.ROOT, most))
+    Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = spoken }) {
+        // The same distance above and below, so that the middle is the curve.
+        val reach = if (most > 0) 1.1 * most else 1.0
+        val base = size.height - 28.dp.toPx()
+        val right = size.width - 8.dp.toPx()
+        fun py(v: Double) = ((reach - v) / (2 * reach) * base).toFloat()
+        val labels = ticks(-reach, reach, 4).map { it to measurer.measure(it.label, style) }
+        val left = labels.maxOf { it.second.size.width } + 14.dp.toPx()
+        val (min, max) = points.minOf { it.first } to points.maxOf { it.first }
+        val space = if (max > min) 0.03 * (max - min) else 1.0
+        val (low, high) = min - space to max + space
+        fun px(v: Double) = left + ((v - low) / (high - low) * (right - left)).toFloat()
+        for ((tick, text) in labels) {
+            drawLine(grid, Offset(left, py(tick.value)), Offset(right, py(tick.value)), 1.dp.toPx())
+            val top = (py(tick.value) - text.size.height / 2f).coerceIn(0f, base - text.size.height)
+            drawText(text, topLeft = Offset(left - text.size.width - 6.dp.toPx(), top))
+        }
+        drawLine(line, Offset(left, py(0.0)), Offset(right, py(0.0)), 1.5.dp.toPx())
+        for ((x, y) in points) drawCircle(color, 3.5.dp.toPx(), Offset(px(x), py(y)))
+        scale(low, high, left, right, base, grid, measurer, style, ::px)
     }
 }
 

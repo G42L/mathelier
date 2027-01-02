@@ -62,6 +62,7 @@ import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.DrawnKind
 import io.github.g42l.mathelier.core.Extra
+import io.github.g42l.mathelier.core.Model
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Language
@@ -1483,6 +1484,43 @@ class AppTest {
         // One of them taken away. Its name is on the chip and in the list below.
         compose.onAllNodesWithText("late").onFirst().performClick()
         compose.onNodeWithContentDescription("late: median", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun curvesPredict() {
+        val model = start()
+        press("Data")
+        // Average temperatures of a year, by month.
+        val year = listOf(-1.1, -0.9, 2.3, 7.1, 12.2, 15.6, 17.9, 17.0, 13.2, 8.4, 4.1, 0.8)
+        compose.runOnUiThread { model.paste(year.withIndex().joinToString("\n") { "${it.index + 1}\t${it.value}" }) }
+        name(model, "month", "temperature")
+        compose.runOnUiThread { model.showStatistics = true }
+        compose.onAllNodesWithText("temperature").onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Sine").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText("x") and hasSetTextAction()).performScrollTo().performTextInput("14")
+        compose.onNode(hasText("y") and hasSetTextAction()).performTextInput("10")
+        compose.onNodeWithText("y at x = 14").assertExists()
+        compose.onNodeWithText("This goes beyond the data", substring = true).assertExists()
+        compose.onNodeWithText("How far each point", substring = true).performScrollTo()
+        screenshot("residuals")
+        assertTrue(model.compare(0, 1, Model.Sine).r2!!.toDouble() > 0.99)
+        compose.runOnUiThread { model.showData(0, 1, Model.Sine) }
+        screenshot("sine-fit")
+    }
+
+    @Test
+    fun barsOfAnyWidth() {
+        val model = start()
+        press("Data")
+        compose.runOnUiThread {
+            model.paste(List(60) { k -> "${20 + (k * k * 7) % 61}" }.joinToString("\n"))
+            model.showStatistics = true
+        }
+        compose.onNode(hasText("Bar width") and hasSetTextAction()).performTextInput("5")
+        screenshot("bar-width")
+        assertEquals(5.0, model.statistics(0, null, "5").value!!.histogram.width, 0.0)
+        compose.onNode(hasText("Bar width") and hasSetTextAction()).performTextReplacement("0")
+        compose.onNodeWithText("The bar width has to be above 0").assertExists()
     }
 
     @Test

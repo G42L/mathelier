@@ -71,6 +71,7 @@ import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
 import io.github.g42l.mathelier.core.Tangent
 import io.github.g42l.mathelier.core.Touch
+import io.github.g42l.mathelier.core.Prediction
 import io.github.g42l.mathelier.core.TwoLoans
 import io.github.g42l.mathelier.core.View3
 import io.github.g42l.mathelier.core.Words
@@ -1398,7 +1399,8 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun statistics(column: Int, counts: Int? = null): Answer<Statistics> = answer { core.statistics(column, counts) }
+    fun statistics(column: Int, counts: Int? = null, width: String = ""): Answer<Statistics> =
+        answer { core.statistics(column, counts, width) }
 
     fun boxes(columns: List<Int>): List<ColumnBox> = core.boxes(columns)
 
@@ -1431,6 +1433,9 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun compare(x: Int, y: Int, model: Model): Comparison = core.compare(x, y, model)
+
+    fun predict(x: Int, y: Int, model: Model, at: String, back: Boolean): Answer<Prediction> =
+        answer { core.predict(x, y, model, at, back) }
 
     fun showData(x: Int, y: Int, model: Model?) {
         tableError = null

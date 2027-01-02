@@ -56,15 +56,24 @@ enum class Model(val key: String, private val english: String) {
     Cubic("cubic", word("Cubic")),
     Exponential("exponential", word("Exponential")),
     Logarithmic("logarithmic", word("Logarithmic")),
-    Power("power", word("Power"));
+    Power("power", word("Power")),
+    Sine("sine", word("Sine")),
+    Logistic("logistic", word("Logistic"));
 
     val label get() = tr(english)
 }
 
 data class Comparison(
     val points: List<Pair<Double, Double>>,
+    /** How far each point lies above the curve. */
+    val residuals: List<Pair<Double, Double>>,
     val expr: String?,
+    /** The same with fewer digits, for reading. */
+    val short: String?,
     val r2: String?,
     val r: String?,
     val error: String?,
 )
+
+/** What a fitted curve says about a number; [beyond] the data it is a guess. */
+data class Prediction(val values: List<String>, val beyond: Boolean)
