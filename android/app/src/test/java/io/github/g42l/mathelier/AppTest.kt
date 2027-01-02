@@ -1434,7 +1434,7 @@ class AppTest {
         compose.onNodeWithText("Two loans").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Loan B costs", substring = true).assertExists()
         screenshot("two-loans")
-        compose.onNodeWithText("Loan").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onAllNodesWithText("Loan").onFirst().performSemanticsAction(SemanticsActions.OnClick)
 
         compose.runOnUiThread {
             val values = model.loan.values + (Unknown.Payment to "500")
