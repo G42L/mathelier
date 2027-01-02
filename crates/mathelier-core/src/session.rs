@@ -12,7 +12,8 @@ use crate::shown::Format;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::steps::Worked;
 use crate::stats::{self, box_plot, histogram, Model};
-use crate::analysis::Feature;
+use crate::analysis::{zeros, Feature};
+use crate::eval::compile;
 use crate::notes::{NewNote, Notebook, Picture};
 use crate::document::{CasRequest, Entry, Graph, Marks, Plot, Scatter, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::curves::Kind;
@@ -162,10 +163,13 @@ enum Request {
     NameColumn { column: usize, name: String, result: Option<CasResult> },
     SetFormula { column: usize, formula: String },
     /// `counts` is a column that says how often each value occurs.
-    Statistics { column: usize, counts: Option<usize> },
+    /// `width` of the histogram's bars, if not a usual one.
+    Statistics { column: usize, counts: Option<usize>, #[serde(default)] width: String },
     /// Columns side by side on one scale.
     Boxes { columns: Vec<usize> },
     Compare { x: usize, y: usize, model: Model },
+    /// The y of a fitted curve at `at`, or where the curve has the y `at`.
+    Predict { x: usize, y: usize, model: Model, at: String, back: bool },
     /// The probability of an interval; an empty end is infinity.
     Chance { family: Family, params: Vec<String>, from: String, to: String },
     /// The interval on one side, or in the middle, with this probability.
@@ -474,12 +478,17 @@ impl Session {
             Request::Table => table(d),
             Request::Copy => json!(copy(d)),
             Request::PrepareName { column, name } => json!(d.prepare_name(column, &name)?),
-            Request::Statistics { column, counts } => {
+            Request::Statistics { column, counts, width } => {
                 let sample = match counts {
                     Some(counts) => stats::Sample::new(d.counted(column, counts)?),
                     None => stats::Sample::of(&d.numbers(column)),
                 };
-                statistics(&sample.ok_or_else(|| tr!("There are no numbers in this column"))?)
+                let sample = sample.ok_or_else(|| tr!("There are no numbers in this column"))?;
+                let width = match width.trim() {
+                    "" => None,
+                    text => Some(d.number(&tr!("Bar width"), text)?),
+                };
+                statistics(&sample, width)?
             }
             Request::Boxes { columns } => columns
                 .into_iter()
@@ -497,13 +506,16 @@ impl Session {
                 let points = d.pairs(x, y);
                 let fit = d.regression(FitSource { x, y, model });
                 json!({
-                    "points": points,
                     "expr": fit.as_ref().ok().map(|f| &f.expr),
+                    "short": fit.as_ref().ok().map(|f| &f.short),
+                    "residuals": fit.as_ref().ok().map(|f| residuals(&points, &f.shape)),
+                    "points": points,
                     "r2": fit.as_ref().ok().and_then(|f| f.r2).map(|v| format_number(v, 6)),
                     "r": fit.as_ref().ok().and_then(|f| f.r).map(|v| format_number(v, 6)),
                     "error": fit.as_ref().err(),
                 })
             }
+            Request::Predict { x, y, model, at, back } => predict(d, FitSource { x, y, model }, &at, back)?,
             Request::Chance { family, params, from, to } => {
                 let distribution = distribution(d, family, &params)?;
                 let end = |name: &str, text: &str| match text.trim() {
@@ -1274,7 +1286,7 @@ fn copy(d: &Document) -> String {
     (0..rows).map(line).collect::<Vec<_>>().join("\n")
 }
 
-fn statistics(v: &stats::Sample) -> Value {
+fn statistics(v: &stats::Sample, width: Option<f64>) -> Result<Value, String> {
     let s = v.summary();
     let label = |v: f64| format_number(v, 8);
     let mut lines = vec![
@@ -1292,9 +1304,53 @@ fn statistics(v: &stats::Sample) -> Value {
         (tr!("Maximum"), label(s.max)),
     ]);
     let lines: Value = lines.into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
-    json!({
-        "lines": lines, "summary": s, "box": box_plot(v, &s), "histogram": histogram(v, &s),
-    })
+    let bars = match width {
+        Some(width) => stats::histogram_of(v, &s, width)?,
+        None => histogram(v, &s),
+    };
+    Ok(json!({ "lines": lines, "summary": s, "box": box_plot(v, &s), "histogram": bars }))
+}
+
+/// What the curve leaves over: how far each point lies above it. Rounding
+/// errors are no pattern, so they count as nothing.
+fn residuals(points: &[(f64, f64)], shape: &stats::Shape) -> Vec<(f64, f64)> {
+    points
+        .iter()
+        .map(|(x, y)| {
+            let left = y - shape.value(*x);
+            (*x, if left.abs() < 1e-9 * (1.0 + y.abs()) { 0.0 } else { left })
+        })
+        .collect()
+}
+
+/// `values` of y, or of x when looking `back`, and whether one of them goes
+/// beyond the data.
+fn predict(d: &Document, source: FitSource, at: &str, back: bool) -> Result<Value, String> {
+    let fit = d.regression(source)?;
+    let at = d.number(if back { "y" } else { "x" }, at)?;
+    let all = d.pairs(source.x, source.y);
+    let (low, high) = all.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p.0), h.max(p.0)));
+    let outside = |x: f64| x < low || x > high;
+    let label = |v: f64| format_number(v, 7);
+    if !back {
+        let v = fit.shape.value(at);
+        if !v.is_finite() {
+            return Err(tr!("The curve has no value there"));
+        }
+        return Ok(json!({ "values": [label(v)], "beyond": outside(at) }));
+    }
+    // As far again on both sides as the data reaches.
+    let (from, to) = (low - (high - low), high + (high - low));
+    let level = compile(&format!("({})-({at})", fit.expr), &d.definitions.none()).map_err(|e| e.to_string())?;
+    let view = View { xmin: from, xmax: to, ymin: -1.0, ymax: 1.0 };
+    let found: Vec<f64> = zeros(&level, view).into_iter().map(|f| f.x).collect();
+    if [low, (low + high) / 2.0, high].iter().all(|x| (fit.shape.value(*x) - at).abs() <= 1e-12 * at.abs()) {
+        return Err(tr!("The curve has this y everywhere"));
+    }
+    if found.is_empty() {
+        return Err(tr!("The curve doesn't reach this y between x = {0} and x = {1}", label(from), label(to)));
+    }
+    Ok(json!({ "values": found.iter().map(|x| label(*x)).collect::<Vec<_>>(), "beyond": found.iter().any(|x| outside(*x)) }))
 }
 
 /// Runs a whole line through a CAS. The app does the same asynchronously.

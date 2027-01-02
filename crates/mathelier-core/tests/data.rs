@@ -114,3 +114,63 @@ fn two_loans() {
     let e = call(&mut s, json!({ "op": "compare_loans", "first": loan(), "second": bad })).unwrap_err();
     assert!(e.starts_with("B: "), "{e}");
 }
+
+#[test]
+fn bar_widths() {
+    let mut s = with_table("1\n2\n3\n11\n12\n19");
+    let mut ask = |width: &str| call(&mut s, json!({ "op": "statistics", "column": 0, "counts": null, "width": width }));
+    assert_eq!(ask("10").unwrap()["histogram"], json!({ "start": 0.0, "width": 10.0, "counts": [3, 3] }));
+    assert_eq!(ask("2,5").unwrap()["histogram"]["counts"], json!([2, 1, 0, 0, 2, 0, 0, 1]));
+    assert_eq!(ask(" ").unwrap()["histogram"]["width"], json!(5.0));
+    for bad in ["0", "-1", "0.01", "1e-12", "z"] {
+        assert!(ask(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn what_a_curve_predicts() {
+    let mut s = with_table("1\t3\n2\t5\n3\t7\n4\t9.5");
+    let ask = |model: &str, at: &str, back: bool| json!({ "op": "predict", "x": 0, "y": 1, "model": model, "at": at, "back": back });
+    // y = 2.15x + 0.75
+    assert_eq!(call(&mut s, ask("linear", "2", false)).unwrap(), json!({ "values": ["5.05"], "beyond": false }));
+    assert_eq!(call(&mut s, ask("linear", "6", false)).unwrap(), json!({ "values": ["13.65"], "beyond": true }));
+    assert_eq!(call(&mut s, ask("linear", "5.05", true)).unwrap(), json!({ "values": ["2"], "beyond": false }));
+    let e = call(&mut s, ask("linear", "100", true)).unwrap_err();
+    assert_eq!(e, "The curve doesn't reach this y between x = -2 and x = 7");
+    assert_eq!(call(&mut s, ask("logarithmic", "0", false)).unwrap_err(), "The curve has no value there");
+    assert!(call(&mut s, ask("linear", "", false)).is_err());
+
+    let fit = call(&mut s, json!({ "op": "compare", "x": 0, "y": 1, "model": "linear" })).unwrap();
+    let left: Vec<f64> = fit["residuals"].as_array().unwrap().iter().map(|r| r[1].as_f64().unwrap()).collect();
+    for (ours, real) in left.iter().zip([0.1, -0.05, -0.2, 0.15]) {
+        assert!((ours - real).abs() < 1e-12, "{left:?}");
+    }
+
+    // Waves in both units, and every x with the same height.
+    let rows: Vec<String> = (0..24).map(|k| format!("{k}\t{}", 3.0 * (0.5 * f64::from(k)).sin() + 10.0)).collect();
+    let mut s = with_table(&rows.join("\n"));
+    for degrees in [false, true] {
+        s.document.set_degrees(degrees);
+        let fit = call(&mut s, json!({ "op": "compare", "x": 0, "y": 1, "model": "sine" })).unwrap();
+        let short = fit["short"].as_str().unwrap();
+        assert!(short.starts_with(if degrees { "3*sin(28.6479*x" } else { "3*sin(0.5*x" }), "{short}");
+        assert!(fit["residuals"].as_array().unwrap().iter().all(|r| r[1] == 0.0));
+        let found = call(&mut s, ask("sine", "11.5", true)).unwrap();
+        let first: f64 = found["values"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().parse::<f64>().unwrap()).find(|x| *x > 0.0).unwrap();
+        assert!((first - std::f64::consts::PI / 3.0).abs() < 1e-6, "{found}");
+        call(&mut s, json!({ "op": "show_data", "x": 0, "y": 1, "model": "sine" })).unwrap();
+    }
+    let mut s = with_table("1\t4\n2\t4\n3\t4");
+    assert_eq!(call(&mut s, ask("linear", "4", true)).unwrap_err(), "The curve has this y everywhere");
+}
+
+#[test]
+fn the_longest_table_stays_fast() {
+    let rows: Vec<String> = (0..500).map(|k| format!("{k}\t{}", (0.5 * f64::from(k)).sin() + f64::from(k * k % 17))).collect();
+    let mut s = with_table(&rows.join("\n"));
+    for model in ["sine", "logistic"] {
+        let start = std::time::Instant::now();
+        call(&mut s, json!({ "op": "compare", "x": 0, "y": 1, "model": model })).unwrap();
+        println!("{model}: {:?}", start.elapsed());
+    }
+}

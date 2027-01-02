@@ -1,5 +1,6 @@
 //! Descriptive statistics, regressions and the numbers behind the charts.
 
+use crate::curved;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -177,16 +178,41 @@ pub struct Histogram {
 /// Bars with round limits, about as many as Sturges' rule suggests. A value on
 /// a limit counts in the bar to its right.
 pub fn histogram(v: &Sample, s: &Summary) -> Histogram {
+    bars(v, s, round_width(s))
+}
+
+/// More bars than this are not readable on a screen.
+pub const MAX_BARS: f64 = 200.0;
+
+/// With bars of this width, one of which starts at 0.
+pub fn histogram_of(v: &Sample, s: &Summary, width: f64) -> Result<Histogram, String> {
+    if width.is_nan() || width <= 0.0 {
+        return Err(tr!("The bar width has to be above 0"));
+    }
+    if (s.max - s.min) / width >= MAX_BARS || s.max.abs().max(s.min.abs()) / width > 1e9 {
+        return Err(tr!("That would be too many bars: choose a wider one"));
+    }
+    Ok(bars(v, s, Some(width)))
+}
+
+fn round_width(s: &Summary) -> Option<f64> {
     let range = s.max - s.min;
     if range <= 1e-12 * s.max.abs().max(s.min.abs()) {
-        let width = 1.0;
-        return Histogram { start: s.min - width / 2.0, width, counts: vec![v.n] };
+        return None;
     }
     let bars = (s.n as f64).log2().ceil() + 1.0;
     let rough = range / bars;
     let power = 10f64.powf(rough.log10().floor());
     let lead = rough / power;
     let width = power * if lead <= 1.0 { 1.0 } else if lead <= 2.0 { 2.0 } else if lead <= 5.0 { 5.0 } else { 10.0 };
+    Some(width)
+}
+
+/// Without a width, one bar around the only value.
+fn bars(v: &Sample, s: &Summary, width: Option<f64>) -> Histogram {
+    let Some(width) = width else {
+        return Histogram { start: s.min - 0.5, width: 1.0, counts: vec![v.n] };
+    };
     // A little tolerance, so 0.3 falls in the bar that starts at 0.3.
     let slot = |x: f64| (x / width + 1e-9).floor();
     let first = slot(s.min);
@@ -206,6 +232,53 @@ pub enum Model {
     Exponential,
     Logarithmic,
     Power,
+    Sine,
+    Logistic,
+}
+
+/// A curve by its parameters, more exactly than its text.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    /// Constant first.
+    Polynomial(Vec<f64>),
+    /// `a*b^x`
+    Exponential(f64, f64),
+    /// `a+b*ln(x)`
+    Logarithmic(f64, f64),
+    /// `a*x^b`
+    Power(f64, f64),
+    /// `a*sin(b*x+c)+d`
+    Sine([f64; 4]),
+    /// `c/(1+e^(-b*(x-m)))`
+    Logistic([f64; 3]),
+}
+
+impl Shape {
+    pub fn value(&self, x: f64) -> f64 {
+        match self {
+            Self::Polynomial(c) => c.iter().rev().fold(0.0, |sum, c| sum * x + c),
+            Self::Exponential(a, b) => a * b.powf(x),
+            Self::Logarithmic(a, b) => a + b * x.ln(),
+            Self::Power(a, b) => a * x.powf(*b),
+            Self::Sine([a, b, c, d]) => a * (b * x + c).sin() + d,
+            Self::Logistic([c, b, m]) => c / (1.0 + (-b * (x - m)).exp()),
+        }
+    }
+
+    /// `turn` is the angle of a radian.
+    fn text(&self, digits: usize, turn: f64) -> String {
+        let n = |v: f64| number(v, digits);
+        // With its sign, to follow something.
+        let more = |v: f64| if v < 0.0 { format!("-{}", n(-v)) } else { format!("+{}", n(v)) };
+        match self {
+            Self::Polynomial(c) => polynomial_text(c, digits),
+            Self::Exponential(a, b) => format!("{}*{}^x", n(*a), n(*b)),
+            Self::Logarithmic(a, b) => format!("{}{}*ln(x)", n(*a), more(*b)),
+            Self::Power(a, b) => format!("{}*x^({})", n(*a), n(*b)),
+            Self::Sine([a, b, c, d]) => format!("{}*sin({}*x{}){}", n(*a), n(b * turn), more(c * turn), more(*d)),
+            Self::Logistic([c, b, m]) => format!("{}/(1+e^({}*(x{})))", n(*c), n(-b), more(-m)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -219,6 +292,8 @@ pub struct Fit {
     pub r2: Option<f64>,
     /// Correlation; linear fits only.
     pub r: Option<f64>,
+    #[serde(skip)]
+    pub shape: Shape,
 }
 
 /// Coefficients of the least-squares polynomial, constant first.
@@ -244,7 +319,7 @@ fn polynomial(x: &[f64], y: &[f64], degree: usize) -> Result<Vec<f64>, String> {
     for c in 0..columns {
         let norm = a[c..].iter().map(|r| r[c] * r[c]).sum::<f64>().sqrt();
         if norm < 1e-13 {
-            return Err(tr!("The data doesn't determine this curve"));
+            return Err(curved::unclear());
         }
         let alpha = if a[c][c] > 0.0 { -norm } else { norm };
         let mut v: Vec<f64> = a[c..].iter().map(|r| r[c]).collect();
@@ -321,37 +396,73 @@ fn logs(v: &[f64], axis: &str) -> Result<Vec<f64>, String> {
 }
 
 pub fn fit(x: &[f64], y: &[f64], model: Model) -> Result<Fit, String> {
+    fit_in(x, y, model, false)
+}
+
+/// A curve that takes a search. The last ones are kept, because moving a graph
+/// asks for the same ones with every frame.
+fn searched(x: &[f64], y: &[f64], model: Model) -> Result<Shape, String> {
+    type Known = (Model, Vec<f64>, Vec<f64>, Shape);
+    thread_local!(static KNOWN: std::cell::RefCell<Vec<Known>> = const { std::cell::RefCell::new(Vec::new()) });
+    let known = KNOWN.with_borrow(|all| all.iter().find(|k| k.0 == model && k.1 == x && k.2 == y).map(|k| k.3.clone()));
+    if let Some(shape) = known {
+        return Ok(shape);
+    }
+    let mut all = sorted(x);
+    all.dedup();
+    let least = if model == Model::Sine { 4 } else { 3 };
+    if all.len() < least {
+        return Err(tr!("Needs at least {0} different x values", least));
+    }
+    let shape = match model {
+        Model::Sine => Shape::Sine(curved::sine(x, y, all.len())?),
+        _ => Shape::Logistic(curved::logistic(x, y)?),
+    };
+    KNOWN.with_borrow_mut(|all| {
+        if all.len() >= 8 {
+            all.remove(0);
+        }
+        all.push((model, x.to_vec(), y.to_vec(), shape.clone()));
+    });
+    Ok(shape)
+}
+
+/// Like [`fit`], with the angles of its text in degrees if wanted.
+pub fn fit_in(x: &[f64], y: &[f64], model: Model, degrees: bool) -> Result<Fit, String> {
     let line = |x: &[f64], y: &[f64]| -> Result<(f64, f64, Option<f64>), String> {
         let c = polynomial(x, y, 1)?;
         let r2 = r_squared(x, y, |x| c[0] + c[1] * x);
         Ok((c[0], c[1], r2))
     };
-    let degree = match model {
-        Model::Linear => 1,
-        Model::Quadratic => 2,
-        Model::Cubic => 3,
+    let measured = |shape: Shape| {
+        let r2 = r_squared(x, y, |x| shape.value(x));
+        (shape, r2)
+    };
+    let (shape, r2) = match model {
+        Model::Linear => measured(Shape::Polynomial(polynomial(x, y, 1)?)),
+        Model::Quadratic => measured(Shape::Polynomial(polynomial(x, y, 2)?)),
+        Model::Cubic => measured(Shape::Polynomial(polynomial(x, y, 3)?)),
         Model::Exponential => {
             let (a, b, r2) = line(x, &logs(y, "y")?)?;
-            let [expr, short] = DIGITS.map(|n| format!("{}*{}^x", number(a.exp(), n), number(b.exp(), n)));
-            return Ok(Fit { expr, short, r2, r: None });
+            (Shape::Exponential(a.exp(), b.exp()), r2)
         }
         Model::Logarithmic => {
             let (a, b, r2) = line(&logs(x, "x")?, y)?;
-            let sign = if b < 0.0 { "-" } else { "+" };
-            let [expr, short] = DIGITS.map(|n| format!("{}{sign}{}*ln(x)", number(a, n), number(b.abs(), n)));
-            return Ok(Fit { expr, short, r2, r: None });
+            (Shape::Logarithmic(a, b), r2)
         }
         Model::Power => {
             let (a, b, r2) = line(&logs(x, "x")?, &logs(y, "y")?)?;
-            let [expr, short] = DIGITS.map(|n| format!("{}*x^({})", number(a.exp(), n), number(b, n)));
-            return Ok(Fit { expr, short, r2, r: None });
+            (Shape::Power(a.exp(), b), r2)
         }
+        Model::Sine | Model::Logistic => measured(searched(x, y, model)?),
     };
-    let c = polynomial(x, y, degree)?;
-    let r2 = r_squared(x, y, |x| c.iter().rev().fold(0.0, |sum, c| sum * x + c));
-    let r = (degree == 1).then(|| r2.map(|v| v.sqrt().copysign(c[1]))).flatten();
-    let [expr, short] = DIGITS.map(|n| polynomial_text(&c, n));
-    Ok(Fit { expr, short, r2, r })
+    let r = match &shape {
+        Shape::Polynomial(c) if model == Model::Linear => r2.map(|v| v.sqrt().copysign(c[1])),
+        _ => None,
+    };
+    let turn = if degrees { 1f64.to_degrees() } else { 1.0 };
+    let [expr, short] = DIGITS.map(|n| shape.text(n, turn));
+    Ok(Fit { expr, short, r2, r, shape })
 }
 
 #[cfg(test)]
@@ -474,6 +585,10 @@ mod tests {
             (Model::Logarithmic, &small, "2-5*ln(x)"),
             (Model::Power, &small, "4*x^(-1.5)"),
             (Model::Linear, &small, "5"),
+            (Model::Sine, &small, "3*sin(1.3*x-2)+10"),
+            (Model::Sine, &years, "40*sin(0.9*x+1)-7"),
+            (Model::Logistic, &small, "50/(1+e^(-1.4*(x-2)))"),
+            (Model::Logistic, &years, "8000/(1+e^(0.6*(x-2021)))"),
         ] {
             let f = compile(curve, &Definitions::new()).unwrap();
             let y: Vec<f64> = x.iter().map(|x| f.value(*x)).collect();

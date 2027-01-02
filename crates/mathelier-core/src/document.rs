@@ -727,7 +727,7 @@ impl Document {
 
     pub fn regression(&self, source: FitSource) -> Result<Fit, String> {
         let (x, y): (Vec<f64>, Vec<f64>) = self.pairs(source.x, source.y).into_iter().unzip();
-        stats::fit(&x, &y, source.model)
+        stats::fit_in(&x, &y, source.model, self.degrees)
     }
 
     /// The CAS decides whether a column name is usable: it has many built-in

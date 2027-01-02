@@ -6,6 +6,7 @@ mod inequality;
 mod limits;
 mod systems;
 pub mod chance;
+mod curved;
 pub mod curves;
 mod derive;
 pub mod document;
