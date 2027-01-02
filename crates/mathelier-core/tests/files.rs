@@ -51,8 +51,9 @@ fn full() -> Session {
         json!({"op": "add_note", "kind": "text", "text": "Notes", "after": null}),
         json!({"op": "add_note", "kind": "formula", "text": "b:=a+1", "after": null}),
         json!({"op": "add_note", "kind": "formula", "text": "b^2", "after": null}),
-        json!({"op": "add_picture", "kind": "graph", "after": null, "ratio": 1.0, "features": "zeros"}),
-        json!({"op": "add_picture", "kind": "drawing", "after": null, "ratio": 1.0, "features": null}),
+        json!({"op": "add_picture", "kind": "graph", "after": null, "ratio": 1.0, "marks": { "features": "zeros" }}),
+        json!({"op": "add_note", "kind": "formula", "text": "solve(x^2=4,x)", "after": null}),
+        json!({"op": "add_picture", "kind": "drawing", "after": null, "ratio": 1.0, "marks": {}}),
         json!({"op": "set_script", "name": "main", "source": "print(1)"}),
         json!({"op": "set_degrees", "degrees": true}),
     ] {

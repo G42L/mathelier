@@ -114,13 +114,13 @@ internal class Sheet(context: Context) {
         pieces += Piece(points * FINE) {}
     }
 
-    fun text(text: String, size: TextUnit = 11.5.sp, color: Color = Color(0xFF3E444B), bold: Boolean = false, indent: Int = 0, mark: String? = null) {
+    fun text(text: String, size: TextUnit = 11.5.sp, color: Color = Color(0xFF3E444B), bold: Boolean = false, indent: Int = 0, mark: String? = null, markIndent: Int = 0) {
         val style = TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else null)
         val start = left + indent * FINE
         val result = measurer.measure(text, style, constraints = Constraints(maxWidth = (room - indent * FINE).toInt()))
         val number = mark?.let { measurer.measure(it, style.copy(fontWeight = FontWeight.Bold)) }
         pieces += Piece(result.size.height.toFloat()) { top ->
-            number?.let { drawText(it, topLeft = Offset(left, top)) }
+            number?.let { drawText(it, topLeft = Offset(left + markIndent * FINE, top)) }
             drawText(result, topLeft = Offset(start, top))
         }
     }
@@ -245,18 +245,23 @@ private fun ImageBitmap.asSoftware(): ImageBitmap {
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
+/** Numbered, each [gap] points below the one before. */
+internal fun Sheet.steps(model: AppViewModel, worked: Worked, gap: Int, size: Float, indent: Int) {
+    worked.steps.forEachIndexed { i, step ->
+        space(gap)
+        text(step.text, indent = indent + 26, mark = "${i + 1}.", markIndent = indent)
+        for (line in step.lines) {
+            space(gap / 2)
+            formula(model.formula(line), size, indent = indent + 26)
+        }
+    }
+}
+
 internal fun Sheet.stepsSheet(model: AppViewModel, worked: Worked) {
     text(tr("Step by step"), 17.sp, Color(0xFF16304A), bold = true)
     space(14)
     formula(model.formula(worked.equation), 18f)
-    worked.steps.forEachIndexed { i, step ->
-        space(16)
-        text(step.text, indent = 26, mark = "${i + 1}.")
-        for (line in step.lines) {
-            space(7)
-            formula(model.formula(line), indent = 26)
-        }
-    }
+    steps(model, worked, 16, 15f, 0)
     space(20)
     box(Color(0xFFF9DD9C)) {
         text(worked.conclusion, 13.sp, Color(0xFF16304A), bold = true)

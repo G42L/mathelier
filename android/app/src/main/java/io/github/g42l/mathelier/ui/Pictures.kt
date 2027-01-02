@@ -71,8 +71,13 @@ internal fun DrawScope.drawGraph(graph: NoteGraph, paths: Map<Long, CurveShape>,
     drawAxes(map, measurer, letters(ink).small, ink.grid, ink.axis)
     val colors = graph.plots.associate { it.id to ink.curve(it.color) }
     drawRegions(graph.plots, paths, colors)
+    graph.area?.let { shade(map, it.shade, colors[it.plot] ?: ink.axis) }
     drawCurves(map, graph.plots, paths, colors, ink.paper, graph.scatters, graph.scatters.associate { it.id to ink.curve(it.color) })
     for (f in graph.features) marker(map, f.x, f.y, ink.text, ink.paper, 5.dp.toPx())
+    graph.tangent?.let {
+        touching(map, it.line, it.x, ink.text)
+        marker(map, it.x, it.line.y, ink.text, ink.paper, 5.dp.toPx())
+    }
 }
 
 internal fun DrawScope.drawDrawing(drawing: NoteDrawing, ink: Ink, measurer: TextMeasurer) {
@@ -85,10 +90,16 @@ internal fun DrawScope.drawDrawing(drawing: NoteDrawing, ink: Ink, measurer: Tex
 internal fun AppViewModel.shapes(graph: NoteGraph, size: IntSize): Map<Long, CurveShape> =
     graph.plots.associate { it.id to toShape(curve(it.id, size.width, size.height)) }
 
-/** The coordinates of marked points, and variables with their values. */
+/** Variables with their values, marked points, and the numbers of an area and a tangent. */
 internal fun remarks(graph: NoteGraph): List<String> = listOf(
     graph.variables.joinToString("    ") { "${it.name} = ${it.label.replace('-', '−')}" },
     graph.features.joinToString("    ") { it.label.replace('-', '−') },
+    graph.area?.let { a ->
+        val size = a.size?.let { tr("Area = {0}", readable(it)) } ?: tr("There is no certain value")
+        val integral = a.integral?.takeIf { it != a.size }?.let { "    ∫ = ${readable(it)}" }.orEmpty()
+        "$size$integral    ${readable(a.from)} ≤ x ≤ ${readable(a.to)}"
+    }.orEmpty(),
+    graph.tangent?.let { tr("Tangent") + ": y = " + readable(it.line.text) }.orEmpty(),
 ).filter(String::isNotEmpty)
 
 @Composable

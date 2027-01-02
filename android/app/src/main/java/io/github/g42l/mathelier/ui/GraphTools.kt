@@ -41,7 +41,7 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
-private fun readable(text: String) = text.replace('-', '−').replace("*", "").replace("pi", "π")
+internal fun readable(text: String) = text.replace('-', '−').replace("*", "").replace("pi", "π")
 
 @Composable
 private fun Hint(text: String) =

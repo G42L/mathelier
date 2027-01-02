@@ -48,6 +48,9 @@ import io.github.g42l.mathelier.core.Language
 import io.github.g42l.mathelier.core.Located
 import io.github.g42l.mathelier.core.MAX_COLUMNS
 import io.github.g42l.mathelier.core.MAX_ROWS
+import io.github.g42l.mathelier.core.MarkedArea
+import io.github.g42l.mathelier.core.MarkedTangent
+import io.github.g42l.mathelier.core.Marks
 import io.github.g42l.mathelier.core.MathRow
 import io.github.g42l.mathelier.core.Measured
 import io.github.g42l.mathelier.core.Model
@@ -55,6 +58,7 @@ import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.Near
 import io.github.g42l.mathelier.core.Notation
 import io.github.g42l.mathelier.core.Note
+import io.github.g42l.mathelier.core.NoteFormula
 import io.github.g42l.mathelier.core.Numbers
 import io.github.g42l.mathelier.core.Outcome
 import io.github.g42l.mathelier.core.PaymentLine
@@ -468,6 +472,10 @@ class AppViewModel @JvmOverloads constructor(
     fun stop() = cas.stop()
 
     /** Opens the steps of a calculation once the CAS has checked them. */
+    /** The line of the calculator whose [steps] are shown. */
+    var stepsOf = 0L
+        private set
+
     fun showSteps(id: Long) {
         if (running) return
         running = true
@@ -477,7 +485,10 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 val request = core.prepareSteps(id)
                 val result = cas.evaluate(request.setup, request.input)
-                if (opened == generation) steps = core.steps(id, result)
+                if (opened == generation) {
+                    steps = core.steps(id, result)
+                    stepsOf = id
+                }
             } catch (e: CoreException) {
                 inputError = e.message
             } finally {
@@ -843,7 +854,17 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     /** What Graphs marks, for a picture of it. */
-    private fun marked() = featureKind?.key.takeIf { !solid }
+    private fun marked(): Marks {
+        val kind = featureKind
+        if (solid) return Marks()
+        val at = trace.takeIf { kind == FeatureKind.Tangent && tangent != null }
+        val between = areaChoice.takeIf { kind == FeatureKind.Area && area != null }
+        return Marks(
+            kind?.key,
+            between?.let { MarkedArea(it.plot, it.other, it.from, it.to) },
+            at?.let { MarkedTangent(it.plot, it.x) },
+        )
+    }
 
     private fun shape(size: IntSize) = if (size.width > 0) size.height.toDouble() / size.width else 0.0
 
@@ -878,7 +899,7 @@ class AppViewModel @JvmOverloads constructor(
     /** Shows it where it can be changed. */
     fun openPicture(note: Note) {
         val drawing = note.drawing != null
-        try {
+        val marks = try {
             core.openPicture(note.id, shape(if (drawing) geometrySize else graphSize))
         } catch (e: CoreException) {
             inputError = e.message
@@ -892,9 +913,56 @@ class AppViewModel @JvmOverloads constructor(
             solid = false
             clearTrace()
             view = core.view()
+            document = core.snapshot()
+            featureKind = when {
+                marks.area != null -> FeatureKind.Area
+                marks.tangent != null -> FeatureKind.Tangent
+                else -> FeatureKind.entries.find { it.key != null && it.key == marks.features }
+            }
+            marks.area?.let { areaChoice = AreaChoice(it.plot, it.other, it.from, it.to) }
+            marks.tangent?.let { traceAt(it.plot, it.x) }
             changed()
         }
     }
+
+    /** Lines of the calculator that were added to the notes, without and with their steps. */
+    private var inNotes by mutableStateOf<Map<Pair<Long, Boolean>, Long>>(emptyMap())
+
+    /** What to scroll to when the page opens. */
+    var noteToShow: Long? = null
+
+    fun isInNotes(entry: Long, withSteps: Boolean): Boolean = note(inNotes[entry to withSteps]) != null
+
+    /** Adds a line of the calculator to the notes, or shows it there if that was done already. */
+    fun addToNotes(entry: Long, withSteps: Boolean) {
+        val there = note(inNotes[entry to withSteps])
+        if (there != null) {
+            noteToShow = there.id
+            return openScreen(Screen.Notes)
+        }
+        inputError = null
+        try {
+            inNotes = inNotes + ((entry to withSteps) to core.addResult(entry, withSteps))
+        } catch (e: CoreException) {
+            inputError = e.message
+        }
+        notesChanged()
+    }
+
+    /** Steps on the page, or why there are none, by [NoteFormula.worked]. */
+    var workedNotes by mutableStateOf<Map<String, Result<Worked>>>(emptyMap())
+        private set
+
+    fun unfoldNote(id: Long, unfolded: Boolean) {
+        core.unfoldNote(id, unfolded)
+        notesChanged()
+    }
+
+    private fun unworkedNote(): NoteFormula? =
+        if (tab != Screen.Notes) null
+        else notes.items.firstNotNullOfOrNull { n ->
+            n.formula?.takeIf { it.unfolded && it.entry.steps && !it.entry.stale && it.worked !in workedNotes }
+        }
 
     /** The next formula that is entered goes below this note. */
     fun addFormula(below: Long) {
@@ -1452,6 +1520,21 @@ class AppViewModel @JvmOverloads constructor(
                             core.reducePlot(plot.id, request.setup, result)
                         }
                         else -> {
+                            val unworked = unworkedNote().takeIf { staleNote(definition = false) == null }
+                            if (unworked != null) {
+                                val worked = try {
+                                    val request = core.prepareSteps(unworked.entry.id)
+                                    val result = cas.evaluate(request.setup, request.input)
+                                    if (opened != generation) continue
+                                    Result.success(core.steps(unworked.entry.id, result))
+                                } catch (e: CoreException) {
+                                    Result.failure(e)
+                                }
+                                // Those that nobody sees any more are forgotten.
+                                val there = notes.items.mapNotNullTo(HashSet()) { it.formula?.worked } + unworked.worked
+                                workedNotes = workedNotes.filterKeys { it in there } + (unworked.worked to worked)
+                                continue
+                            }
                             val note = staleNote(definition = false) ?: break
                             val request = core.prepareEntry(note.id)
                             val result = cas.evaluate(request.setup, request.input)
@@ -1475,7 +1558,7 @@ class AppViewModel @JvmOverloads constructor(
             } finally {
                 settling = false
             }
-            if (document.history.any { it.stale } || staleNote(true) != null || staleNote(false) != null || stalePicture() != null) settle()
+            if (document.history.any { it.stale } || staleNote(true) != null || staleNote(false) != null || stalePicture() != null || unworkedNote() != null) settle()
         }
     }
 
@@ -1554,6 +1637,7 @@ class AppViewModel @JvmOverloads constructor(
         loadWords()
         geometry = core.geometry()
         steps = null
+        workedNotes = emptyMap()
         inputError = null
         graphError = null
         changed()
@@ -1579,8 +1663,10 @@ class AppViewModel @JvmOverloads constructor(
         settings.edit().putInt(DECIMALS, newDecimals ?: -1).putString(NOTATION, newNotation.name).apply()
         core.setFormat(decimals, notation)
         steps = null
+        workedNotes = emptyMap()
         document = core.snapshot()
         notes = core.notes()
+        settle()
     }
 
     fun changeDecimalFirst(new: Boolean) {
@@ -1765,6 +1851,9 @@ class AppViewModel @JvmOverloads constructor(
         surfacePoint = null
         selectedNote = null
         insertBelow = null
+        inNotes = emptyMap()
+        workedNotes = emptyMap()
+        noteToShow = null
         selected = At(0, 0)
         for (field in Field.entries) core.edit(field, Edit.Clear)
         editors.clear()

@@ -68,10 +68,6 @@ import io.github.g42l.mathelier.math.MathText
 /** A page of text and formulas, whose results follow the variables. */
 @Composable
 fun NotesScreen(model: AppViewModel) {
-    model.steps?.let {
-        Centered { StepsScreen(model, it) }
-        return
-    }
     val wide = LocalSpace.current.wide
     val keypad: @Composable () -> Unit = { FieldKeypad(model, Field.Notes) }
     Beside(side = if (wide && model.keypadOpen && !model.textMode && !model.isWriting) keypad else null) { Page(model) }
@@ -83,6 +79,11 @@ private fun RowScope.Page(model: AppViewModel) {
     val list = rememberLazyListState()
     val fold = keypadFolder(model)
     var before by remember { mutableIntStateOf(notes.items.size) }
+    LaunchedEffect(Unit) {
+        val at = notes.items.indexOfFirst { it.id == model.noteToShow }
+        model.noteToShow = null
+        if (at >= 0) list.scrollToItem(at)
+    }
     LaunchedEffect(notes.items.size, model.keypadOpen) {
         val changed = model.selectedNote ?: model.insertBelow
         val at = notes.items.indexOfFirst { it.id == changed }
@@ -130,7 +131,10 @@ private fun RowScope.Page(model: AppViewModel) {
                         .background(if (chosen) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent),
                 ) {
                     when {
-                        note.formula != null -> FormulaNote(model, note, note.formula)
+                        note.formula != null -> Column {
+                            FormulaNote(model, note, note.formula)
+                            Steps(model, note.formula)
+                        }
                         note.isPicture -> Picture(model, note, chosen)
                         chosen -> Writing(model, note)
                         else -> TextNote(model, note)
@@ -275,7 +279,24 @@ private fun FormulaNote(model: AppViewModel, note: Note, formula: NoteFormula) {
         (entry.outcome as? Outcome.Defined)?.call?.let { call ->
             IconAction(MathelierIcons.Plot, tr("Plot {0}", call), onClick = { model.plotFromCalculator(call) })
         }
-        if (entry.steps) IconAction(MathelierIcons.Steps, tr("Show the steps"), onClick = { model.showSteps(entry.id) })
+        if (entry.steps) {
+            IconAction(
+                MathelierIcons.Steps, if (formula.unfolded) tr("Hide the steps") else tr("Show the steps"),
+                onClick = { model.unfoldNote(note.id, !formula.unfolded) },
+                tint = if (formula.unfolded) scheme.primary else null,
+            )
+        }
+    }
+}
+
+/** How a result comes about, below its formula. */
+@Composable
+private fun Steps(model: AppViewModel, formula: NoteFormula) {
+    if (!formula.unfolded || !formula.entry.steps) return
+    Column(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val worked = model.workedNotes[formula.worked] ?: return@Column Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        worked.exceptionOrNull()?.let { Text(it.message.orEmpty(), color = MaterialTheme.colorScheme.error) }
+        worked.getOrNull()?.steps?.forEachIndexed { i, step -> StepItem(model, i + 1, step, 18.sp) }
     }
 }
 
@@ -357,6 +378,7 @@ internal fun Sheet.notesSheet(model: AppViewModel) {
                 formula(model.formula(s.text), 16f, Color(0xFF16304A), indent = 18, mark = s.sign)
             }
             (formula.entry.outcome as? Outcome.Error)?.let { text(it.message, color = Color(0xFFB3261E), indent = 18) }
+            if (formula.unfolded) model.workedNotes[formula.worked]?.getOrNull()?.let { steps(model, it, 10, 13f, 18) }
         }
     }
     space(18)

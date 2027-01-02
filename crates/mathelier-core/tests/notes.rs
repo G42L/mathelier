@@ -218,7 +218,7 @@ fn number(v: &Value) -> f64 {
 fn graphs_on_the_page() {
     let mut p = Page::default();
     let ratio = 1.3;
-    let add = |after: Option<u64>| json!({ "op": "add_picture", "kind": "graph", "after": after, "ratio": ratio, "features": "intersections" });
+    let add = |after: Option<u64>| json!({ "op": "add_picture", "kind": "graph", "after": after, "ratio": ratio, "marks": { "features": "intersections" } });
     assert!(p.call(add(None)).unwrap_err().contains("draw it in Graphs first"));
     p.do_(json!({ "op": "set_variable", "name": "a", "value": 1.0 }));
     p.do_(json!({ "op": "set_view", "view": { "xmin": -10.0, "xmax": 10.0, "ymin": -13.0, "ymax": 13.0 } }));
@@ -287,7 +287,7 @@ fn graphs_on_the_page() {
     assert_eq!(visible, ["x^2-4a", "diff(a*x^3/3,x)", "2x-1"]);
     let last = s["plots"].as_array().unwrap().last().unwrap()["id"].clone();
     p.do_(json!({ "op": "delete_plot", "id": last }));
-    p.do_(json!({ "op": "take_picture", "id": id, "ratio": 1.5, "features": null }));
+    p.do_(json!({ "op": "take_picture", "id": id, "ratio": 1.5, "marks": {} }));
     let g = graph(&mut p);
     assert_eq!((g["plots"].as_array().unwrap().len(), g["features"].as_array().unwrap().len()), (2, 0));
     p.do_(json!({ "op": "notes_undo" }));
@@ -316,7 +316,7 @@ fn graphs_on_the_page() {
 #[test]
 fn drawings_on_the_page() {
     let mut p = Page::default();
-    let add = json!({ "op": "add_picture", "kind": "drawing", "after": null, "ratio": 1.0, "features": null });
+    let add = json!({ "op": "add_picture", "kind": "drawing", "after": null, "ratio": 1.0, "marks": {} });
     assert!(p.call(add.clone()).unwrap_err().contains("draw it in Geometry first"));
     p.do_(json!({ "op": "geometry_view", "view": { "xmin": -10.0, "xmax": 10.0, "ymin": -15.0, "ymax": 15.0 }, "width": 700.0 }));
     let touch = |x: f64, y: f64| json!({ "x": x, "y": y, "reach": 0.5, "grid": 0.0 });
@@ -337,7 +337,7 @@ fn drawings_on_the_page() {
     assert_eq!(objects(&mut p), 3, "a copy");
     let key = |p: &mut Page| p.notes()[0]["drawing"]["key"].clone();
     let old = key(&mut p);
-    p.do_(json!({ "op": "take_picture", "id": id, "ratio": 1.0, "features": null }));
+    p.do_(json!({ "op": "take_picture", "id": id, "ratio": 1.0, "marks": {} }));
     assert_eq!(objects(&mut p), 4);
     assert_ne!(key(&mut p), old);
     p.do_(json!({ "op": "notes_undo" }));
@@ -352,4 +352,112 @@ fn drawings_on_the_page() {
     let saved = p.call(json!({ "op": "save" })).unwrap();
     p.do_(json!({ "op": "load", "document": saved }));
     assert_eq!(objects(&mut p), 3);
+}
+
+impl Page {
+    /// In the calculator, as the app does it.
+    fn calculate(&mut self, input: &str) -> u64 {
+        let r = self.call(json!({ "op": "prepare", "input": input })).unwrap();
+        let setup: Vec<String> = serde_json::from_value(r["setup"].clone()).unwrap();
+        let result = GiacEngine.evaluate(&setup, r["input"].as_str().unwrap(), Duration::from_secs(10));
+        self.do_(json!({ "op": "commit", "input": input, "setup": setup, "result": result }));
+        let s = self.call(json!({ "op": "snapshot" })).unwrap();
+        s["history"].as_array().unwrap().last().unwrap()["id"].as_u64().unwrap()
+    }
+}
+
+#[test]
+fn results_from_the_calculator() {
+    let mut p = Page::default();
+    let a = p.calculate("a:=3");
+    let square = p.calculate("a^2");
+    let solved = p.calculate("solve(x^2=a+1,x)");
+    p.do_(json!({ "op": "set_variable", "name": "a", "value": 8.0 }));
+    let before = p.evaluations;
+    for (entry, unfolded) in [(a, false), (square, false), (solved, true)] {
+        p.do_(json!({ "op": "add_result", "entry": entry, "unfolded": unfolded }));
+    }
+    // An old definition isn't made again, but results are those of today.
+    assert_eq!(p.results(), ["3", "64", "[-3,3]"]);
+    assert_eq!(p.evaluations - before, 2);
+    let notes = p.notes();
+    assert_eq!(notes[0]["changed"], "Now a = 8");
+    assert_eq!((&notes[1]["unfolded"], &notes[2]["unfolded"]), (&json!(false), &json!(true)));
+    // The steps are those of today as well.
+    let entry = notes[2]["entry"]["id"].clone();
+    let r = p.call(json!({ "op": "prepare_steps", "id": entry })).unwrap();
+    let setup: Vec<String> = serde_json::from_value(r["setup"].clone()).unwrap();
+    let result = GiacEngine.evaluate(&setup, r["input"].as_str().unwrap(), Duration::from_secs(10));
+    let steps = p.call(json!({ "op": "steps", "id": entry, "result": result })).unwrap();
+    assert!(!steps["steps"].as_array().unwrap().is_empty());
+    let worked = notes[2]["worked"].clone();
+    p.do_(json!({ "op": "set_variable", "name": "a", "value": 15.0 }));
+    p.settle();
+    assert_ne!(p.notes()[2]["worked"], worked, "other steps");
+    // The history keeps what it had.
+    let history = p.call(json!({ "op": "snapshot" })).unwrap()["history"].clone();
+    assert_eq!(history[1]["outcome"]["exact"], "9");
+
+    let id = notes[2]["id"].clone();
+    p.do_(json!({ "op": "unfold_note", "id": id, "unfolded": false }));
+    p.do_(json!({ "op": "notes_undo" }));
+    assert_eq!(p.notes()[2]["unfolded"], true);
+    p.do_(json!({ "op": "set_note", "id": id, "text": "solve(x^2=9,x)" }));
+    assert_eq!(p.notes()[2]["unfolded"], true, "another equation, still with steps");
+    for _ in 0..4 {
+        p.do_(json!({ "op": "notes_undo" }));
+    }
+    assert!(p.notes().is_empty());
+    assert!(p.call(json!({ "op": "add_result", "entry": 999, "unfolded": false })).is_err());
+}
+
+#[test]
+fn areas_and_tangents_on_the_page() {
+    let mut p = Page::default();
+    p.do_(json!({ "op": "set_variable", "name": "a", "value": 1.0 }));
+    let hidden = p.call(json!({ "op": "add_plot", "expr": "cos(x)" })).unwrap();
+    p.do_(json!({ "op": "show_plot", "id": hidden, "visible": false }));
+    let f = p.call(json!({ "op": "add_plot", "expr": "a*x^2" })).unwrap();
+    let g = p.call(json!({ "op": "add_plot", "expr": "x+2" })).unwrap();
+    let area = |plot: &Value, other: &Value| json!({ "plot": plot, "other": other, "from": "-1", "to": "2a" });
+    let add = |area: Value, tangent: Value| {
+        let marks = json!({ "features": null, "area": area, "tangent": tangent });
+        json!({ "op": "add_picture", "kind": "graph", "after": null, "ratio": 1.0, "marks": marks })
+    };
+    let id = p.call(add(area(&g, &f), json!({ "plot": f, "x": 1.0 }))).unwrap();
+    let graph = |p: &mut Page| p.notes()[0]["graph"].clone();
+    let now = graph(&mut p);
+    assert_eq!(now["area"]["found"]["size"], "4.5");
+    assert_eq!(now["area"]["plot"], now["plots"][1]["id"]);
+    assert_eq!(now["tangent"]["line"]["text"], "2*x-1");
+    // Both follow.
+    p.do_(json!({ "op": "set_variable", "name": "a", "value": 0.5 }));
+    let now = graph(&mut p);
+    assert_eq!((number(&now["area"]["found"]["to"]), &now["tangent"]["line"]["text"]), (1.0, &json!("x-0.5")));
+    // Also when Graphs has nothing any more, and when the file is opened.
+    for plot in [&f, &g] {
+        p.do_(json!({ "op": "delete_plot", "id": plot }));
+    }
+    let saved = p.call(json!({ "op": "save" })).unwrap();
+    p.do_(json!({ "op": "load", "document": saved }));
+    assert_eq!(graph(&mut p), now);
+    // Back in Graphs, they belong to the graphs there.
+    let marks = p.call(json!({ "op": "open_picture", "id": id, "ratio": 1.0 })).unwrap();
+    let plots = p.call(json!({ "op": "snapshot" })).unwrap()["plots"].clone();
+    let named = |expr: &str| plots.as_array().unwrap().iter().find(|p| p["expr"] == expr).unwrap()["id"].clone();
+    assert_eq!((&marks["area"]["plot"], &marks["area"]["other"]), (&named("x+2"), &named("a*x^2")));
+    assert_eq!((&marks["tangent"]["plot"], &marks["area"]["to"]), (&named("a*x^2"), &json!("2a")));
+    // Nothing of a graph that isn't on the picture.
+    p.do_(add(area(&named("x+2"), &hidden), json!({ "plot": hidden, "x": 1.0 })));
+    let other = p.notes()[1]["graph"].clone();
+    assert_eq!((&other["area"], &other["tangent"]), (&Value::Null, &Value::Null));
+    // A page of version 1.7 knows neither.
+    let mut old: Value = p.call(json!({ "op": "save" })).unwrap();
+    let text = match &mut old {
+        Value::String(s) => s.replace(r#""area":null,"#, "").replace(r#""tangent":null"#, r#""unknown":null"#),
+        v => v.to_string().replace(r#""area":null,"#, "").replace(r#""tangent":null"#, r#""unknown":null"#),
+    };
+    let old = if old.is_string() { json!(text) } else { serde_json::from_str(&text).unwrap() };
+    p.do_(json!({ "op": "load", "document": old }));
+    assert_eq!(p.notes().len(), 2);
 }

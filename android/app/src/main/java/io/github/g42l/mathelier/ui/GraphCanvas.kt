@@ -51,6 +51,7 @@ import io.github.g42l.mathelier.core.Enclosed
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Plot
 import io.github.g42l.mathelier.core.Scatter
+import io.github.g42l.mathelier.core.Tangent
 import io.github.g42l.mathelier.core.tr
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -115,11 +116,7 @@ fun GraphCanvas(model: AppViewModel, modifier: Modifier = Modifier) {
             model.area?.let { shade(map, it, colors[model.areaChoice?.plot] ?: axis) }
             drawCurves(map, plots, paths, colors, paper, scatters, pointColors)
             for (f in model.features) marker(map, f.x, f.y, ink, paper, 5.dp.toPx())
-            model.tangent?.let { line ->
-                val at = model.trace ?: return@let
-                fun point(x: Double) = Offset(map.px(x), map.py(line.y + line.slope * (x - at.x)))
-                drawLine(ink, point(view.xmin), point(view.xmax), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 5.dp.toPx())))
-            }
+            model.tangent?.let { line -> model.trace?.let { touching(map, line, it.x, ink) } }
             model.area?.let { a ->
                 val y = handleHeight(map, 24.dp.toPx())
                 for (x in listOf(a.from, a.to)) {
@@ -218,10 +215,16 @@ internal fun resized(view: GraphView, old: IntSize, new: IntSize): GraphView {
     )
 }
 
+internal fun DrawScope.touching(map: Mapping, line: Tangent, at: Double, color: Color) {
+    fun point(x: Double) = Offset(map.px(x), map.py(line.y + line.slope * (x - at)))
+    val dashes = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 5.dp.toPx()))
+    drawLine(color, point(map.view.xmin), point(map.view.xmax), 2.dp.toPx(), pathEffect = dashes)
+}
+
 /** The handles of an area are on the x-axis, or as near as the screen allows. */
 private fun handleHeight(map: Mapping, margin: Float) = map.py(0.0).coerceIn(margin, maxOf(margin, map.height - margin))
 
-private fun DrawScope.shade(map: Mapping, area: Enclosed, color: Color) {
+internal fun DrawScope.shade(map: Mapping, area: Enclosed, color: Color) {
     val count = area.points.size / 3
     if (count < 2) return
     // Far outside of the screen, floats become too coarse.

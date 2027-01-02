@@ -253,6 +253,7 @@ private fun HistoryItem(entry: Entry, newest: Boolean, model: AppViewModel) {
         if (entry.steps) {
             IconAction(MathelierIcons.Steps, tr("Show the steps"), onClick = { model.showSteps(entry.id) })
         }
+        if (entry.outcome !is Outcome.Error) AddToNotes(model, entry.id, withSteps = false)
         if (entry.linked) {
             FilterChip(
                 selected = entry.live,

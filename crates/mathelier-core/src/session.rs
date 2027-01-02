@@ -14,7 +14,7 @@ use crate::steps::Worked;
 use crate::stats::{box_plot, histogram, summary, Model};
 use crate::analysis::Feature;
 use crate::notes::{NewNote, Notebook, Picture};
-use crate::document::{CasRequest, Entry, Graph, Plot, Scatter, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
+use crate::document::{CasRequest, Entry, Graph, Marks, Plot, Scatter, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
 use crate::curves::Kind;
 use crate::plot::View;
 use crate::sequence::Rule;
@@ -111,14 +111,18 @@ enum Request {
     /// Below another one, or at the end.
     AddNote { kind: NewNote, text: String, after: Option<u64> },
     /// A copy of what Graphs or Geometry shows. `ratio` is the height of the
-    /// graph on the screen for a width of 1, and `features` what it marks.
-    AddPicture { kind: Picture, after: Option<u64>, ratio: f64, features: Option<FeatureSet> },
+    /// graph on the screen for a width of 1, and `marks` what it shows besides curves.
+    AddPicture { kind: Picture, after: Option<u64>, ratio: f64, marks: Marks },
     /// The same for a picture that is there already.
-    TakePicture { id: u64, ratio: f64, features: Option<FeatureSet> },
+    TakePicture { id: u64, ratio: f64, marks: Marks },
     ReshapePicture { id: u64, higher: bool },
     /// Shows it in Graphs or Geometry, where it can be changed.
     OpenPicture { id: u64, ratio: f64 },
     NoteDrawing { id: u64 },
+    /// A line of the calculator with its result.
+    AddResult { entry: u64, unfolded: bool },
+    /// Shows or hides the steps.
+    UnfoldNote { id: u64, unfolded: bool },
     SetNote { id: u64, text: String },
     SetNoteTitle { id: u64, title: bool },
     MoveNote { id: u64, up: bool },
@@ -606,11 +610,11 @@ impl Session {
                 })
             }
             Request::AddNote { kind, text, after } => json!(self.notebook.add(d, kind, &text, after)?),
-            Request::AddPicture { kind, after, ratio, features } => {
-                json!(self.notebook.add_picture(d, kind, after, ratio, features)?)
+            Request::AddPicture { kind, after, ratio, marks } => {
+                json!(self.notebook.add_picture(d, kind, after, ratio, &marks)?)
             }
-            Request::TakePicture { id, ratio, features } => {
-                self.notebook.take_again(d, id, ratio, features)?;
+            Request::TakePicture { id, ratio, marks } => {
+                self.notebook.take_again(d, id, ratio, &marks)?;
                 done
             }
             Request::ReshapePicture { id, higher } => {
@@ -618,10 +622,14 @@ impl Session {
                 done
             }
             Request::OpenPicture { id, ratio } => {
-                d.open_noted(id, ratio, &mut self.workshop)?;
-                done
+                json!(d.open_noted(id, ratio, &mut self.workshop)?)
             }
             Request::NoteDrawing { id } => json!(d.noted_drawing(id)?),
+            Request::AddResult { entry, unfolded } => json!(self.notebook.add_result(d, entry, unfolded)?),
+            Request::UnfoldNote { id, unfolded } => {
+                self.notebook.unfold(d, id, unfolded)?;
+                done
+            }
             Request::SetNote { id, text } => {
                 self.notebook.set(d, id, &text)?;
                 done
@@ -856,8 +864,12 @@ fn feature_json(plot: u64, f: &Feature) -> Value {
 
 /// A graph of the notes.
 fn graph_json(d: &Document, g: &Graph) -> Value {
-    let features = g.features.map(|kind| d.features_of(&g.plots, g.view, kind)).unwrap_or_default();
+    let features = g.marks.features.map(|kind| d.features_of(&g.plots, g.view, kind)).unwrap_or_default();
+    let area = g.marks.area.as_ref().and_then(|a| Some((a, d.area(a.plot, a.other, &a.from, &a.to).ok()?)));
+    let tangent = g.marks.tangent.and_then(|t| Some((t, d.tangent(t.plot, t.x).ok()??)));
     json!({
+        "area": area.map(|(a, found)| json!({ "plot": a.plot, "from": a.from, "to": a.to, "found": found })),
+        "tangent": tangent.map(|(t, line)| json!({ "x": t.x, "line": line })),
         "view": g.view, "ratio": g.ratio,
         "plots": g.plots.iter().map(|p| plot_json(d, p)).collect::<Value>(),
         "scatters": g.scatters.iter().map(|s| scatter_json(d, s)).collect::<Value>(),

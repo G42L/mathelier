@@ -71,6 +71,9 @@ pub struct Entry {
     pub live: bool,
     /// Definitions the outcome was calculated with.
     setup: Vec<String>,
+    /// Only in notes: the steps are on the page too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfolded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -432,7 +435,7 @@ impl Entry {
     }
 
     pub(crate) fn pending(id: u64, input: String) -> Self {
-        Self { id, input, outcome: Outcome::Pending, live: false, setup: Vec::new() }
+        Self { id, input, outcome: Outcome::Pending, live: false, setup: Vec::new(), unfolded: false }
     }
 
     /// It can't be calculated for now.
@@ -504,7 +507,50 @@ pub struct Graph {
     pub view: View,
     /// The height for a width of 1.
     pub ratio: f64,
+    #[serde(flatten)]
+    pub marks: Marks,
+}
+
+/// What Graphs shows besides the curves.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Marks {
+    #[serde(default)]
     pub features: Option<FeatureSet>,
+    #[serde(default)]
+    pub area: Option<MarkedArea>,
+    #[serde(default)]
+    pub tangent: Option<MarkedTangent>,
+}
+
+/// From a graph to another one or to the x-axis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MarkedArea {
+    pub plot: u64,
+    pub other: Option<u64>,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MarkedTangent {
+    pub plot: u64,
+    pub x: f64,
+}
+
+impl Marks {
+    /// The same for copies of the graphs. What belongs to none of them is left out.
+    fn moved(&self, copies: &BTreeMap<u64, u64>) -> Self {
+        let to = |id: u64| copies.get(&id).copied();
+        let area = self.area.clone().and_then(|a| {
+            let other = match a.other {
+                Some(other) => Some(to(other)?),
+                None => None,
+            };
+            Some(MarkedArea { plot: to(a.plot)?, other, ..a })
+        });
+        let tangent = self.tangent.and_then(|t| Some(MarkedTangent { plot: to(t.plot)?, ..t }));
+        Self { features: self.features, area, tangent }
+    }
 }
 
 impl Graph {
@@ -512,6 +558,8 @@ impl Graph {
         self.plots.truncate(MAX_PLOTS);
         self.plots.iter_mut().for_each(Plot::repair);
         self.scatters.truncate(MAX_PLOTS);
+        self.marks.area.take_if(|a| a.from.len().max(a.to.len()) > 1_000);
+        self.marks.tangent.take_if(|t| !t.x.is_finite());
         if !self.view.is_valid() {
             self.view = DEFAULT_VIEW;
         }
@@ -815,7 +863,7 @@ impl Document {
         let setup = self.prepare(&input).map(|r| r.setup).unwrap_or_default();
         let outcome = self.outcome(&input, &setup, result);
         let id = self.id();
-        self.history.push(Entry { id, input, outcome, live: false, setup });
+        self.history.push(Entry { id, input, outcome, live: false, setup, unfolded: false });
         if self.history.len() > MAX_HISTORY {
             self.history.remove(0);
         }
@@ -834,7 +882,7 @@ impl Document {
     pub fn commit_error(&mut self, input: &str, message: String) -> u64 {
         let id = self.id();
         let outcome = Outcome::Error { message };
-        self.history.push(Entry { id, input: input.trim().into(), outcome, live: false, setup: Vec::new() });
+        self.history.push(Entry { id, input: input.trim().into(), outcome, live: false, setup: Vec::new(), unfolded: false });
         id
     }
 
@@ -1270,13 +1318,17 @@ impl Document {
     }
 
     /// A copy of what Graphs shows, whose shape on the screen is `ratio`.
-    pub(crate) fn copy_graph(&mut self, ratio: f64, features: Option<FeatureSet>) -> Result<Graph, String> {
+    pub(crate) fn copy_graph(&mut self, ratio: f64, marks: &Marks) -> Result<Graph, String> {
         let mut plots: Vec<Plot> = self.plots.iter().filter(|p| p.visible && !p.surface).cloned().collect();
         let mut scatters: Vec<Scatter> = self.scatters.iter().filter(|s| s.visible).cloned().collect();
         if plots.is_empty() && scatters.is_empty() {
             return Err(tr!("There is nothing to add yet: draw it in Graphs first"));
         }
-        plots.iter_mut().for_each(|p| p.id = self.id());
+        let mut copies = BTreeMap::new();
+        for p in &mut plots {
+            let id = self.id();
+            copies.insert(std::mem::replace(&mut p.id, id), id);
+        }
         scatters.iter_mut().for_each(|s| s.id = self.id());
         let own = (self.view.ymax - self.view.ymin) / (self.view.xmax - self.view.xmin);
         let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { own };
@@ -1285,18 +1337,24 @@ impl Document {
         let flat = ratio.clamp(0.4, 0.8);
         let round = (own / ratio - 1.0).abs() < 0.02;
         let view = if round { heightened(self.view, flat / ratio) } else { self.view };
-        Ok(Graph { plots, scatters, view, ratio: flat, features })
+        Ok(Graph { plots, scatters, view, ratio: flat, marks: marks.moved(&copies) })
     }
 
     /// Shows a graph from the notes in Graphs, instead of what was visible.
-    pub(crate) fn open_graph(&mut self, graph: &Graph, ratio: f64) -> Result<(), String> {
+    /// Answers with what to mark there.
+    pub(crate) fn open_graph(&mut self, graph: &Graph, ratio: f64) -> Result<Marks, String> {
+        let mut copies = BTreeMap::new();
         let old = |all: &[Plot], p: &Plot| all.iter().position(|o| !o.surface && o.expr == p.expr && o.fit == p.fit && o.kind == p.kind);
         let mut plots = self.plots.clone();
         plots.iter_mut().filter(|p| !p.surface).for_each(|p| p.visible = false);
         for p in &graph.plots {
-            match old(&plots, p) {
-                Some(i) => plots[i] = Plot { id: plots[i].id, visible: true, ..p.clone() },
-                None => plots.push(Plot { id: self.id(), visible: true, ..p.clone() }),
+            let place = old(&plots, p);
+            let id = place.map_or_else(|| self.id(), |i| plots[i].id);
+            copies.insert(p.id, id);
+            let shown = Plot { id, visible: true, ..p.clone() };
+            match place {
+                Some(i) => plots[i] = shown,
+                None => plots.push(shown),
             }
         }
         // Hidden ones make room.
@@ -1319,7 +1377,7 @@ impl Document {
         }
         let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { graph.ratio };
         self.view = heightened(graph.view, ratio / graph.ratio);
-        Ok(())
+        Ok(graph.marks.moved(&copies))
     }
 
     pub fn show_plot(&mut self, id: u64, visible: bool) -> Result<(), String> {

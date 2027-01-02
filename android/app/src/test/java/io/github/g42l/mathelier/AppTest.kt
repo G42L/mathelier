@@ -1788,11 +1788,15 @@ class AppTest {
         press("Undo")
         assertEquals(9, model.notes.items.size)
 
-        // Steps open here, and Back returns.
+        // Steps unfold on the page, and follow as well.
         compose.onAllNodesWithContentDescription("Show the steps").onFirst().performScrollTo().performClick()
-        waitFor { model.steps != null }
-        compose.onNodeWithText("Step by step").assertExists()
-        compose.runOnUiThread { model.steps = null }
+        val steps = { model.notes.items[5].formula!!.let { model.workedNotes[it.worked]?.getOrNull() } }
+        waitFor { steps() != null }
+        val first = steps()!!.steps
+        compose.runOnUiThread { model.setVariable("h", 20.0) }
+        waitFor { model.noted()[5] == "[-2,2]" && steps()?.steps.let { it != null && it != first } }
+        compose.onNodeWithContentDescription("Hide the steps").performScrollTo().assertIsDisplayed()
+        screenshot("notes-steps")
 
         val sheet = Sheet(compose.activity).apply { notesSheet(model) }
         val file = sheet.write(File("build/screenshots", "sheet-notes.png"), false, androidx.compose.ui.graphics.Color.White)
@@ -1815,6 +1819,51 @@ class AppTest {
         assertEquals(words.map { height(words[0]) }, words.map(::height))
         assertTrue("two lines: ${height("Clair")}, one: ${height("A")}", height("Clair") > height("A"))
         screenshot("toggle")
+    }
+
+    @Test
+    fun fromTheCalculatorToNotes() {
+        val model = start()
+        model.enter("2/6+1/4")
+        model.enter("x^2-5x+6=0")
+        model.enter("solve(x^2-5x+6=0,x)")
+        compose.onAllNodesWithContentDescription("Add to the notes").onFirst().performScrollTo().performClick()
+        assertEquals(1, model.notes.items.size)
+        compose.onNodeWithContentDescription("In the notes: open them").assertExists()
+        screenshot("to-notes")
+        // With its steps, from the page that shows them.
+        val solved = model.document.history.last().id
+        compose.runOnUiThread { model.showSteps(solved) }
+        waitFor { model.steps != null }
+        press("Add to the notes", "In the notes: open them")
+        assertEquals(Screen.Notes, model.tab)
+        waitFor { model.workedNotes.isNotEmpty() }
+        assertEquals(listOf("7/12", "[2,3]"), model.noted())
+        screenshot("notes-with-steps")
+        press("Undo", "Undo", "Calculator")
+        // Deleted there, so it can be added again.
+        compose.runOnUiThread { model.steps = null }
+        compose.onNodeWithContentDescription("In the notes: open them").assertDoesNotExist()
+    }
+
+    @Test
+    fun documentsFromTheSettingsIcon() {
+        val model = start()
+        model.enter("1+1")
+        val first = model.openDocument.name
+        compose.onNodeWithContentDescription("Settings").performTouchInput { longClick() }
+        compose.onNodeWithText("New document").performClick()
+        compose.waitForIdle()
+        assertEquals(2, model.documents.size)
+        assertEquals(0, model.document.history.size)
+        compose.onNodeWithContentDescription("Settings").performTouchInput { longClick() }
+        screenshot("document-menu")
+        compose.onNodeWithText(first).performClick()
+        compose.waitForIdle()
+        assertEquals(1, model.document.history.size)
+        // A tap still opens the settings.
+        press("Settings")
+        assertTrue(model.showSettings)
     }
 
     @Test
@@ -1868,10 +1917,36 @@ class AppTest {
         val equal = model.view.width / model.graphSize.width - model.view.height / model.graphSize.height
         assertEquals("circles are round", 0.0, equal, 1e-3)
 
+        // An area and a tangent come along, and go back.
+        compose.runOnUiThread {
+            model.toggleFeatures(FeatureKind.Area)
+            val (below, above) = model.curves.map { it.id }
+            model.chooseArea(above, below)
+        }
+        press("Notes")
+        press("Add the graph")
+        waitFor { model.notes.items.last().graph?.area?.size != null }
+        assertEquals(model.area!!.size, model.notes.items.last().graph!!.area!!.size)
+        press("Done", "Graphs")
+        compose.runOnUiThread { model.toggleFeatures(FeatureKind.Tangent) }
+        press("Notes", "Add the graph")
+        val last = model.notes.items.last()
+        assertEquals(model.tangent!!.text, last.graph!!.tangent!!.line.text)
+        assertEquals(null, last.graph!!.area)
+        press("Done")
+        screenshot("notes-area")
+        compose.runOnUiThread {
+            model.toggleFeatures(FeatureKind.Tangent)
+            model.openPicture(model.notes.items[model.notes.items.size - 2])
+            assertEquals(FeatureKind.Area, model.featureKind)
+            assertTrue(model.area?.size != null)
+            model.openPicture(last)
+            assertEquals(last.graph!!.tangent!!.line.text, model.tangent?.text)
+        }
         press("Notes")
         val sheet = Sheet(compose.activity).apply { notesSheet(model) }
         sheet.write(File("build/screenshots", "sheet-pictures.png"), false, androidx.compose.ui.graphics.Color.White)
-        press("Undo", "Undo")
+        press("Undo", "Undo", "Undo", "Undo")
         assertEquals("the title and the graph", 2, model.notes.items.size)
     }
 

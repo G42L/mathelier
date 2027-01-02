@@ -7,9 +7,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,11 +23,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
@@ -36,18 +44,24 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -170,7 +184,51 @@ private fun Rail(model: AppViewModel) {
                 TabName(tab.label)
             }
         }
-        IconAction(MathelierIcons.Settings, tr("Settings"), onClick = { model.showSettings = true })
+        SettingsButton(model)
+    }
+}
+
+/** Tap for the settings; hold to change to another document without them. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SettingsButton(model: AppViewModel) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = tr("Change the document"),
+                    onLongClick = { open = true },
+                    onClick = { model.showSettings = true },
+                ),
+            Alignment.Center,
+        ) { Icon(MathelierIcons.Settings, tr("Settings")) }
+        DropdownMenu(open, { open = false }) {
+            /** Messages, such as about a file that can't be read, are on the page with all documents. */
+            fun then(action: () -> Unit) {
+                open = false
+                action()
+                if (model.fileMessage?.failed == true) model.showDocuments = true
+            }
+            for (item in model.documents) {
+                val chosen = item.id == model.openDocument.id
+                DropdownMenuItem(
+                    text = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = { then { model.openDocument(item.id) } },
+                    modifier = Modifier.semantics { selected = chosen },
+                    trailingIcon = { if (chosen) SmallIcon(MathelierIcons.Check, null) },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(tr("New document")) },
+                onClick = { then(model::newDocument) },
+                leadingIcon = { SmallIcon(MathelierIcons.Add, null) },
+            )
+        }
     }
 }
 
@@ -201,7 +259,7 @@ private fun Tabs(model: AppViewModel) {
                 }
             }
         }
-        IconAction(MathelierIcons.Settings, tr("Settings"), onClick = { model.showSettings = true })
+        SettingsButton(model)
     }
 }
 

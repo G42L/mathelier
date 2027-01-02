@@ -41,6 +41,7 @@ fun StepsScreen(model: AppViewModel, worked: Worked) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(MathelierIcons.Back, tr("Back"), onClick = { model.steps = null })
             Title(tr("Step by step"), Modifier.weight(1f))
+            AddToNotes(model, model.stepsOf, withSteps = true)
             ShareButton { asPdf -> model.share(asPdf, Color.White) { stepsSheet(model, worked) } }
         }
         Line(model, worked.equation, 24.sp)
@@ -50,7 +51,7 @@ fun StepsScreen(model: AppViewModel, worked: Worked) {
 }
 
 @Composable
-private fun StepItem(model: AppViewModel, number: Int, step: Step) {
+internal fun StepItem(model: AppViewModel, number: Int, step: Step, size: TextUnit = 21.sp) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             // Grows with the text.
@@ -61,7 +62,7 @@ private fun StepItem(model: AppViewModel, number: Int, step: Step) {
         }
         Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(unbroken(step.text), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            for (line in step.lines) Line(model, line, 21.sp)
+            for (line in step.lines) Line(model, line, size)
         }
     }
 }
@@ -89,6 +90,19 @@ private fun Conclusion(model: AppViewModel, worked: Worked) {
     }
 }
 
+/** A button that adds a line of the calculator to the notes, and then leads there. */
+@Composable
+internal fun AddToNotes(model: AppViewModel, entry: Long, withSteps: Boolean) {
+    if (model.isInNotes(entry, withSteps)) {
+        IconAction(
+            MathelierIcons.Check, tr("In the notes: open them"), onClick = { model.addToNotes(entry, withSteps) },
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    } else {
+        IconAction(MathelierIcons.AddNote, tr("Add to the notes"), onClick = { model.addToNotes(entry, withSteps) })
+    }
+}
+
 /** Formulas within a sentence stay in one piece. */
 private fun unbroken(text: String): String {
     val integral = text.indexOf('∫')
@@ -105,6 +119,6 @@ private fun unbroken(text: String): String {
 
 /** Long formulas scroll on their own. */
 @Composable
-private fun Line(model: AppViewModel, text: String, size: TextUnit) {
+internal fun Line(model: AppViewModel, text: String, size: TextUnit) {
     MathText(model.formula(text), text, Modifier.horizontalScroll(rememberScrollState()), fontSize = size)
 }

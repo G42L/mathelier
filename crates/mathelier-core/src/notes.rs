@@ -2,7 +2,7 @@
 //! definition is made when it is written, and made again when something that
 //! it depends on changes.
 
-use crate::document::{heightened, parse_statement, Document, Entry, FeatureSet, Graph, Outcome, Statement};
+use crate::document::{heightened, parse_statement, Document, Entry, Graph, Marks, Outcome, Statement};
 use crate::geometry::{Drawn, Geometry, Workshop};
 use crate::parse::names;
 use crate::shown::Format;
@@ -153,14 +153,14 @@ impl Document {
     }
 
     /// Shows a picture where it can be changed.
-    pub(crate) fn open_noted(&mut self, id: u64, ratio: f64, workshop: &mut Workshop) -> Result<(), String> {
+    pub(crate) fn open_noted(&mut self, id: u64, ratio: f64, workshop: &mut Workshop) -> Result<Marks, String> {
         let content = self.notes.iter().find(|n| n.id == id).map(|n| n.content.clone());
         match content {
             Some(Content::Graph(g)) => self.open_graph(&g, ratio),
             Some(Content::Drawing { geometry, ratio: own, .. }) => {
                 let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { own };
                 workshop.open(&mut self.geometry, &geometry, heightened(geometry.view, ratio / own));
-                Ok(())
+                Ok(Marks::default())
             }
             _ => Err("no such picture".into()),
         }
@@ -258,6 +258,7 @@ impl Document {
                     json!({
                         "id": n.id, "entry": value, "plain": plain, "equal": equal,
                         "definition": definition, "changed": self.changed_since(e, format),
+                        "unfolded": e.unfolded, "worked": format!("{}|{}|{:?}", e.input, e.setup().join(";"), e.outcome),
                     })
                 }
             })
@@ -322,9 +323,9 @@ impl Notebook {
     }
 
     /// A copy of what Graphs or Geometry shows. `ratio` is the shape of Graphs.
-    fn picture(d: &mut Document, kind: Picture, ratio: f64, features: Option<FeatureSet>) -> Result<Content, String> {
+    fn picture(d: &mut Document, kind: Picture, ratio: f64, marks: &Marks) -> Result<Content, String> {
         Ok(match kind {
-            Picture::Graph => Content::Graph(d.copy_graph(ratio, features)?),
+            Picture::Graph => Content::Graph(d.copy_graph(ratio, marks)?),
             Picture::Drawing => {
                 let (geometry, ratio) = d.geometry.copy()?;
                 Content::Drawing { key: d.id(), geometry, ratio: shape(ratio) }
@@ -338,21 +339,21 @@ impl Notebook {
         kind: Picture,
         after: Option<u64>,
         ratio: f64,
-        features: Option<FeatureSet>,
+        marks: &Marks,
     ) -> Result<u64, String> {
-        let content = Self::picture(d, kind, ratio, features)?;
+        let content = Self::picture(d, kind, ratio, marks)?;
         self.insert(d, content, after)
     }
 
     /// Takes the picture again, after a change in Graphs or Geometry.
-    pub fn take_again(&mut self, d: &mut Document, id: u64, ratio: f64, features: Option<FeatureSet>) -> Result<(), String> {
+    pub fn take_again(&mut self, d: &mut Document, id: u64, ratio: f64, marks: &Marks) -> Result<(), String> {
         let at = Self::at(d, id)?;
         let kind = match &d.notes[at].content {
             Content::Graph(_) => Picture::Graph,
             Content::Drawing { .. } => Picture::Drawing,
             _ => return Err("not a picture".into()),
         };
-        let content = Self::picture(d, kind, ratio, features)?;
+        let content = Self::picture(d, kind, ratio, marks)?;
         self.remember(d);
         d.notes[at].content = content;
         Ok(())
@@ -393,6 +394,25 @@ impl Notebook {
         Ok(id)
     }
 
+    /// A line of the calculator with its result, at the end of the page.
+    pub fn add_result(&mut self, d: &mut Document, entry: u64, unfolded: bool) -> Result<u64, String> {
+        let mut entry = d.history.iter().find(|e| e.id == entry).cloned().ok_or("no such entry")?;
+        entry.id = d.id();
+        entry.live = false;
+        entry.unfolded = unfolded;
+        self.insert(d, Content::Formula(entry), None)
+    }
+
+    /// Shows or hides the steps of a formula.
+    pub fn unfold(&mut self, d: &mut Document, id: u64, unfolded: bool) -> Result<(), String> {
+        let at = Self::at(d, id)?;
+        self.remember(d);
+        if let Content::Formula(e) = &mut d.notes[at].content {
+            e.unfolded = unfolded;
+        }
+        Ok(())
+    }
+
     pub fn set(&mut self, d: &mut Document, id: u64, new: &str) -> Result<(), String> {
         let at = Self::at(d, id)?;
         match &d.notes[at].content {
@@ -411,8 +431,12 @@ impl Notebook {
                 if e.input == new.trim() {
                     return Ok(());
                 }
+                let unfolded = e.unfolded;
                 self.remember(d);
                 d.notes[at].content = d.note_entry(new);
+                if let Content::Formula(e) = &mut d.notes[at].content {
+                    e.unfolded = unfolded;
+                }
             }
             Content::Graph(_) | Content::Drawing { .. } => return Err("not a text".into()),
         }
@@ -476,12 +500,15 @@ impl Notebook {
     fn bring_back(d: &mut Document, mut notes: Vec<Note>) -> Vec<Note> {
         for n in &mut notes {
             let Content::Formula(old) = &n.content else { continue };
-            let input = old.input.clone();
+            let (input, unfolded) = (old.input.clone(), old.unfolded);
             let now = d.notes.iter().find(|now| now.id == n.id).map(|now| now.content.clone());
             match now {
                 Some(Content::Formula(e)) if e.input == input => n.content = Content::Formula(e),
                 Some(_) => n.content = d.note_entry(&input),
                 None => {}
+            }
+            if let Content::Formula(e) = &mut n.content {
+                e.unfolded = unfolded;
             }
         }
         std::mem::replace(&mut d.notes, notes)

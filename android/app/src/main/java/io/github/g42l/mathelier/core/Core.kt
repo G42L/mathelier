@@ -267,13 +267,19 @@ class Core {
         val keys = HashSet<Long>()
         val items = o.getJSONArray("notes").objects().map { n ->
             val formula = n.optJSONObject("entry")?.let {
-                NoteFormula(entry(it), n.getBoolean("plain"), n.getBoolean("equal"), n.getBoolean("definition"), n.text("changed"))
+                NoteFormula(entry(it), n.getBoolean("plain"), n.getBoolean("equal"), n.getBoolean("definition"), n.text("changed"),
+                    n.getBoolean("unfolded"), n.getString("worked"))
             }
             val graph = n.optJSONObject("graph")?.let { g ->
                 NoteGraph(
                     GraphView.from(g.getJSONObject("view")), g.getDouble("ratio"), g.getJSONArray("plots").objects().map(::plot),
                     g.getJSONArray("scatters").objects().map(::scatter), g.getJSONArray("features").objects().map(::feature),
                     variables(g.getJSONArray("variables")),
+                    g.optJSONObject("area")?.let { a ->
+                        val found = enclosed(a.getJSONObject("found"))
+                        NoteArea(a.getLong("plot"), a.getString("from"), a.getString("to"), found.size, found.integral, found)
+                    },
+                    g.optJSONObject("tangent")?.let { NoteTangent(it.getDouble("x"), line(it.getJSONObject("line"))) },
                 )
             }
             val drawing = n.optJSONObject("drawing")?.let { d ->
@@ -297,21 +303,44 @@ class Core {
     /**
      * A copy of what Geometry shows, or else Graphs. [ratio] is the height of
      * that on the screen for a width of 1, or 0 if it was never there, and
-     * [features] what it marks.
+     * [marks] what it shows besides curves.
      */
     @Throws(CoreException::class)
-    fun addPicture(drawing: Boolean, after: Long?, ratio: Double, features: String?): Long =
+    fun addPicture(drawing: Boolean, after: Long?, ratio: Double, marks: Marks): Long =
         (call(
             "add_picture", "kind" to if (drawing) "drawing" else "graph", "after" to (after ?: JSONObject.NULL),
-            "ratio" to ratio, "features" to (features ?: JSONObject.NULL),
+            "ratio" to ratio, "marks" to json(marks),
         ) as Number).toLong()
     @Throws(CoreException::class)
-    fun takePicture(id: Long, ratio: Double, features: String?) =
-        run { call("take_picture", "id" to id, "ratio" to ratio, "features" to (features ?: JSONObject.NULL)) }
+    fun takePicture(id: Long, ratio: Double, marks: Marks) =
+        run { call("take_picture", "id" to id, "ratio" to ratio, "marks" to json(marks)) }
+
+    private fun json(m: Marks) = JSONObject()
+        .put("features", m.features ?: JSONObject.NULL)
+        .put("area", m.area?.let {
+            JSONObject().put("plot", it.plot).put("other", it.other ?: JSONObject.NULL).put("from", it.from).put("to", it.to)
+        } ?: JSONObject.NULL)
+        .put("tangent", m.tangent?.let { JSONObject().put("plot", it.plot).put("x", it.x) } ?: JSONObject.NULL)
+
+
     fun reshapePicture(id: Long, higher: Boolean) = run { call("reshape_picture", "id" to id, "higher" to higher) }
-    /** Shows it in Graphs or Geometry. */
+    /** Shows it in Graphs or Geometry, and answers with what to mark there. */
     @Throws(CoreException::class)
-    fun openPicture(id: Long, ratio: Double) = run { call("open_picture", "id" to id, "ratio" to ratio) }
+    fun openPicture(id: Long, ratio: Double): Marks {
+        val o = call("open_picture", "id" to id, "ratio" to ratio) as JSONObject
+        return Marks(
+            o.text("features"),
+            o.optJSONObject("area")?.let {
+                MarkedArea(it.getLong("plot"), if (it.isNull("other")) null else it.getLong("other"), it.getString("from"), it.getString("to"))
+            },
+            o.optJSONObject("tangent")?.let { MarkedTangent(it.getLong("plot"), it.getDouble("x")) },
+        )
+    }
+
+    /** A line of the calculator with its result, at the end of the page. */
+    @Throws(CoreException::class)
+    fun addResult(entry: Long, steps: Boolean): Long = (call("add_result", "entry" to entry, "unfolded" to steps) as Number).toLong()
+    fun unfoldNote(id: Long, unfolded: Boolean) = run { call("unfold_note", "id" to id, "unfolded" to unfolded) }
     fun setNote(id: Long, text: String) = run { call("set_note", "id" to id, "text" to text) }
     fun setNoteTitle(id: Long, title: Boolean) = run { call("set_note_title", "id" to id, "title" to title) }
     fun moveNote(id: Long, up: Boolean) = run { call("move_note", "id" to id, "up" to up) }
@@ -429,18 +458,20 @@ class Core {
 
     /** Null at a corner or a gap, and for other kinds of curves. */
     fun tangent(plot: Long, x: Double): Tangent? = try {
-        (call("tangent", "id" to plot, "x" to x) as? JSONObject)?.let {
-            Tangent(it.getDouble("slope"), it.getDouble("y"), it.getString("text"), it.getString("expr"))
-        }
+        (call("tangent", "id" to plot, "x" to x) as? JSONObject)?.let(::line)
     } catch (_: CoreException) {
         null
     }
 
+    private fun line(o: JSONObject) = Tangent(o.getDouble("slope"), o.getDouble("y"), o.getString("text"), o.getString("expr"))
+
     fun areaEnds(plot: Long, other: Long?): Pair<String, String> =
         (call("area_ends", "id" to plot, "other" to other) as JSONArray).run { getString(0) to getString(1) }
 
-    fun area(plot: Long, other: Long?, from: String, to: String): Enclosed {
-        val o = call("area", "id" to plot, "other" to other, "from" to from, "to" to to) as JSONObject
+    fun area(plot: Long, other: Long?, from: String, to: String): Enclosed =
+        enclosed(call("area", "id" to plot, "other" to other, "from" to from, "to" to to) as JSONObject)
+
+    private fun enclosed(o: JSONObject): Enclosed {
         val points = o.getJSONArray("points")
         return Enclosed(
             o.getDouble("from"),

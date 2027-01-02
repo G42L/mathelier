@@ -93,7 +93,7 @@ private fun Settings(model: AppViewModel, onLicences: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         Heading(tr("Document"))
         Line(MathelierIcons.Open, model.openDocument.name) { model.showDocuments = true }
-        Note(tr("Everything in the app belongs to the open document. Here you can switch to another one."))
+        Note(tr("Everything in the app belongs to the open document. Here you can switch to another one. Or hold the settings icon."))
 
         Heading(tr("Angles"))
         Toggle(listOf(false, true), model.document.degrees, { if (it) tr("Degrees") else tr("Radians") }, model::changeDegrees)
