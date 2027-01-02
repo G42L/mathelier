@@ -59,6 +59,7 @@ import io.github.g42l.mathelier.core.Documents
 import io.github.g42l.mathelier.core.Edit
 import io.github.g42l.mathelier.core.Field
 import io.github.g42l.mathelier.core.DrawnKind
+import io.github.g42l.mathelier.core.Extra
 import io.github.g42l.mathelier.core.GeometryTool
 import io.github.g42l.mathelier.core.GraphView
 import io.github.g42l.mathelier.core.Language
@@ -982,7 +983,7 @@ class AppTest {
                 model.paste("1\t2\n3\t4\n5\t7")
                 model.showStatistics = true
             }
-            assertEquals(10, model.statistics(0)!!.lines.size)
+            assertEquals(10, model.statistics(0).value!!.lines.size)
             screenshot("statistics-${language.code}")
             compose.runOnUiThread {
                 model.showStatistics = false
@@ -1418,6 +1419,21 @@ class AppTest {
         screenshot("loan-table")
         press("Back")
 
+        // Paying more, as 100 a month and then 5,000 once.
+        compose.onNode(hasText("More with every payment") and hasSetTextAction()).performScrollTo().performTextInput("100")
+        compose.onNodeWithText("214 instead of 240", substring = true).assertDoesNotExist()
+        assertTrue(model.payMore(model.loan, model.extra).value!!.lines[0].second.endsWith(" instead of 240"))
+        compose.onNodeWithText("Interest saved").performScrollTo()
+        screenshot("loan-extra")
+        compose.runOnUiThread { model.extra = Extra(once = "5,000", at = "300") }
+        compose.onNodeWithText("The payment number has to be a whole number from 1 to 240").assertExists()
+        compose.runOnUiThread { model.extra = Extra() }
+
+        compose.onNodeWithText("Two loans").performScrollTo().performClick()
+        compose.onNodeWithText("Loan B costs", substring = true).assertExists()
+        screenshot("two-loans")
+        compose.onNodeWithText("Loan").performScrollTo().performClick()
+
         compose.runOnUiThread {
             val values = model.loan.values + (Unknown.Payment to "500")
             model.loan = model.loan.copy(unknown = Unknown.Count, values = values)
@@ -1438,6 +1454,46 @@ class AppTest {
         screenshot("cash-flows")
         press("Back to the table")
         compose.onNodeWithContentDescription("Undo").assertExists()
+    }
+
+    @Test
+    fun columnsSideBySide() {
+        val model = start()
+        press("Data")
+        compose.runOnUiThread {
+            val rows = List(40) { k -> "${9 + (k * k) % 11}\t${if (k % 2 == 0) 5 + k % 7 else 15 + k % 5}\t${if (k < 8) "${8 + k}" else ""}" }
+            model.paste("class A\tclass B\tgroup\n" + rows.joinToString("\n"))
+            model.showStatistics = true
+        }
+        compose.onNodeWithText("Compare").performClick()
+        compose.onNodeWithContentDescription("class A: median", substring = true).assertExists()
+        screenshot("boxes")
+        compose.onNodeWithText("Violin").performClick()
+        screenshot("violins")
+        val boxes = model.boxes(listOf(0, 1, 2))
+        assertEquals(listOf(true, true, false), boxes.map { it.violin != null })
+        // One of them taken away. Its name is on the chip and in the list below.
+        compose.onAllNodesWithText("group").onFirst().performClick()
+        compose.onNodeWithContentDescription("group: median", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun valuesWithCounts() {
+        val model = start()
+        press("Data")
+        compose.runOnUiThread {
+            model.paste("mark\tpupils\n1\t2\n2\t5\n3\t9\n4\t4")
+            model.showStatistics = true
+        }
+        compose.onAllNodesWithText("pupils")[1].performClick()
+        compose.onNodeWithText("2.75").assertExists()
+        screenshot("counted")
+        compose.runOnUiThread {
+            model.showStatistics = false
+            model.paste("mark\tpupils\n1\t2\n2\t5.5")
+            model.showStatistics = true
+        }
+        assertTrue(model.statistics(0, 1).problem!!.startsWith("B3 has to be a whole number"))
     }
 
     @Test

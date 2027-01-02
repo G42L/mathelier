@@ -737,29 +737,42 @@ class Core {
     fun setFormula(column: Int, formula: String) =
         run { call("set_formula", "column" to column, "formula" to formula) }
 
-    /** Null without numbers. */
-    fun statistics(column: Int): Statistics? {
-        val o = try {
-            call("statistics", "column" to column) as JSONObject
-        } catch (_: CoreException) {
-            return null
-        }
-        val summary = o.getJSONObject("summary")
-        val box = o.getJSONObject("box")
+    /** [counts] is a column that says how often each value occurs. */
+    @Throws(CoreException::class)
+    fun statistics(column: Int, counts: Int?): Statistics {
+        val o = call("statistics", "column" to column, "counts" to (counts ?: JSONObject.NULL)) as JSONObject
         val bars = o.getJSONObject("histogram")
         return Statistics(
             lines = o.getJSONArray("lines").objects().map { it.getString("name") to it.getString("value") },
-            box = BoxPlot(
-                box.getDouble("low"), summary.getDouble("q1"), summary.getDouble("median"),
-                summary.getDouble("q3"), box.getDouble("high"),
-                box.getJSONArray("outliers").let { a -> List(a.length()) { a.getDouble(it) } },
-            ),
+            box = box(o),
             histogram = Histogram(
                 bars.getDouble("start"), bars.getDouble("width"),
-                bars.getJSONArray("counts").let { a -> List(a.length()) { a.getInt(it) } },
+                bars.getJSONArray("counts").let { a -> List(a.length()) { a.getLong(it) } },
             ),
         )
     }
+
+    private fun box(o: JSONObject): BoxPlot {
+        val summary = o.getJSONObject("summary")
+        val box = o.getJSONObject("box")
+        return BoxPlot(
+            box.getDouble("low"), summary.getDouble("q1"), summary.getDouble("median"),
+            summary.getDouble("q3"), box.getDouble("high"),
+            box.getJSONArray("outliers").let { a -> List(a.length()) { a.getDouble(it) } },
+        )
+    }
+
+    /** Those of the columns that have numbers. */
+    fun boxes(columns: List<Int>): List<ColumnBox> = (call("boxes", "columns" to JSONArray(columns)) as JSONArray).objects().map { o ->
+        val summary = o.getJSONObject("summary")
+        ColumnBox(
+            o.getInt("column"), o.getString("n"), o.getString("mean"), o.getString("median"), o.text("sd"),
+            summary.getDouble("min"), summary.getDouble("max"), box(o),
+            o.optJSONArray("violin")?.let { pairs(it) },
+        )
+    }
+
+    private fun pairs(a: JSONArray) = List(a.length()) { a.getJSONArray(it).run { getDouble(0) to getDouble(1) } }
 
     @Throws(CoreException::class)
     fun chance(family: Family, params: List<String>, from: String, to: String): Chance = chance(
@@ -829,8 +842,25 @@ class Core {
     }
 
     @Throws(CoreException::class)
-    fun payments(plan: Plan, yearly: Boolean): List<PaymentLine> {
-        val lines = call("payments", "yearly" to yearly, "plan" to plan.json()) as JSONArray
+    fun payMore(plan: Plan, extra: Extra): Money = money(call("pay_more", "plan" to plan.json(), "extra" to extra.json()))
+
+    @Throws(CoreException::class)
+    fun compareLoans(first: Plan, second: Plan): TwoLoans {
+        val o = call("compare_loans", "first" to first.json(), "second" to second.json()) as JSONObject
+        val rows = o.getJSONArray("rows")
+        return TwoLoans(
+            o.getString("result"),
+            List(rows.length()) { rows.getJSONArray(it).run { Triple(getString(0), getString(1), getString(2)) } },
+            pairs(o.getJSONArray("first")),
+            pairs(o.getJSONArray("second")),
+        )
+    }
+
+    @Throws(CoreException::class)
+    fun payments(plan: Plan, yearly: Boolean, extra: Extra?): List<PaymentLine> {
+        val lines = call(
+            "payments", "yearly" to yearly, "plan" to plan.json(), "extra" to (extra?.json() ?: JSONObject.NULL),
+        ) as JSONArray
         return List(lines.length()) {
             lines.getJSONArray(it).run { PaymentLine(getInt(0), getString(1), getString(2), getString(3)) }
         }

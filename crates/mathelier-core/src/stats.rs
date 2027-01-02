@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summary {
-    pub n: usize,
+    pub n: u64,
     pub sum: f64,
     pub mean: f64,
     /// Divides by n-1; needs two values.
@@ -49,29 +49,104 @@ pub fn median(v: &[f64]) -> f64 {
     middle(&sorted(v))
 }
 
-/// The quartiles are the medians of the lower and upper half, without the
-/// middle value when n is odd. This is the method on TI calculators.
-pub fn summary(v: &[f64]) -> Option<Summary> {
-    if v.is_empty() {
-        return None;
-    }
-    let s = sorted(v);
-    let n = s.len();
-    let half = n / 2;
-    let (q1, q3) = if n == 1 { (s[0], s[0]) } else { (middle(&s[..half]), middle(&s[n - half..])) };
-    Some(Summary {
-        n,
-        sum: v.iter().sum(),
-        mean: mean(v),
-        sample_sd: variance(v, 1).map(f64::sqrt),
-        population_sd: variance(v, 0).expect("not empty").sqrt(),
-        min: s[0],
-        q1,
-        median: middle(&s),
-        q3,
-        max: s[n - 1],
-    })
+/// Different values from small to large, and how often each of them occurs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    values: Vec<(f64, u64)>,
+    n: u64,
 }
+
+impl Sample {
+    /// `None` without values.
+    pub fn new(pairs: impl IntoIterator<Item = (f64, u64)>) -> Option<Self> {
+        let mut all: Vec<(f64, u64)> = pairs.into_iter().filter(|p| p.1 > 0).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut values: Vec<(f64, u64)> = Vec::with_capacity(all.len());
+        for (v, k) in all {
+            match values.last_mut() {
+                Some(last) if last.0 == v => last.1 += k,
+                _ => values.push((v, k)),
+            }
+        }
+        let n = values.iter().map(|p| p.1).sum();
+        (n > 0).then_some(Self { values, n })
+    }
+
+    pub fn of(v: &[f64]) -> Option<Self> {
+        Self::new(v.iter().map(|x| (*x, 1)))
+    }
+
+    /// The value at a place from 0 to n-1.
+    fn at(&self, place: u64) -> f64 {
+        let mut before = 0;
+        for (v, k) in &self.values {
+            before += k;
+            if place < before {
+                return *v;
+            }
+        }
+        self.values[self.values.len() - 1].0
+    }
+
+    /// The median of `count` values from the place `from` on.
+    fn middle(&self, from: u64, count: u64) -> f64 {
+        let half = from + count / 2;
+        if count % 2 == 1 { self.at(half) } else { (self.at(half - 1) + self.at(half)) / 2.0 }
+    }
+
+    fn total(&self, f: impl Fn(f64) -> f64) -> f64 {
+        self.values.iter().map(|(v, k)| f(*v) * *k as f64).sum()
+    }
+
+    /// The quartiles are the medians of the lower and upper half, without the
+    /// middle value when n is odd. This is the method on TI calculators.
+    pub fn summary(&self) -> Summary {
+        let n = self.n;
+        let count = n as f64;
+        let half = n / 2;
+        let (q1, q3) = if n == 1 { (self.at(0), self.at(0)) } else { (self.middle(0, half), self.middle(n - half, half)) };
+        let rough = self.total(|v| v) / count;
+        // A second pass removes most of the rounding error.
+        let mean = rough + self.total(|v| v - rough) / count;
+        let squares = self.total(|v| (v - mean).powi(2));
+        Summary {
+            n,
+            sum: self.total(|v| v),
+            mean,
+            sample_sd: (n > 1).then(|| (squares / (count - 1.0)).sqrt()),
+            population_sd: (squares / count).sqrt(),
+            min: self.at(0),
+            q1,
+            median: self.middle(0, n),
+            q3,
+            max: self.at(n - 1),
+        }
+    }
+
+    /// How dense the values are between the smallest and the largest, as a
+    /// share of the highest density: the half width of a violin. Only with
+    /// enough values, because the smooth shape is a guess.
+    pub fn violin(&self, s: &Summary) -> Option<Vec<[f64; 2]>> {
+        const POINTS: usize = 96;
+        // Silverman's rule; without a box, the deviation has to do.
+        let box_width = (s.q3 - s.q1) / 1.34;
+        let spread = if box_width > 0.0 { box_width.min(s.sample_sd?) } else { s.sample_sd? };
+        let reach = 0.9 * spread * (self.n as f64).powf(-0.2);
+        if self.n < MIN_VIOLIN || reach.is_nan() || reach <= 1e-9 * (s.max - s.min) {
+            return None;
+        }
+        let density = |x: f64| self.total(|v| (-0.5 * ((x - v) / reach).powi(2)).exp());
+        let points: Vec<[f64; 2]> = (0..=POINTS)
+            .map(|k| s.min + (s.max - s.min) * k as f64 / POINTS as f64)
+            .map(|x| [x, density(x)])
+            .collect();
+        let most = points.iter().map(|p| p[1]).fold(0.0, f64::max);
+        Some(points.into_iter().map(|[x, y]| [x, y / most]).collect())
+    }
+}
+
+/// With fewer values, a violin shows more than is known.
+pub const MIN_VIOLIN: u64 = 20;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BoxPlot {
@@ -81,14 +156,14 @@ pub struct BoxPlot {
     pub outliers: Vec<f64>,
 }
 
-pub fn box_plot(v: &[f64], s: &Summary) -> BoxPlot {
+pub fn box_plot(v: &Sample, s: &Summary) -> BoxPlot {
     let reach = 1.5 * (s.q3 - s.q1);
-    let inside = |x: &f64| *x >= s.q1 - reach && *x <= s.q3 + reach;
-    let within = || v.iter().copied().filter(inside);
+    let inside = |x: f64| x >= s.q1 - reach && x <= s.q3 + reach;
+    let all = || v.values.iter().map(|p| p.0);
     BoxPlot {
-        low: within().fold(s.q1, f64::min),
-        high: within().fold(s.q3, f64::max),
-        outliers: sorted(v).into_iter().filter(|x| !inside(x)).collect(),
+        low: all().filter(|x| inside(*x)).fold(s.q1, f64::min),
+        high: all().filter(|x| inside(*x)).fold(s.q3, f64::max),
+        outliers: all().filter(|x| !inside(*x)).collect(),
     }
 }
 
@@ -96,16 +171,16 @@ pub fn box_plot(v: &[f64], s: &Summary) -> BoxPlot {
 pub struct Histogram {
     pub start: f64,
     pub width: f64,
-    pub counts: Vec<usize>,
+    pub counts: Vec<u64>,
 }
 
 /// Bars with round limits, about as many as Sturges' rule suggests. A value on
 /// a limit counts in the bar to its right.
-pub fn histogram(v: &[f64], s: &Summary) -> Histogram {
+pub fn histogram(v: &Sample, s: &Summary) -> Histogram {
     let range = s.max - s.min;
     if range <= 1e-12 * s.max.abs().max(s.min.abs()) {
         let width = 1.0;
-        return Histogram { start: s.min - width / 2.0, width, counts: vec![v.len()] };
+        return Histogram { start: s.min - width / 2.0, width, counts: vec![v.n] };
     }
     let bars = (s.n as f64).log2().ceil() + 1.0;
     let rough = range / bars;
@@ -116,8 +191,8 @@ pub fn histogram(v: &[f64], s: &Summary) -> Histogram {
     let slot = |x: f64| (x / width + 1e-9).floor();
     let first = slot(s.min);
     let mut counts = vec![0; (slot(s.max) - first) as usize + 1];
-    for x in v {
-        counts[(slot(*x) - first) as usize] += 1;
+    for (x, k) in &v.values {
+        counts[(slot(*x) - first) as usize] += k;
     }
     Histogram { start: first * width, width, counts }
 }
@@ -282,6 +357,72 @@ pub fn fit(x: &[f64], y: &[f64], model: Model) -> Result<Fit, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn summary(v: &[f64]) -> Option<Summary> {
+        Sample::of(v).map(|s| s.summary())
+    }
+
+    const REFERENCE: [(usize, f64); 6] = [(0, 0.765407506121), (13, 1.000000000000), (31, 0.702583883671), (48, 0.513753981209), (70, 0.945063914235), (96, 0.602737559586)];
+
+    /// Values with counts are the same as writing each of them so often.
+    #[test]
+    fn counted_values() {
+        let mut seed = 5u64;
+        let mut random = |n: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % n
+        };
+        for _ in 0..2_000 {
+            let pairs: Vec<(f64, u64)> = (0..1 + random(9)).map(|_| (random(12) as f64 / 4.0, random(7))).collect();
+            let long: Vec<f64> = pairs.iter().flat_map(|(v, k)| vec![*v; *k as usize]).collect();
+            let (Some(short), false) = (Sample::new(pairs.clone()), long.is_empty()) else {
+                assert!(long.is_empty() && Sample::new(pairs).is_none());
+                continue;
+            };
+            let s = short.summary();
+            // By the definitions, from the sorted list.
+            let mut all = long.clone();
+            all.sort_by(f64::total_cmp);
+            let n = all.len();
+            assert_eq!((s.n, s.min, s.max), (n as u64, all[0], all[n - 1]));
+            assert_eq!(s.median, median(&all));
+            if n > 1 {
+                assert_eq!((s.q1, s.q3), (median(&all[..n / 2]), median(&all[n - n / 2..])));
+                let sd = variance(&all, 1).unwrap().sqrt();
+                assert!((s.sample_sd.unwrap() - sd).abs() < 1e-12);
+            }
+            assert!((s.mean - mean(&all)).abs() < 1e-12);
+            assert_eq!(histogram(&short, &s).counts.iter().sum::<u64>(), n as u64);
+        }
+        // Far too many to write down.
+        let many = Sample::new([(1.0, 1_000_000_000_000), (2.0, 1_000_000_000_000), (9.0, 1)]).unwrap();
+        let s = many.summary();
+        assert_eq!((s.median, s.q1, s.q3), (1.0 + 1.0, 1.0, 2.0));
+        assert_eq!(box_plot(&many, &s).outliers, [9.0]);
+    }
+
+    #[test]
+    fn violins() {
+        let few: Vec<f64> = (0..19).map(f64::from).collect();
+        let shape = |v: &[f64]| {
+            let s = Sample::of(v).unwrap();
+            s.violin(&s.summary())
+        };
+        assert_eq!(shape(&few), None);
+        assert_eq!(shape(&[3.0; 50]), None, "no width");
+        // The same numbers as scipy's gaussian_kde with this bandwidth.
+        let v: Vec<f64> = (0..40).map(|k| f64::from((k * k) % 23) + if k % 2 == 0 { 0.0 } else { 30.0 }).collect();
+        let violin = shape(&v).unwrap();
+        assert!(violin.iter().all(|p| (0.0..=1.0).contains(&p[1])));
+        assert_eq!(violin.iter().filter(|p| p[1] == 1.0).count(), 1);
+        for (k, expected) in REFERENCE {
+            assert!((violin[k][1] - expected).abs() < 1e-9, "{k}: {} {expected}", violin[k][1]);
+        }
+        // Most equal, so that the box has no width.
+        let mut flat = vec![5.0; 30];
+        flat.extend([1.0, 9.0]);
+        assert!(shape(&flat).is_some());
+    }
     use crate::eval::{compile, Curve, Definitions};
 
     #[test]
@@ -304,19 +445,19 @@ mod tests {
     #[test]
     fn box_plots_separate_outliers() {
         let v = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 30.0];
-        let b = box_plot(&v, &summary(&v).unwrap());
+        let b = box_plot(&Sample::of(&v).unwrap(), &summary(&v).unwrap());
         assert_eq!((b.low, b.high, b.outliers), (1.0, 7.0, vec![30.0]));
     }
 
     #[test]
     fn histograms_count_every_value_once() {
         let v: Vec<f64> = (0..=10).map(|i| i as f64 / 10.0).collect();
-        let h = histogram(&v, &summary(&v).unwrap());
+        let h = histogram(&Sample::of(&v).unwrap(), &summary(&v).unwrap());
         assert_eq!((h.start, h.width), (0.0, 0.2));
         assert_eq!(h.counts, [2, 2, 2, 2, 2, 1]);
         for v in [vec![5.0; 4], vec![-3.0, 1e6], vec![0.001, 0.0011, 0.0019], vec![-1.5, -0.2, 0.0, 7.0]] {
-            let h = histogram(&v, &summary(&v).unwrap());
-            assert_eq!(h.counts.iter().sum::<usize>(), v.len(), "{v:?}");
+            let h = histogram(&Sample::of(&v).unwrap(), &summary(&v).unwrap());
+            assert_eq!(h.counts.iter().sum::<u64>(), v.len() as u64, "{v:?}");
             assert!(h.counts.len() < 20, "{v:?}: {h:?}");
         }
     }

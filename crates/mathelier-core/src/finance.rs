@@ -214,6 +214,30 @@ impl Plan {
             .collect()
     }
 
+    /// Every payment of a loan if `extra` comes on top of each, and `once` on
+    /// top of payment number `at`. Payments stay as they were, so that it ends
+    /// earlier; the last one is only what is missing.
+    pub fn lines_with(&self, extra: f64, once: f64, at: usize) -> Vec<Line> {
+        let i = self.period_rate(self.rate);
+        let growth = 1.0 + i;
+        let count = (self.count.ceil() as usize).min(MAX_ROWS);
+        let mut balance = self.amount;
+        let mut lines = Vec::new();
+        for number in 1..=count {
+            let missing = if self.early { balance - self.end / growth } else { balance * growth - self.end };
+            let payment = self.payment + extra + if number == at { once } else { 0.0 };
+            let last = payment >= missing * (1.0 - 1e-12) || number == count;
+            let payment = if last { missing.max(0.0) } else { payment };
+            let interest = if self.early { balance - payment } else { balance } * i;
+            balance = if last { self.end } else { balance + interest - payment };
+            lines.push(Line { number, payment, interest, balance });
+            if last {
+                break;
+            }
+        }
+        lines
+    }
+
     pub fn effective(&self) -> f64 {
         effective(self.rate, self.compounds)
     }
@@ -403,6 +427,40 @@ mod tests {
         let rate = Plan { payment: 800.0, ..LOAN }.solve(Unknown::Rate).unwrap();
         assert!(rate < 0.0 && rate > -1.0, "{rate}");
         assert_eq!(Plan { amount: 2400.0, payment: 10.0, ..LOAN }.solve(Unknown::Rate).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn extra_repayments() {
+        for early in [false, true] {
+            for (count, end) in [(240.0, 0.0), (240.0, 20_000.0), (1.0, 0.0)] {
+                let mut p = Plan { early, count, end, ..LOAN };
+                p.solve(Unknown::Payment).unwrap();
+                // Nothing extra changes nothing.
+                let (usual, same) = (p.lines(), p.lines_with(0.0, 0.0, 1));
+                assert_eq!(usual.len(), same.len());
+                for (a, b) in usual.iter().zip(&same) {
+                    assert!((a.balance - b.balance).abs() < 1e-4 && (a.payment - b.payment).abs() < 1e-4, "{a:?} {b:?}");
+                }
+                for (extra, once, at) in [(100.0, 0.0, 1), (0.0, 5000.0, 12), (250.0, 10_000.0, 60), (0.0, 1e9, 1), (0.0, 10.0, 240)] {
+                    let lines = p.lines_with(extra, once, at);
+                    let paid: f64 = lines.iter().map(|l| l.payment).sum();
+                    let interest: f64 = lines.iter().map(|l| l.interest).sum();
+                    near(paid + end, p.amount + interest);
+                    assert_eq!(lines.last().unwrap().balance, end);
+                    assert!(lines.len() <= usual.len());
+                    let before: f64 = usual.iter().map(|l| l.interest).sum();
+                    assert!(interest <= before + 1e-6, "{interest} {before}");
+                }
+            }
+        }
+        // The same as a loan with that payment from the start.
+        let mut p = LOAN;
+        p.solve(Unknown::Payment).unwrap();
+        let mut higher = Plan { payment: p.payment + 100.0, ..LOAN };
+        higher.solve(Unknown::Count).unwrap();
+        let (a, b) = (p.lines_with(100.0, 0.0, 1), higher.lines());
+        assert_eq!(a.len(), b.len());
+        near(a.last().unwrap().payment, b.last().unwrap().payment);
     }
 
     #[test]

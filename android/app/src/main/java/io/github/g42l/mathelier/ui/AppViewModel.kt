@@ -27,6 +27,7 @@ import io.github.g42l.mathelier.cas.CasClient
 import io.github.g42l.mathelier.core.Amount
 import io.github.g42l.mathelier.core.At
 import io.github.g42l.mathelier.core.Chance
+import io.github.g42l.mathelier.core.ColumnBox
 import io.github.g42l.mathelier.core.Comparison
 import io.github.g42l.mathelier.core.Core
 import io.github.g42l.mathelier.core.CoreException
@@ -37,6 +38,7 @@ import io.github.g42l.mathelier.core.EditorState
 import io.github.g42l.mathelier.core.EditorText
 import io.github.g42l.mathelier.core.Enclosed
 import io.github.g42l.mathelier.core.Entry
+import io.github.g42l.mathelier.core.Extra
 import io.github.g42l.mathelier.core.Family
 import io.github.g42l.mathelier.core.Feature
 import io.github.g42l.mathelier.core.Field
@@ -69,6 +71,7 @@ import io.github.g42l.mathelier.core.Statistics
 import io.github.g42l.mathelier.core.SurfacePoint
 import io.github.g42l.mathelier.core.Tangent
 import io.github.g42l.mathelier.core.Touch
+import io.github.g42l.mathelier.core.TwoLoans
 import io.github.g42l.mathelier.core.View3
 import io.github.g42l.mathelier.core.Words
 import io.github.g42l.mathelier.core.Worked
@@ -279,6 +282,10 @@ class AppViewModel @JvmOverloads constructor(
     /** The solved equation on the screen, if any. */
     var steps by mutableStateOf<Worked?>(null)
     var loan by mutableStateOf(Plan.Loan)
+    /** To compare with [loan]. */
+    var otherLoan by mutableStateOf(Plan.Shorter)
+    /** What is paid of [loan] on top of the plan. */
+    var extra by mutableStateOf(Extra())
     var savings by mutableStateOf(Plan.Savings)
     /** The column whose name and formula are being edited. */
     var editedColumn by mutableStateOf<Int?>(null)
@@ -1391,7 +1398,9 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun statistics(column: Int): Statistics? = core.statistics(column)
+    fun statistics(column: Int, counts: Int? = null): Answer<Statistics> = answer { core.statistics(column, counts) }
+
+    fun boxes(columns: List<Int>): List<ColumnBox> = core.boxes(columns)
 
     fun chance(family: Family, params: List<String>, from: String, to: String): Answer<Chance> =
         answer { core.chance(family, params, from, to) }
@@ -1403,8 +1412,12 @@ class AppViewModel @JvmOverloads constructor(
 
     fun finance(plan: Plan): Answer<Money> = answer { core.finance(plan) }
 
-    fun payments(plan: Plan, yearly: Boolean): List<PaymentLine> =
-        answer { core.payments(plan, yearly) }.value.orEmpty()
+    fun payMore(plan: Plan, extra: Extra): Answer<Money> = answer { core.payMore(plan, extra) }
+
+    fun compareLoans(): Answer<TwoLoans> = answer { core.compareLoans(loan, otherLoan) }
+
+    fun payments(plan: Plan, yearly: Boolean, extra: Extra?): List<PaymentLine> =
+        answer { core.payments(plan, yearly, extra) }.value.orEmpty()
 
     fun convertRate(rate: String, times: String, fromEffective: Boolean): Answer<Money> =
         answer { core.convertRate(rate, times, fromEffective) }

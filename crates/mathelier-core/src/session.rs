@@ -3,7 +3,7 @@
 
 use crate::chance::{Area, Distribution, Family, Side, Tails};
 use crate::editor::{Action, Editor};
-use crate::finance::{self, by_year, internal_rates, payback, Plan, Purpose, Unknown};
+use crate::finance::{self, by_year, internal_rates, payback, Line, Plan, Purpose, Unknown};
 use crate::geometry::{Tool, Touch, Workshop, P};
 use crate::inference::{self, Count, Findings, Sample};
 use crate::math::to_json;
@@ -11,7 +11,7 @@ use crate::pretty::pretty;
 use crate::shown::Format;
 use crate::sheet::{letter, Sheet, Value as Cell};
 use crate::steps::Worked;
-use crate::stats::{box_plot, histogram, summary, Model};
+use crate::stats::{self, box_plot, histogram, Model};
 use crate::analysis::Feature;
 use crate::notes::{NewNote, Notebook, Picture};
 use crate::document::{CasRequest, Entry, Graph, Marks, Plot, Scatter, FitSource, Numbers, format_number, Document, FeatureSet, Outcome, PlotState};
@@ -161,7 +161,10 @@ enum Request {
     PrepareName { column: usize, name: String },
     NameColumn { column: usize, name: String, result: Option<CasResult> },
     SetFormula { column: usize, formula: String },
-    Statistics { column: usize },
+    /// `counts` is a column that says how often each value occurs.
+    Statistics { column: usize, counts: Option<usize> },
+    /// Columns side by side on one scale.
+    Boxes { columns: Vec<usize> },
     Compare { x: usize, y: usize, model: Model },
     /// The probability of an interval; an empty end is infinity.
     Chance { family: Family, params: Vec<String>, from: String, to: String },
@@ -171,7 +174,10 @@ enum Request {
     /// A loan or savings with one unknown.
     Finance(Finance),
     /// Every payment of it, or every year.
-    Payments { yearly: bool, plan: Finance },
+    Payments { yearly: bool, plan: Finance, extra: Option<Extra> },
+    /// What paying more of a loan saves.
+    PayMore { plan: Finance, extra: Extra },
+    CompareLoans { first: Finance, second: Finance },
     ConvertRate { rate: String, compounds: String, from_effective: bool },
     CashFlows { column: usize, rate: String },
     ShowData { x: usize, y: usize, model: Option<Model> },
@@ -195,6 +201,15 @@ struct Finance {
     /// How often a year interest is added; 0 for as often as payments.
     compounds: u32,
     early: bool,
+}
+
+/// Repayments on top of the plan, as typed. Empty ones are zero.
+#[derive(Debug, Deserialize)]
+struct Extra {
+    every: String,
+    once: String,
+    /// With which payment the single one comes.
+    at: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -459,7 +474,25 @@ impl Session {
             Request::Table => table(d),
             Request::Copy => json!(copy(d)),
             Request::PrepareName { column, name } => json!(d.prepare_name(column, &name)?),
-            Request::Statistics { column } => statistics(&d.numbers(column))?,
+            Request::Statistics { column, counts } => {
+                let sample = match counts {
+                    Some(counts) => stats::Sample::new(d.counted(column, counts)?),
+                    None => stats::Sample::of(&d.numbers(column)),
+                };
+                statistics(&sample.ok_or_else(|| tr!("There are no numbers in this column"))?)
+            }
+            Request::Boxes { columns } => columns
+                .into_iter()
+                .filter_map(|column| {
+                    let sample = stats::Sample::of(&d.numbers(column))?;
+                    let s = sample.summary();
+                    Some(json!({
+                        "column": column, "summary": s, "box": box_plot(&sample, &s), "violin": sample.violin(&s),
+                        "n": s.n.to_string(), "mean": format_number(s.mean, 6), "median": format_number(s.median, 6),
+                        "sd": s.sample_sd.map(|v| format_number(v, 6)),
+                    }))
+                })
+                .collect(),
             Request::Compare { x, y, model } => {
                 let points = d.pairs(x, y);
                 let fit = d.regression(FitSource { x, y, model });
@@ -501,9 +534,14 @@ impl Session {
             }
             Request::Infer(wanted) => infer(d, wanted)?,
             Request::Finance(wanted) => finance(d, &wanted)?,
-            Request::Payments { yearly, plan } => {
+            Request::PayMore { plan, extra } => pay_more(d, &plan, &extra)?,
+            Request::CompareLoans { first, second } => compare_loans(d, &first, &second)?,
+            Request::Payments { yearly, plan, extra } => {
                 let (plan, _) = solved(d, &plan)?;
-                let mut lines = plan.lines();
+                let mut lines = match extra {
+                    Some(extra) => lines_with(d, &plan, &extra)?,
+                    None => plan.lines(),
+                };
                 if yearly {
                     lines = by_year(&lines, plan.per_year as usize);
                 }
@@ -978,9 +1016,35 @@ fn amount(d: &Document, name: &str, text: &str) -> Result<f64, String> {
     d.number(name, &text)
 }
 
+/// Money or a count, which people also write as `200,000`, `200.000` or
+/// `1.234,56`. Nobody writes cents with three digits.
+fn cash(d: &Document, name: &str, text: &str) -> Result<f64, String> {
+    amount(d, name, &ungrouped(text).unwrap_or_else(|| text.into()))
+}
+
+/// Without the marks between thousands, if there are any.
+fn ungrouped(text: &str) -> Option<String> {
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let mark = text.chars().find(|c| ",.".contains(*c))?;
+    let (whole, cents) = match text.find(if mark == ',' { '.' } else { ',' }) {
+        Some(at) => (&text[..at], Some(&text[at + 1..])),
+        None => (&text[..], None),
+    };
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    let mut groups = whole.split(mark);
+    let first = groups.next()?;
+    let start = (1..=3).contains(&first.len()) && !first.starts_with('0') && digits(first);
+    let fits = start && groups.all(|g| g.len() == 3 && digits(g)) && cents.is_none_or(digits);
+    fits.then(|| format!("{}.{}", whole.replace(mark, ""), cents.unwrap_or("0")))
+}
+
 fn solved(d: &Document, w: &Finance) -> Result<(Plan, f64), String> {
     let value = |this: Unknown, name: String, text: &str| {
-        if this == w.unknown { Ok(0.0) } else { amount(d, &name, text) }
+        match this {
+            _ if this == w.unknown => Ok(0.0),
+            Unknown::Rate => amount(d, &name, text),
+            _ => cash(d, &name, text),
+        }
     };
     let loan = w.purpose == Purpose::Loan;
     let mut plan = Plan {
@@ -1020,12 +1084,7 @@ fn finance(d: &Document, w: &Finance) -> Result<Value, String> {
     }
     facts.push((tr!("Duration in years"), format_number(plan.count.ceil() / plan.per_year, 4)));
     facts.push((tr!("Effective yearly rate"), percent_of(plan.effective())));
-    // Enough points for a picture.
-    let step = lines.len().div_ceil(240).max(1);
-    let mut points = vec![(0.0, plan.amount)];
-    points.extend(
-        lines.iter().filter(|l| l.number % step == 0 || l.number == lines.len()).map(|l| (l.number as f64 / plan.per_year, l.balance)),
-    );
+    let points = balances(&plan, &lines);
     let result = match w.unknown {
         Unknown::Rate => percent_of(found),
         Unknown::Count => format_number(found, 6),
@@ -1035,6 +1094,75 @@ fn finance(d: &Document, w: &Finance) -> Result<Value, String> {
         "result": result, "lines": facts, "note": note,
         "points": if listed { json!(points) } else { json!([]) },
     }))
+}
+
+/// Enough years and balances for a picture.
+fn balances(plan: &Plan, lines: &[Line]) -> Vec<(f64, f64)> {
+    let step = lines.len().div_ceil(240).max(1);
+    let shown = lines.iter().filter(|l| l.number % step == 0 || l.number == lines.len());
+    [(0.0, plan.amount)].into_iter().chain(shown.map(|l| (l.number as f64 / plan.per_year, l.balance))).collect()
+}
+
+fn listed(plan: &Plan) -> Result<(), String> {
+    if plan.count.ceil() as usize <= finance::MAX_ROWS { Ok(()) } else { Err(tr!("These are too many payments for this")) }
+}
+
+fn lines_with(d: &Document, plan: &Plan, extra: &Extra) -> Result<Vec<Line>, String> {
+    listed(plan)?;
+    let value = |name: String, text: &str| if text.trim().is_empty() { Ok(0.0) } else { cash(d, &name, text) };
+    let (every, once) = (value(tr!("More with every payment"), &extra.every)?, value(tr!("Once"), &extra.once)?);
+    if every < 0.0 || once < 0.0 {
+        return Err(tr!("Amounts can't be negative"));
+    }
+    let at = if once == 0.0 { 1.0 } else { amount(d, &tr!("With payment number"), &extra.at)? };
+    if !(at >= 1.0 && at <= plan.count.ceil() && at.fract() == 0.0) {
+        return Err(tr!("The payment number has to be a whole number from 1 to {0}", plan.count.ceil()));
+    }
+    Ok(plan.lines_with(every, once, at as usize))
+}
+
+fn interest_of(lines: &[Line]) -> f64 {
+    lines.iter().map(|l| l.interest).sum()
+}
+
+fn pay_more(d: &Document, w: &Finance, extra: &Extra) -> Result<Value, String> {
+    let (plan, _) = solved(d, w)?;
+    let (before, after) = (plan.lines(), lines_with(d, &plan, extra)?);
+    let years = |k: usize| format_number(k as f64 / plan.per_year, 3);
+    let facts = [
+        (tr!("Number of payments"), tr!("{0} instead of {1}", after.len(), before.len())),
+        (tr!("Years saved"), years(before.len() - after.len())),
+        (tr!("Of which interest"), money(interest_of(&after))),
+    ];
+    // Rounding may leave −0.00.
+    let saved = (interest_of(&before) - interest_of(&after)).max(0.0);
+    Ok(json!({ "result": money(saved), "lines": facts, "note": null, "points": balances(&plan, &after) }))
+}
+
+fn compare_loans(d: &Document, first: &Finance, second: &Finance) -> Result<Value, String> {
+    let named = |name: &str, w: &Finance| {
+        let (plan, _) = solved(d, w).map_err(|e| format!("{name}: {e}"))?;
+        listed(&plan)?;
+        Ok::<_, String>((plan, plan.lines()))
+    };
+    let (a, b) = (named("A", first)?, named("B", second)?);
+    let row = |name: String, f: &dyn Fn(&Plan, &[Line]) -> String| json!([name, f(&a.0, &a.1), f(&b.0, &b.1)]);
+    let rows = [
+        row(tr!("Loan"), &|p, _| money(p.amount)),
+        row(tr!("Payment"), &|p, _| money(p.payment)),
+        row(tr!("Payments a year"), &|p, _| format_number(p.per_year, 4)),
+        row(tr!("Duration in years"), &|p, l| format_number(l.len() as f64 / p.per_year, 4)),
+        row(tr!("Effective yearly rate"), &|p, _| format!("{} %", format_number(p.effective(), 4))),
+        row(tr!("Of which interest"), &|_, l| money(interest_of(l))),
+        row(tr!("Paid in total"), &|p, l| money(l.iter().map(|l| l.payment).sum::<f64>() + p.end)),
+    ];
+    let less = interest_of(&a.1) - interest_of(&b.1);
+    let result = if less.abs() < 0.005 {
+        tr!("Both cost the same interest")
+    } else {
+        tr!("Loan {0} costs {1} less interest", if less > 0.0 { "B" } else { "A" }, money(less.abs()))
+    };
+    Ok(json!({ "result": result, "rows": rows, "first": balances(&a.0, &a.1), "second": balances(&b.0, &b.1) }))
 }
 
 fn cash_flows(d: &Document, column: usize, rate: &str) -> Result<Value, String> {
@@ -1146,8 +1274,8 @@ fn copy(d: &Document) -> String {
     (0..rows).map(line).collect::<Vec<_>>().join("\n")
 }
 
-fn statistics(v: &[f64]) -> Result<Value, String> {
-    let s = summary(v).ok_or_else(|| tr!("There are no numbers in this column"))?;
+fn statistics(v: &stats::Sample) -> Value {
+    let s = v.summary();
     let label = |v: f64| format_number(v, 8);
     let mut lines = vec![
         (tr!("Count"), s.n.to_string()),
@@ -1164,9 +1292,9 @@ fn statistics(v: &[f64]) -> Result<Value, String> {
         (tr!("Maximum"), label(s.max)),
     ]);
     let lines: Value = lines.into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
-    Ok(json!({
+    json!({
         "lines": lines, "summary": s, "box": box_plot(v, &s), "histogram": histogram(v, &s),
-    }))
+    })
 }
 
 /// Runs a whole line through a CAS. The app does the same asynchronously.

@@ -168,16 +168,23 @@ internal fun Note(text: String) = Text(
 /** One of a few, all in sight. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun <T> Toggle(choices: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit, spoken: ((T) -> String)? = null) {
+internal fun <T> Toggle(
+    choices: List<T>,
+    chosen: T,
+    label: (T) -> String,
+    onChoose: (T) -> Unit,
+    spoken: ((T) -> String)? = null,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp),
+) {
     fun named(choice: T) = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken(choice) }
     if (LocalDensity.current.fontScale > 1.5f) {
         // Words this large need a line of their own.
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (choice in choices) FilterChip(choice == chosen, { onChoose(choice) }, { Text(label(choice)) }, named(choice))
         }
         return
     }
-    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).widthIn(max = 480.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
+    SingleChoiceSegmentedButtonRow(modifier.widthIn(max = 480.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
         choices.forEachIndexed { i, choice ->
             SegmentedButton(
                 selected = choice == chosen,

@@ -39,12 +39,29 @@ data class Plan(
             Purpose.Loan, Unknown.Payment,
             mapOf(Unknown.Amount to "200000", Unknown.Rate to "3.5", Unknown.Count to "240", Unknown.End to "0"),
         )
+        /** To compare with [Loan]: shorter, as many banks offer both. */
+        val Shorter = Loan.copy(values = Loan.values + (Unknown.Rate to "3.2") + (Unknown.Count to "180"))
         val Savings = Plan(
             Purpose.Savings, Unknown.End,
             mapOf(Unknown.Amount to "1000", Unknown.Rate to "2", Unknown.Count to "120", Unknown.Payment to "100"),
         )
     }
 }
+
+/** Repayments on top of the plan, as typed. Empty ones are zero. */
+data class Extra(val every: String = "", val once: String = "", val at: String = "1") {
+    val none get() = every.isBlank() && once.isBlank()
+
+    fun json(): JSONObject = JSONObject().put("every", every).put("once", once).put("at", at)
+}
+
+/** Two loans side by side: what each row says about both. */
+data class TwoLoans(
+    val result: String,
+    val rows: List<Triple<String, String, String>>,
+    val first: List<Pair<Double, Double>>,
+    val second: List<Pair<Double, Double>>,
+)
 
 /** A result with facts about it, ready to show. */
 data class Money(

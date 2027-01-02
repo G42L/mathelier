@@ -686,6 +686,18 @@ impl Document {
         self.values.get(column).into_iter().flatten().filter_map(as_number).collect()
     }
 
+    /// Numbers of a column, and from another one how often each of them occurs.
+    pub fn counted(&self, column: usize, counts: usize) -> Result<Vec<(f64, u64)>, String> {
+        let cells = |c: usize| self.values.get(c).map(Vec::as_slice).unwrap_or_default();
+        let numbers = cells(column).iter().enumerate().filter_map(|(row, v)| Some((row, as_number(v)?)));
+        numbers
+            .map(|(row, v)| match cells(counts).get(row).and_then(as_number) {
+                Some(k) if k >= 0.0 && k.fract() == 0.0 && k <= 1e12 => Ok((v, k as u64)),
+                _ => Err(tr!("{0} has to be a whole number: how often {1} occurs", format!("{}{}", letter(counts), row + 1), format_number(v, 8))),
+            })
+            .collect()
+    }
+
     /// A column over time: gaps are zeros, and a heading is skipped.
     pub fn cash_flows(&self, column: usize) -> Result<Vec<f64>, String> {
         let cells = self.values.get(column).map(Vec::as_slice).unwrap_or_default();

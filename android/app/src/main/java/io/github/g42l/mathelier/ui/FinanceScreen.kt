@@ -2,7 +2,9 @@ package io.github.g42l.mathelier.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -33,16 +37,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import io.github.g42l.mathelier.core.Extra
 import io.github.g42l.mathelier.core.Money
 import io.github.g42l.mathelier.core.PaymentLine
 import io.github.g42l.mathelier.core.Plan
@@ -52,7 +58,7 @@ import io.github.g42l.mathelier.core.tr
 import io.github.g42l.mathelier.core.word
 
 private enum class FinancePart(private val english: String) {
-    Loan(word("Loan")), Savings(word("Savings")), Rates(word("Interest rates")), Flows(word("Cash flows"));
+    Loan(word("Loan")), Two(word("Two loans")), Savings(word("Savings")), Rates(word("Interest rates")), Flows(word("Cash flows"));
 
     val label get() = tr(english)
 }
@@ -73,7 +79,7 @@ fun FinanceScreen(model: AppViewModel) {
     val plan = if (part == FinancePart.Savings) model.savings else model.loan
     if (table) {
         BackHandler { table = false }
-        PaymentTable(model, plan) { table = false }
+        PaymentTable(model, plan, model.extra.takeIf { part == FinancePart.Loan && !it.none }) { table = false }
         return
     }
     Column(
@@ -87,6 +93,7 @@ fun FinanceScreen(model: AppViewModel) {
         Options(FinancePart.entries, part, { it.label }) { part = it }
         when (part) {
             FinancePart.Loan -> PlanForm(model, plan, { table = true }) { model.loan = it }
+            FinancePart.Two -> TwoLoansForm(model)
             FinancePart.Savings -> PlanForm(model, plan, { table = true }) { model.savings = it }
             FinancePart.Rates -> Rates(model)
             FinancePart.Flows -> Flows(model)
@@ -107,7 +114,7 @@ private fun PlanForm(model: AppViewModel, plan: Plan, onTable: () -> Unit, onCha
         part { PlanNumbers(plan, onChange) },
         part { Answered(plan, answer) },
         part { PlanChoices(plan, onChange) },
-        part { Details(answer.value, onTable) },
+        part { Details(model, plan, answer.value, onTable) },
     )
     Layout(parts, Modifier.fillMaxWidth()) { measurables, space ->
         val gap = 12.dp.roundToPx()
@@ -183,11 +190,14 @@ private fun Result(name: String, found: Money) {
 }
 
 @Composable
-private fun Details(found: Money?, onTable: () -> Unit) {
+private fun Details(model: AppViewModel, plan: Plan, found: Money?, onTable: () -> Unit) {
     if (found == null) return
     Lines(found.lines)
     if (found.points.isNotEmpty()) {
-        BalancePicture(found.points)
+        val loan = plan.purpose == Purpose.Loan
+        val more = if (!loan || model.extra.none) null else remember(model.document, plan, model.extra) { model.payMore(plan, model.extra) }
+        BalancePicture(listOfNotNull(found.points, more?.value?.points), listOf(tr("As planned"), tr("With extra repayments")))
+        if (loan) PayMore(model, more)
         Button(onClick = onTable) { Text(tr("Show every payment")) }
     }
     Problem(tr("Banks round every payment and may add fees, so their numbers can differ a little."))
@@ -195,8 +205,8 @@ private fun Details(found: Money?, onTable: () -> Unit) {
 
 /** The balance over the years. */
 @Composable
-private fun BalancePicture(points: List<Pair<Double, Double>>) {
-    val color = curveColor(0)
+private fun BalancePicture(all: List<List<Pair<Double, Double>>>, names: List<String>) {
+    val colors = all.indices.map { curveColor(it) }
     val grid = MaterialTheme.colorScheme.outlineVariant
     val axis = MaterialTheme.colorScheme.outline
     val measurer = rememberTextMeasurer()
@@ -205,9 +215,9 @@ private fun BalancePicture(points: List<Pair<Double, Double>>) {
     Canvas(
         Modifier.fillMaxWidth().height(190.dp).semantics { contentDescription = tr("Balance over the years") },
     ) {
-        val years = points.last().first
-        val low = minOf(0.0, points.minOf { it.second })
-        val high = maxOf(points.maxOf { it.second }, low + 1e-9) * 1.04
+        val years = all.maxOf { it.last().first }
+        val low = minOf(0.0, all.minOf { points -> points.minOf { it.second } })
+        val high = maxOf(all.maxOf { points -> points.maxOf { it.second } }, low + 1e-9) * 1.04
         val base = size.height - 24.dp.toPx()
         val top = 8.dp.toPx()
         val amounts = ticks(low, high, 4).map { it to measurer.measure(it.label, style) }
@@ -223,25 +233,82 @@ private fun BalancePicture(points: List<Pair<Double, Double>>) {
             val x = (px(t.value) - text.size.width / 2f).coerceIn(0f, size.width - text.size.width)
             drawText(text, topLeft = Offset(x, base + 5.dp.toPx()))
         }
-        val line = Path()
-        points.forEachIndexed { i, (x, y) -> if (i == 0) line.moveTo(px(x), py(y)) else line.lineTo(px(x), py(y)) }
-        val filled = Path().apply {
-            addPath(line)
-            lineTo(px(years), py(0.0))
-            lineTo(px(0.0), py(0.0))
-            close()
+        for ((points, color) in all zip colors) {
+            val line = Path()
+            points.forEachIndexed { i, (x, y) -> if (i == 0) line.moveTo(px(x), py(y)) else line.lineTo(px(x), py(y)) }
+            val filled = Path().apply {
+                addPath(line)
+                lineTo(px(points.last().first), py(0.0))
+                lineTo(px(0.0), py(0.0))
+                close()
+            }
+            drawPath(filled, color.copy(alpha = 0.12f))
+            drawPath(line, color, style = Stroke(2.dp.toPx()))
         }
-        drawPath(filled, color.copy(alpha = 0.15f))
-        drawPath(line, color, style = Stroke(2.dp.toPx()))
         drawLine(axis, Offset(left, py(0.0)), Offset(size.width, py(0.0)), 1.dp.toPx())
     }
+    if (all.size > 1) {
+        for ((name, color) in names zip colors) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(color, CircleShape))
+                Text(name)
+            }
+        }
+    }
+}
+
+/** What it saves to pay back more than planned. */
+@Composable
+private fun PayMore(model: AppViewModel, answer: Answer<Money>?) {
+    val extra = model.extra
+    Text(tr("Extra repayments"), style = MaterialTheme.typography.titleMedium)
+    Fields(Triple(tr("More with every payment"), extra.every) { model.extra = extra.copy(every = it) }, hint = "0")
+    Fields(
+        Triple(tr("Once"), extra.once) { model.extra = extra.copy(once = it) },
+        Triple(tr("With payment number"), extra.at) { model.extra = extra.copy(at = it) },
+        hint = "0",
+    )
+    Problem(answer?.problem)
+    answer?.value?.let {
+        Result(tr("Interest saved"), it)
+        Lines(it.lines)
+        Problem(tr("The usual payment stays the same, so the loan ends earlier. Some banks charge a fee for extra repayments."))
+    }
+}
+
+/** Two offers, to see which one costs less. */
+@Composable
+private fun TwoLoansForm(model: AppViewModel) {
+    var second by rememberSaveable { mutableStateOf(false) }
+    val answer = remember(model.document, model.loan, model.otherLoan) { model.compareLoans() }
+    Problem(answer.problem)
+    answer.value?.let { found ->
+        Text(found.result, style = MaterialTheme.typography.titleLarge)
+        val style = MaterialTheme.typography.bodyMedium
+        Row {
+            Spacer(Modifier.weight(1.3f))
+            for (name in listOf("A", "B")) Text(name, Modifier.weight(1f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, style = style)
+        }
+        for ((name, a, b) in found.rows) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1.3f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+                for (value in listOf(a, b)) Text(value, Modifier.weight(1f), textAlign = TextAlign.End, style = style)
+            }
+        }
+        BalancePicture(listOf(found.first, found.second), listOf(tr("Loan {0}", "A"), tr("Loan {0}", "B")))
+    }
+    Toggle(listOf(false, true), second, { tr("Loan {0}", if (it) "B" else "A") }, { second = it }, modifier = Modifier)
+    val plan = if (second) model.otherLoan else model.loan
+    val change = { new: Plan -> if (second) model.otherLoan = new else model.loan = new }
+    PlanNumbers(plan, change)
+    PlanChoices(plan, change)
 }
 
 @Suppress("DEPRECATION") // The replacement clipboard is asynchronous for no gain here.
 @Composable
-private fun PaymentTable(model: AppViewModel, plan: Plan, onClose: () -> Unit) {
+private fun PaymentTable(model: AppViewModel, plan: Plan, extra: Extra?, onClose: () -> Unit) {
     var yearly by rememberSaveable { mutableStateOf(true) }
-    val lines = remember(plan, yearly) { model.payments(plan, yearly) }
+    val lines = remember(plan, yearly, extra) { model.payments(plan, yearly, extra) }
     val clipboard = LocalClipboardManager.current
     val heading = PaymentLine(
         0, if (plan.purpose == Purpose.Loan) tr("Paid") else tr("Deposited"), tr("Interest"), tr("Balance"),
